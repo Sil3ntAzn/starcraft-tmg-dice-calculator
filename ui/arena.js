@@ -96,7 +96,91 @@
   let photoCache = {};
   const spriteCache = new Map();
   let onStepChange = null;
+  let onDistanceChange = null;
+  let distanceInches = 10;
+  let dragSide = null;
+  let hoverSide = null;
   let lastTs = 0;
+
+  function getSquadPositions(W) {
+    // Map tabletop distance (0" melee .. 24" extreme) cleanly across the Koprulu Arena floor
+    const clamped = Math.max(0, Math.min(24, Number(distanceInches) || 0));
+    const t = clamped / 24;
+    const halfSpan = W * (0.08 + t * 0.28);
+    return {
+      xA: Math.round(W * 0.5 - halfSpan),
+      xB: Math.round(W * 0.5 + halfSpan),
+      halfSpan,
+      clamped,
+    };
+  }
+
+  function setDistance(d) {
+    const val = Math.max(0, Math.min(24, Math.round(Number(d) || 0)));
+    distanceInches = val;
+  }
+
+  function getCanvasLogicalPoint(ev) {
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: ev.clientX - rect.left,
+      y: ev.clientY - rect.top,
+      W: rect.width,
+      H: rect.height,
+    };
+  }
+
+  function bindInteractiveDrag() {
+    if (!canvas || canvas._scDragBound) return;
+    canvas._scDragBound = true;
+    canvas.style.touchAction = 'none';
+
+    canvas.addEventListener('pointerdown', (ev) => {
+      const pt = getCanvasLogicalPoint(ev);
+      if (!pt) return;
+      const pos = getSquadPositions(pt.W);
+      const distA = Math.abs(pt.x - pos.xA);
+      const distB = Math.abs(pt.x - pos.xB);
+      if (pt.y > pt.H * 0.34 && Math.min(distA, distB) <= Math.max(68, pt.W * 0.14)) {
+        dragSide = distA <= distB ? 'A' : 'B';
+        try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+        canvas.style.cursor = 'grabbing';
+      }
+    });
+
+    canvas.addEventListener('pointermove', (ev) => {
+      const pt = getCanvasLogicalPoint(ev);
+      if (!pt) return;
+      if (dragSide) {
+        const halfPx = Math.abs(pt.x - pt.W * 0.5);
+        const minHalf = pt.W * 0.08;
+        const maxHalf = pt.W * 0.36;
+        const frac = Math.max(0, Math.min(1, (halfPx - minHalf) / Math.max(1, maxHalf - minHalf)));
+        const nextDist = Math.round(frac * 24);
+        if (nextDist !== distanceInches) {
+          distanceInches = nextDist;
+          if (onDistanceChange) onDistanceChange(nextDist);
+        }
+        return;
+      }
+      const pos = getSquadPositions(pt.W);
+      const near = pt.y > pt.H * 0.36 && (Math.abs(pt.x - pos.xA) <= 68 || Math.abs(pt.x - pos.xB) <= 68);
+      hoverSide = near ? (Math.abs(pt.x - pos.xA) <= Math.abs(pt.x - pos.xB) ? 'A' : 'B') : null;
+      canvas.style.cursor = near ? 'ew-resize' : 'default';
+    });
+
+    const endDrag = (ev) => {
+      if (!dragSide) return;
+      dragSide = null;
+      try { if (ev && ev.pointerId != null) canvas.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+      canvas.style.cursor = hoverSide ? 'ew-resize' : 'default';
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerleave', () => { if (!dragSide) { hoverSide = null; canvas.style.cursor = 'default'; } });
+  }
 
   function getSpriteImage(path) {
     if (!path || typeof Image === 'undefined') return null;
@@ -122,7 +206,9 @@
     if (!canvas) return;
     ctx = canvas.getContext('2d');
     onStepChange = callbacks && callbacks.onStepChange;
+    onDistanceChange = callbacks && callbacks.onDistanceChange;
     resize();
+    bindInteractiveDrag();
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', resize);
     }
@@ -251,12 +337,15 @@
     const W = canvas.width / dpr;
     const H = canvas.height / dpr;
     const isA = step.attackerSide === 'A';
-    const sx = isA ? W * 0.25 : W * 0.75;
-    const tx = isA ? W * 0.75 : W * 0.25;
-    const sy = H * 0.62;
-    const ty = H * 0.62;
+    const pos = getSquadPositions(W);
+    const sx = isA ? pos.xA : pos.xB;
+    const tx = isA ? pos.xB : pos.xA;
+    const sy = H * 0.62 - ((isA ? aOpts.highGround : bOpts.highGround) ? 20 : 0);
+    const ty = H * 0.62 - ((isA ? bOpts.highGround : aOpts.highGround) ? 20 : 0);
     const atkUnit = isA ? unitA : unitB;
+    const defUnit = isA ? unitB : unitA;
     const fac = (atkUnit && atkUnit.faction) || 'Terran';
+    const defFac = (defUnit && defUnit.faction) || 'Terran';
     const vfx = classifyWeaponVfx(step, atkUnit);
     const isHeavy = vfx.kind === 'artillery_blast' || vfx.kind === 'missiles' || vfx.kind === 'scarab_strike';
 
@@ -264,7 +353,16 @@
       if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx(vfx.kind, fac, step.phase);
       else root.SCTMG_SFX.playAttack(fac, step.phase, isHeavy);
       if (step.batch && step.batch.bypassCount > 0) root.SCTMG_SFX.playSurge();
-      if (step.batch && step.batch.outcome && step.batch.outcome.shieldBroken) root.SCTMG_SFX.playShieldBreak();
+      if (step.batch && step.batch.outcome) {
+        if (step.batch.outcome.shieldBroken) {
+          root.SCTMG_SFX.playShieldBreak();
+          if (root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(defFac, 'shield_break');
+        } else if (step.batch.outcome.wiped && root.SCTMG_SFX.playTacticalAlert) {
+          root.SCTMG_SFX.playTacticalAlert(defFac, 'unit_wiped');
+        } else if (step.batch.outcome.supplyLost > 0 && root.SCTMG_SFX.playTacticalAlert) {
+          root.SCTMG_SFX.playTacticalAlert(defFac, 'supply_drop');
+        }
+      }
     }
 
     // Attacker animation recoil / melee lunge
@@ -493,8 +591,35 @@
     c.ellipse(0, 3, baseRx * 0.94, baseRy * 0.9, 0, 0, Math.PI * 2);
     c.stroke();
 
-    if (opts && (opts.hidden || opts.burrowed)) {
-      c.globalAlpha = 0.45;
+    if (opts && opts.burrowed) {
+      // Subterranean Zerg Burrow Mound with protruding dorsal chitin ridges!
+      c.save();
+      c.fillStyle = 'rgba(139, 92, 246, 0.24)';
+      c.beginPath();
+      c.ellipse(0, 4, baseRx * 1.15, baseRy * 1.3, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#3b2431';
+      c.strokeStyle = '#a855f7';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.ellipse(0, 2, baseRx * 0.96, baseRy * 1.05, 0, Math.PI, 0);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      // Protruding chitin spines peeking from burrow mound
+      c.fillStyle = '#d6b48c';
+      for (let sp = -1; sp <= 1; sp++) {
+        c.beginPath();
+        c.moveTo(sp * 7 - 3, 0);
+        c.lineTo(sp * 7, -10 - (sp === 0 ? 4 : 0));
+        c.lineTo(sp * 7 + 3, 0);
+        c.closePath();
+        c.fill();
+      }
+      c.restore();
+      c.globalAlpha = 0.32;
+    } else if (opts && opts.hidden) {
+      c.globalAlpha = 0.48 + Math.sin(time * 6) * 0.08;
     }
 
     // Prefer custom user-uploaded painted mini photo -> Bespoke HD-2D transparent PNG sprite -> clean fallback
@@ -554,8 +679,178 @@
     c.restore();
   }
 
+  function drawTerrainProps(c, cx, cy, side, opts, time) {
+    if (!opts) return;
+    const dir = side === 'A' ? 1 : -1;
+    // 1. Elevated Koprulu High Ground Cliff Plateau
+    if (opts.highGround) {
+      c.save();
+      const pw = 88;
+      const ph = 24;
+      const topY = cy + 8;
+      // Cliff side wall
+      c.fillStyle = '#1e293b';
+      c.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(cx - pw, topY);
+      c.lineTo(cx + pw, topY);
+      c.lineTo(cx + pw + 12, topY + 22);
+      c.lineTo(cx - pw - 12, topY + 22);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      // Plateau top deck
+      c.fillStyle = 'rgba(30, 58, 95, 0.72)';
+      c.beginPath();
+      c.ellipse(cx, topY, pw, ph, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      // Telemetry label
+      c.fillStyle = '#7dd3fc';
+      c.font = '800 9.5px Bahnschrift, system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.fillText('▲ HIGH GROUND', cx, topY + 18);
+      c.restore();
+    }
+
+    // 2. Tactical Cover Barricade / Crystal Outcrop positioned toward the enemy
+    if (opts.evadeGranted) {
+      c.save();
+      const bx = cx + dir * 64;
+      const by = cy + 4;
+      c.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      c.strokeStyle = '#38bdf8';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(bx - 10, by + 10);
+      c.lineTo(bx - 6, by - 14);
+      c.lineTo(bx + 8, by - 14);
+      c.lineTo(bx + 12, by + 10);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      // Glowing hazard/shield slit
+      c.strokeStyle = '#facc15';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(bx - 3, by - 7);
+      c.lineTo(bx + 5, by - 7);
+      c.stroke();
+      c.fillStyle = '#bae6fd';
+      c.font = '800 8.5px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.fillText('COVER', bx, by + 20);
+      c.restore();
+    }
+  }
+
+  function drawRangeTapeMeasure(c, W, H, pos, time) {
+    const yLine = H - 18;
+    const x1 = pos.xA;
+    const x2 = pos.xB;
+    const span = Math.max(12, x2 - x1);
+    const dist = pos.clamped;
+    const eng = root.SCTMG_ENGINE;
+    const rp = (eng && eng.getUnitRangeProfile && unitA) ? eng.getUnitRangeProfile(unitA, aOpts) : null;
+
+    // Classify current tactical range state for Unit A -> Unit B
+    let statusTxt = `${dist}"`;
+    let statusCol = '#38bdf8';
+    if (dist <= 2) {
+      statusTxt = `📏 ${dist}" · ⚔️ ENGAGED / MELEE`;
+      statusCol = '#f43f5e';
+    } else if (rp) {
+      if (rp.hasRanged && dist <= rp.baseRange) {
+        statusTxt = `📏 ${dist}" · 🎯 OPTIMAL${rp.burstRange && dist <= rp.burstRange ? ' + BURST' : ''}${rp.hasMelee && dist <= rp.chargeMax ? ' · ⚡ CHARGEABLE' : ''}`;
+        statusCol = '#22c55e';
+      } else if (rp.hasRanged && dist <= rp.longRange) {
+        statusTxt = `📏 ${dist}" · 🔭 LONG RANGE (-1 HIT)`;
+        statusCol = '#f59e0b';
+      } else if (rp.hasMelee && dist <= rp.chargeMax) {
+        statusTxt = `📏 ${dist}" · ⚡ IN CHARGE THREAT (MAX ${rp.chargeMax}")`;
+        statusCol = '#facc15';
+      } else {
+        statusTxt = `📏 ${dist}" · ⛔ OUT OF RANGE (MAX ${Math.max(rp.longRange, rp.chargeMax)}")`;
+        statusCol = '#ef4444';
+      }
+    }
+
+    c.save();
+    // Tape measure rail
+    c.strokeStyle = dragSide ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
+    c.lineWidth = dragSide ? 2.4 : 1.5;
+    c.beginPath();
+    c.moveTo(x1, yLine);
+    c.lineTo(x2, yLine);
+    c.stroke();
+
+    // End caps + inch tick marks
+    c.beginPath();
+    c.moveTo(x1, yLine - 6); c.lineTo(x1, yLine + 6);
+    c.moveTo(x2, yLine - 6); c.lineTo(x2, yLine + 6);
+    const ticks = Math.min(12, Math.max(2, Math.floor(dist / 2)));
+    for (let i = 1; i < ticks; i++) {
+      const tx = x1 + (span * i) / ticks;
+      c.moveTo(tx, yLine - 3); c.lineTo(tx, yLine + 3);
+    }
+    c.stroke();
+
+    // Unit A range bracket markers along bottom floor (Charge / Base / Long)
+    if (rp && dist > 0) {
+      const pxPerInch = span / dist;
+      const drawBracketDot = (inchVal, col, tag) => {
+        if (!inchVal || inchVal <= 0 || inchVal > dist + 3) return;
+        const bx = Math.min(W - 22, x1 + inchVal * pxPerInch);
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(bx, yLine, 3.2, 0, Math.PI * 2);
+        c.fill();
+        c.font = '700 8.5px system-ui, sans-serif';
+        c.textAlign = 'center';
+        c.fillText(tag, bx, yLine - 7);
+      };
+      if (rp.hasMelee && rp.chargeAvg > 0 && rp.chargeAvg < dist + 2) {
+        drawBracketDot(rp.chargeAvg, '#facc15', `⚡${Math.round(rp.chargeAvg)}"`);
+      }
+      if (rp.hasRanged && rp.baseRange > 0 && rp.baseRange < dist + 2) {
+        drawBracketDot(rp.baseRange, '#22c55e', `🎯${rp.baseRange}"`);
+      }
+      if (rp.hasRanged && rp.longRange > rp.baseRange && rp.longRange < dist + 2) {
+        drawBracketDot(rp.longRange, '#f59e0b', `🔭${rp.longRange}"`);
+      }
+    }
+
+    // Center Distance & Status Pill
+    c.font = '800 10.5px Bahnschrift, "Segoe UI", system-ui, sans-serif';
+    const tw = Math.min(W - 40, c.measureText(statusTxt).width + 20);
+    const px = W * 0.5 - tw * 0.5;
+    const py = yLine - 22;
+    c.fillStyle = 'rgba(7, 13, 26, 0.9)';
+    c.strokeStyle = statusCol;
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.roundRect(px, py, tw, 17, 6);
+    c.fill();
+    c.stroke();
+    c.fillStyle = statusCol;
+    c.textAlign = 'center';
+    c.fillText(statusTxt, W * 0.5, py + 12);
+
+    // Subtle interactive drag cue
+    c.fillStyle = 'rgba(148, 163, 184, 0.72)';
+    c.font = '700 9px system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.fillText(dragSide ? '⇄ Dragging Distance...' : '⇄ Drag squads to adjust range', 14, H - 7);
+    c.restore();
+  }
+
   function drawSquad(c, cx, cy, unit, state, side, opts, time) {
     if (!unit || !state) return;
+    const elevY = (opts && opts.highGround) ? -20 : 0;
+    const squadY = cy + elevY;
+    drawTerrainProps(c, cx, squadY, side, opts, time);
+
     const alive = Math.max(0, state.modelsAlive || 0);
     const maxM = Math.max(1, state.modelsMax || 1);
     const dead = Math.max(0, maxM - alive);
@@ -570,7 +865,7 @@
       const ox = (col - (cols - 1) / 2) * spacingX;
       const oy = (row - Math.floor((maxM - 1) / cols) / 2) * spacingY;
       const mx = cx + ox;
-      const my = cy + oy;
+      const my = squadY + oy;
       if (i < dead) {
         c.save();
         c.strokeStyle = 'rgba(248,113,113,0.6)';
@@ -584,6 +879,18 @@
         const isFirstAlive = i === dead;
         drawUnitModel(c, mx, my, unit, side, isFirstAlive, isFirstAlive && state.shielded, opts, time, maxM);
       }
+    }
+
+    // Subtle status badges above dragged/hovered or cloaked squads
+    if (hoverSide === side || dragSide === side) {
+      c.save();
+      c.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      c.setLineDash([4, 4]);
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.ellipse(cx, squadY + 12, 54, 18, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
     }
   }
 
@@ -692,10 +999,14 @@
     drawCrystal(42, H * 0.46, bm.crystals);
     drawCrystal(W - 54, H * 0.46, bm.crystals);
 
-    // Draw Squads (HD-2D Sprites!)
+    // Draw Squads (HD-2D Sprites dynamically positioned by tabletop range!)
+    const pos = getSquadPositions(W);
     const cur = getCurrentStates();
-    if (unitA && cur.stateA) drawSquad(ctx, W * 0.25, H * 0.74, unitA, cur.stateA, 'A', aOpts, timeSec);
-    if (unitB && cur.stateB) drawSquad(ctx, W * 0.75, H * 0.74, unitB, cur.stateB, 'B', bOpts, timeSec);
+    if (unitA && cur.stateA) drawSquad(ctx, pos.xA, H * 0.72, unitA, cur.stateA, 'A', aOpts, timeSec);
+    if (unitB && cur.stateB) drawSquad(ctx, pos.xB, H * 0.72, unitB, cur.stateB, 'B', bOpts, timeSec);
+
+    // Interactive Tabletop Range Tape-Measure & Bracket Overlay
+    drawRangeTapeMeasure(ctx, W, H, pos, timeSec);
 
     // Tactical Viewport HUD Corner Brackets
     ctx.save();
@@ -1050,6 +1361,7 @@
     resize,
     setBiome,
     setSpeed,
+    setDistance,
     setCustomPhotos,
     loadDuel,
     togglePlay,

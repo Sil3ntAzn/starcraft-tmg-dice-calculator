@@ -133,7 +133,7 @@ PATCH_SHEETS = [
         2, 3, "white",
         [
             "zergling", "swarmling__zergling_", "raptor__zergling_",
-            "kerrigan_swarm_raptor__zergling_", "vileling__zergling_", None,
+            "kerrigan_swarm_raptor__zergling_", "vileling__zergling_", "zergling_speedling",
         ],
     ),
 ]

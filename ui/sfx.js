@@ -237,6 +237,50 @@
     notes.forEach((n, i) => playTone(n, n, 0.24, 'triangle', 0.18, i * 0.09));
   }
 
+  /**
+   * Faction-flavored Koprulu HUD tactical alert cues:
+   * - Terran: crisp Adjutant comms chirp
+   * - Protoss: crystalline Executor harmonic triad
+   * - Zerg: low resonant Overmind organic bio-thrum
+   * eventType: 'shield_break' | 'supply_drop' | 'unit_wiped' | 'victory'
+   */
+  function playTacticalAlert(faction, eventType) {
+    const f = String(faction || 'Terran').toLowerCase();
+    const ev = String(eventType || 'supply_drop').toLowerCase();
+    if (f === 'protoss') {
+      if (ev === 'shield_break') {
+        playTone(1320, 660, 0.22, 'sine', 0.18, 0.04);
+        playTone(990, 440, 0.26, 'triangle', 0.14, 0.08);
+      } else if (ev === 'unit_wiped') {
+        playTone(784, 392, 0.28, 'sine', 0.18, 0);
+        playTone(587.33, 293.66, 0.34, 'triangle', 0.16, 0.12);
+      } else {
+        playTone(659.25, 987.77, 0.16, 'sine', 0.14, 0);
+        playTone(987.77, 1318.5, 0.2, 'triangle', 0.12, 0.08);
+      }
+      return;
+    }
+    if (f === 'zerg') {
+      if (ev === 'unit_wiped') {
+        playTone(128, 52, 0.34, 'sawtooth', 0.22, 0);
+        playNoise(0.22, 520, 0.16, 0.04);
+      } else {
+        playTone(155, 86, 0.22, 'sawtooth', 0.16, 0);
+        playTone(230, 112, 0.2, 'triangle', 0.12, 0.07);
+      }
+      return;
+    }
+    // Terran Adjutant tactical telemetry chirp
+    if (ev === 'unit_wiped') {
+      playTone(1046.5, 1046.5, 0.07, 'square', 0.11, 0);
+      playTone(783.99, 783.99, 0.07, 'square', 0.11, 0.09);
+      playTone(523.25, 523.25, 0.16, 'square', 0.13, 0.18);
+    } else {
+      playTone(880, 880, 0.06, 'sine', 0.13, 0);
+      playTone(1174.66, 1174.66, 0.09, 'sine', 0.13, 0.075);
+    }
+  }
+
   function setEnabled(v) { enabled = Boolean(v); }
   function isEnabled() { return enabled; }
   function setVolume(v) { volume = Math.max(0, Math.min(1, Number(v) || 0)); }
@@ -248,6 +292,7 @@
     playWarpIn,
     playSurge,
     playShieldBreak,
+    playTacticalAlert,
     playDiceRoll,
     playVictory,
     setEnabled,

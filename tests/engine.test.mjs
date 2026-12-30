@@ -306,7 +306,7 @@ test('Offline ISO QR Code generator renders valid SVG matrix', () => {
   assert.ok(svg.startsWith('<svg') && svg.includes('<rect') && svg.endsWith('</svg>'));
 });
 
-test('All 59 official units (+ Siege Mode = 60 sprites) have unique HD-2D PNGs (0 duplicates) & official Base Sizes', () => {
+test('All 59 official units (+ Siege Mode + Winged Speedling = 61 sprites) have unique HD-2D PNGs (0 duplicates) & official Base Sizes', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1')), '..');
   const hashes = new Set();
   for (const u of UNITS_MOD.OFFICIAL_UNITS) {
@@ -324,8 +324,15 @@ test('All 59 official units (+ Siege Mode = 60 sprites) have unique HD-2D PNGs (
   const siegeMeta = MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true });
   assert.equal(siegeMeta.sprite, 'assets/sprites/siege_tank_siege_mode.png');
   const siegeBuf = fs.readFileSync(path.join(rootDir, siegeMeta.sprite));
+  assert.equal(siegeBuf.readUInt32BE(20), 256);
   hashes.add(crypto.createHash('md5').update(siegeBuf).digest('hex'));
-  assert.equal(hashes.size, 60, `Expected 60 unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
+  // Verify Winged Speedling Metabolic Boost swap sprite
+  const speedMeta = MODELS_MOD.getModelMeta({ id: 'zergling' }, { metabolicBoost: true });
+  assert.equal(speedMeta.sprite, 'assets/sprites/zergling_speedling.png');
+  const speedBuf = fs.readFileSync(path.join(rootDir, speedMeta.sprite));
+  assert.equal(speedBuf.readUInt32BE(20), 256);
+  hashes.add(crypto.createHash('md5').update(speedBuf).digest('hex'));
+  assert.equal(hashes.size, 61, `Expected 61 unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
 });
 
 test('Weapon & Ability VFX classifier matches animations to guns, blades, storms, flames & artillery', () => {
@@ -603,6 +610,103 @@ test('Base Size Guide covers all 59 official units across official Archon Studio
   const baseSizes = new Set(UNITS_MOD.OFFICIAL_UNITS.map((u) => MODELS_MOD.getBaseSize(u)));
   assert.ok(baseSizes.has('32mm') && baseSizes.has('40mm') && baseSizes.has('80mm') && baseSizes.has('150mm') && baseSizes.has('40×100mm Oval'));
   assert.equal(CARDS_MOD.FACTION_CARDS.length + CARDS_MOD.TACTICAL_CARDS.length, 59, 'Card Vault contains all 59 official cards');
+});
+
+// 8. v1.5.0 Verification (Kill-Curve, Card Buffs, 2v1/3v1 Focus Fire, Range Profile, Budget Builder, SFX Alerts & Analytics)
+test('Official Faction & Tactical Card Combat Buffs parse and modify combat math accurately', () => {
+  globalThis.SCTMG_CARDS = CARDS_MOD;
+  const tCards = ENGINE.getCombatCardBoosts('Terran', CARDS_MOD);
+  const pCards = ENGINE.getCombatCardBoosts('Protoss', CARDS_MOD);
+  const zCards = ENGINE.getCombatCardBoosts('Zerg', CARDS_MOD);
+  assert.ok(tCards.length >= 6 && pCards.length >= 6 && zCards.length >= 6, 'Each race must have >= 6 combat card boosts');
+
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  const c14 = marine.weapons[0];
+  const baseCtx = ENGINE.computeWeaponContext(marine, c14, stalker, { distance: 10, attackerOpts: { modelsAlive: 6 }, defenderOpts: { modelsAlive: 2 } });
+  const buffedCtx = ENGINE.computeWeaponContext(marine, c14, stalker, {
+    distance: 10,
+    attackerOpts: { modelsAlive: 6, cardBoosts: ['nova_covert_ops::Mark for Death'] },
+    defenderOpts: { modelsAlive: 2, cardBoosts: ['forge::Ground Armor', 'power_field::Guardian Shell'] },
+  });
+  assert.ok(buffedCtx.effCrit >= baseCtx.effCrit + 1, 'Mark for Death must add CRITICAL HIT (1)');
+  assert.ok(buffedCtx.effPrecision >= 1, 'Mark for Death must add PRECISION (1)');
+  assert.ok(buffedCtx.effTough >= 1, 'Forge Ground Armor must add TOUGH (1)');
+  assert.ok(buffedCtx.effDodge >= 2, 'Power Field Guardian Shell must add DODGE (2)');
+
+  // Verify Daelaam Dae'Uhl damage reduction (min 1)
+  const dState = ENGINE.createInitialSquadState(stalker, { size: 'small', cardBoosts: ['daelaam::Dae’Uhl'] });
+  assert.equal(dState.dmgReduction, 2);
+  assert.equal(dState.dmgReductionMin1, true);
+  const res = ENGINE.applyDamageToSquad(stalker, dState, 2, 0);
+  assert.equal(res.damageDealt, 1, 'Dae\'Uhl reduces damage by 2 to a minimum of 1');
+});
+
+test('Kill-Curve Probability Histogram & Range/Terrain Breakpoints compute cleanly', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  const kc = ENGINE.computeKillCurve(marine, stalker, 'assault', {
+    distance: 10, attackerOpts: { size: 'small', modelsAlive: 6 }, defenderOpts: { size: 'small', modelsAlive: 2 },
+  }, 500);
+  assert.equal(kc.maxModels, 2);
+  assert.equal(kc.bins.length, 3);
+  const sumPct = kc.bins.reduce((a, b) => a + b.probPct, 0);
+  assert.ok(Math.abs(sumPct - 100) < 1.5, `Kill-curve probabilities must sum to ~100%, got ${sumPct}`);
+  assert.ok(kc.pShieldBreakPct != null && kc.pShieldBreakPct >= 0 && kc.pShieldBreakPct <= 100);
+  assert.equal(kc.breakpoints.length, 5, 'Must compute 5 tactical range/terrain breakpoints');
+});
+
+test('Multi-Squad Focus Fire (2v1 / 3v1) tracks per-squad contribution, combined wipe % & overkill waste', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const siege = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'siege_tank');
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+  const ff = ENGINE.runMultiSquadFocusFire([
+    { unit: marine, mode: 'assault', opts: { size: 'small', modelsAlive: 6 } },
+    { unit: siege, mode: 'assault', opts: { size: 'small', modelsAlive: 1, siegeMode: true } },
+  ], immortal, { size: 'small', modelsAlive: 1 }, { distance: 10 }, 500);
+  assert.equal(ff.perSquad.length, 2);
+  assert.ok(ff.avgTotalDamage > 0 && ff.avgEffectiveDamage <= ff.avgTotalDamage);
+  assert.ok(ff.avgOverkill >= 0);
+  assert.ok(ff.shieldBreakProbPct != null);
+  const shareSum = ff.perSquad.reduce((a, b) => a + b.sharePct, 0);
+  assert.ok(Math.abs(shareSum - 100) < 1.5, `Per-squad share must sum to ~100%, got ${shareSum}`);
+});
+
+test('Unit Range Profile returns accurate tabletop tape-measure brackets', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const rp = ENGINE.getUnitRangeProfile(marine, {});
+  assert.ok(rp.hasRanged && rp.baseRange >= 8 && rp.longRange >= rp.baseRange && rp.chargeMax > rp.speed);
+});
+
+test('ThriftHammer Smart Budget Builder builds optimal under-budget shopping cart & respects Owned Boxes', () => {
+  const plan150 = ARMY.buildBudgetShoppingPlan('Terran', 150, {});
+  assert.ok(plan150 && plan150.spentUsd <= 150, 'Spent USD must stay within $150 budget');
+  assert.ok(plan150.boxesToBuy.some((b) => b.slug === 'starcraft-terran-starter-set'), 'Should include Terran Starter Set inside $150 budget');
+  assert.ok(plan150.totalMinerals >= 900, `Expected >=900 playable Minerals, got ${plan150.totalMinerals}`);
+
+  // When Starter Set is already owned, $150 budget should buy expansion boxes instead of another Starter Set!
+  const planOwned = ARMY.buildBudgetShoppingPlan('Terran', 150, { 'starcraft-terran-starter-set': 1 });
+  assert.ok(!planOwned.boxesToBuy.some((b) => b.slug === 'starcraft-terran-starter-set'), 'Must NOT re-buy owned Starter Set');
+  assert.ok(planOwned.totalMinerals > plan150.totalMinerals, 'Owned Starter + $150 expansions should yield larger playable army');
+});
+
+test('Faction Tactical Alert SFX & Scoreboard Career Analytics compute cleanly', () => {
+  assert.equal(typeof SFX.playTacticalAlert, 'function');
+  SFX.playTacticalAlert('Terran', 'supply_drop');
+  SFX.playTacticalAlert('Protoss', 'shield_break');
+  SFX.playTacticalAlert('Zerg', 'unit_wiped');
+
+  const SCOREBOARD = require('../ui/scoreboard.js');
+  const stats = SCOREBOARD.computeCareerAnalytics([
+    { p1Faction: 'Terran', p1Vp: 14, p2Vp: 9, result: 'Victory', mvpUnit: 'Siege Tank' },
+    { p1Faction: 'Terran', p1Vp: 12, p2Vp: 10, result: 'Victory', mvpUnit: 'Siege Tank' },
+    { p1Faction: 'Zerg', p1Vp: 7, p2Vp: 13, result: 'Defeat', mvpUnit: 'Zergling' },
+  ]);
+  assert.equal(stats.total, 3);
+  assert.equal(stats.wins, 2);
+  assert.equal(stats.winRatePct, 67);
+  assert.equal(stats.topMvps[0].name, 'Siege Tank');
+  assert.equal(stats.topMvps[0].count, 2);
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

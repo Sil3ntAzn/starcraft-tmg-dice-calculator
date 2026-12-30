@@ -32,9 +32,11 @@
     liveWatch: false,
     unitAId: 'marine',
     unitBId: 'zergling',
-    aOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
-    bOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
-    focusExtraIds: ['marauder', ''],
+    aOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, metabolicBoost: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
+    bOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, metabolicBoost: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
+    focusExtraIds: ['marauder', 'siege_tank', ''],
+    focusExtraModes: ['assault', 'assault', 'assault'],
+    focusExtraSizes: ['small', 'small', 'small'],
     pinnedBuild: null,
     chargeDist: 8,
     chargeMode: 'd6',
@@ -176,6 +178,7 @@
       : null;
 
     if (root.SCTMG_ARENA) {
+      root.SCTMG_ARENA.setDistance(appState.distance);
       root.SCTMG_ARENA.setCustomPhotos(appState.customPhotos);
       root.SCTMG_ARENA.loadDuel(uA, uB, lastDuel, aO, bO, autoPlayDuel);
       root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
@@ -201,7 +204,7 @@
         appState.combatMode = 'duel';
         document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'duel'));
       }
-      if (!['d6', 'chart', 'charge'].includes(appState.deckTab)) {
+      if (!['d6', 'chart', 'focusfire', 'charge'].includes(appState.deckTab)) {
         appState.deckTab = 'd6';
       }
     }
@@ -372,7 +375,12 @@
     const combatActives = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getUnitCombatActiveAbilities
       ? root.SCTMG_ENGINE.getUnitCombatActiveAbilities(unit, opts.upgrades)
       : [];
+    const combatCards = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getCombatCardBoosts
+      ? root.SCTMG_ENGINE.getCombatCardBoosts(unit.faction)
+      : [];
     const hasSiege = (unit.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
+    const isNova = unit.id === 'nova_assault_mode' || unit.id === 'nova_stealth_mode';
+    const isZergling = unit.id === 'zergling';
     const multiProfiles = root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getMultiProfileChoices(unit, null, opts) : [];
     const activePrimary = (opts.selectedPrimaryWeapon && multiProfiles.includes(opts.selectedPrimaryWeapon)) ? opts.selectedPrimaryWeapon : (multiProfiles[0] || '');
     const hasTemplateWeapon = (unit.weapons || []).some((w) => /\b(BT|FT)\b/i.test(String(w.roa || '') + ' ' + String(w.surgeDice || '')));
@@ -407,6 +415,7 @@
           <div class="unit-meta-row">
             <span class="faction-pill faction-${unit.faction.toLowerCase()}">${esc(unit.faction)}</span>
             <span class="tag-pill">${esc(unit.unitType)}</span>
+            ${isNova ? `<button type="button" class="btn btn-xs btn-primary" data-nova-swap="${side}|${unit.id === 'nova_assault_mode' ? 'nova_stealth_mode' : 'nova_assault_mode'}" title="Switch Nova between Assault Mode and Stealth Mode instantly!">⚡ ${unit.id === 'nova_assault_mode' ? 'Stealth Mode' : 'Assault Mode'}</button>` : ''}
             <button type="button" class="base-size-pill base-pill-btn" data-open-bases="${esc(baseStr)}" title="Click to open Interactive Base Size Scale Chart &amp; Magnet Guide (5×2mm slot)">⭕ ${esc(baseStr)} Base</button>
             <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
             <span>💎 <strong>${curMin}</strong> Min</span>
@@ -517,21 +526,39 @@
           </div>
         </div>` : ''}
 
+      <!-- OFFICIAL FACTION & TACTICAL CARD COMBAT BUFFS -->
+      ${combatCards.length ? (() => {
+        const activeCardsCount = (opts.cardBoosts || []).length;
+        return `
+        <div class="unit-subsec">
+          <details class="beginner-mods-drawer" ${activeCardsCount > 0 ? 'open' : ''}>
+            <summary>🃏 ${esc(unit.faction)} Faction &amp; Tactical Card Buffs${activeCardsCount > 0 ? ` <span class="tag-pill">${activeCardsCount} Active</span>` : ' <span class="muted">(Toggle live card plays)</span>'}</summary>
+            <div class="roster-upgrades-strip" style="margin-top:8px;">
+              ${combatCards.map((cb) => {
+                const on = (opts.cardBoosts || []).some((x) => x.toLowerCase() === cb.id.toLowerCase());
+                return `<button type="button" class="upg-chip card-buff-chip ${on ? 'active' : ''}" data-side-card="${side}|${esc(cb.id)}" title="${esc(cb.cardName)} (${cb.isFactionCard ? 'Faction Card' : cb.cost + ' Gas'}): ${esc(cb.description)}">${on ? '🃏 ' : '+ '}<strong>${esc(cb.name)}</strong> <span class="muted">(${esc(cb.cardName)} · ${esc(cb.summary)})</span></button>`;
+              }).join('')}
+            </div>
+          </details>
+        </div>`;
+      })() : ''}
+
       <!-- TACTICAL CONDITIONS & BUFFS (Signature toggles always visible; situational modifiers neatly tucked in Beginner Mode) -->
       ${(() => {
         const activeModCount = [opts.highGround, opts.evadeGranted, opts.engaged, opts.hidden, opts.burrowed, opts.stationary].filter(Boolean).length
           + [opts.hitMod, opts.armorMod, opts.precision, opts.tough, opts.dodge].filter((n) => Number(n) !== 0).length;
         const sigBtns = `
-          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template!">💣 Siege Mode</button>` : ''}
+          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template &amp; Siege Mode sprite!">💣 Siege Mode</button>` : ''}
+          ${isZergling ? `<button type="button" class="status-chip ${opts.metabolicBoost ? 'active' : ''}" data-side-bool="${side}|metabolicBoost" title="Swap Zergling squad to official Archon Studio Winged Speedling visual form!">🦋 Winged Speedling</button>` : ''}
           ${isA ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack" title="Adds +1 Rate of Attack die per model (e.g. Terran Stimpack)">💉 Stimpack (+1 RoA)</button>` : ''}
         `;
         const sitControls = `
           <div class="status-chips">
-            <button type="button" class="status-chip ${opts.highGround ? 'active' : ''}" data-side-bool="${side}|highGround" title="Grants Evade vs lower ranged shooters (ground units only)">⛰️ High Ground</button>
-            <button type="button" class="status-chip ${opts.evadeGranted ? 'active' : ''}" data-side-bool="${side}|evadeGranted" title="Unit has an Evade roll from an ability, cover, or Tactical Card">🛡️ Evade Granted</button>
+            <button type="button" class="status-chip ${opts.highGround ? 'active' : ''}" data-side-bool="${side}|highGround" title="Grants Evade vs lower ranged shooters &amp; raises unit onto an elevated cliff plateau on the Arena!">⛰️ High Ground</button>
+            <button type="button" class="status-chip ${opts.evadeGranted ? 'active' : ''}" data-side-bool="${side}|evadeGranted" title="Unit has an Evade roll from cover or Tactical Card (renders tactical cover barricade on Arena!)">🛡️ Cover / Evade</button>
             <button type="button" class="status-chip ${opts.engaged ? 'active' : ''}" data-side-bool="${side}|engaged" title="Within 1&quot; of an enemy unit (blocks normal shooting unless weapon has PINPOINT)">⚔️ Engaged</button>
-            <button type="button" class="status-chip ${opts.hidden ? 'active' : ''}" data-side-bool="${side}|hidden" title="Cannot be targeted beyond 4&quot; and immune to IMPACT hits">👁️ Hidden</button>
-            <button type="button" class="status-chip ${opts.burrowed ? 'active' : ''}" data-side-bool="${side}|burrowed" title="Zerg underground ambush status — grants Evade">🕳️ Burrowed</button>
+            <button type="button" class="status-chip ${opts.hidden ? 'active' : ''}" data-side-bool="${side}|hidden" title="Cannot be targeted beyond 4&quot; and immune to IMPACT hits (stealth cloak shimmer on Arena!)">👁️ Hidden</button>
+            <button type="button" class="status-chip ${opts.burrowed ? 'active' : ''}" data-side-bool="${side}|burrowed" title="Zerg underground ambush status — grants Evade &amp; shows Zerg burrow mound on Arena!">🕳️ Burrowed</button>
             <button type="button" class="status-chip ${opts.stationary ? 'active' : ''}" data-side-bool="${side}|stationary" title="Unit did not move this round (triggers Stationary abilities like Lurking)">⚓ Stationary</button>
           </div>
           <div class="mods-mini-grid">
@@ -547,7 +574,7 @@
         }
         return `
           <div class="unit-subsec">
-            ${(hasSiege || isA) ? `<div class="status-chips" style="margin-bottom:6px;">${sigBtns}</div>` : ''}
+            ${(hasSiege || isZergling || isA) ? `<div class="status-chips" style="margin-bottom:6px;">${sigBtns}</div>` : ''}
             <details class="beginner-mods-drawer" ${activeModCount > 0 ? 'open' : ''}>
               <summary>⚙️ Terrain, Cover &amp; Buffs <span class="muted">(Optional)</span>${activeModCount > 0 ? ` <span class="tag-pill">${activeModCount} Active</span>` : ''}</summary>
               <div style="margin-top:8px;">${sitControls}</div>
@@ -574,17 +601,21 @@
       appState.aOpts.modelsAlive = null;
       appState.aOpts.upgrades = [];
       appState.aOpts.activeAbilities = [];
+      appState.aOpts.cardBoosts = [];
       appState.aOpts.size = 'small';
       appState.aOpts.selectedPrimaryWeapon = '';
       appState.aOpts.siegeMode = false;
+      appState.aOpts.metabolicBoost = false;
     } else {
       appState.unitBId = unitId;
       appState.bOpts.modelsAlive = null;
       appState.bOpts.upgrades = [];
       appState.bOpts.activeAbilities = [];
+      appState.bOpts.cardBoosts = [];
       appState.bOpts.size = 'small';
       appState.bOpts.selectedPrimaryWeapon = '';
       appState.bOpts.siegeMode = false;
+      appState.bOpts.metabolicBoost = false;
     }
     if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
     recomputeAndRender(false);
@@ -602,6 +633,19 @@
     }));
     host.querySelectorAll('[data-open-bases]').forEach((btn) => btn.addEventListener('click', () => {
       openBaseGuideModal(btn.dataset.openBases);
+    }));
+    host.querySelectorAll('[data-nova-swap]').forEach((btn) => btn.addEventListener('click', () => {
+      const [side, targetId] = btn.dataset.novaSwap.split('|');
+      selectUnitForSide(side, targetId);
+      toast(`⚡ Switched Nova to ${targetId.includes('stealth') ? 'Stealth Mode' : 'Assault Mode'}!`);
+    }));
+    host.querySelectorAll('[data-side-card]').forEach((btn) => btn.addEventListener('click', () => {
+      const [side, cardBoostId] = btn.dataset.sideCard.split('|');
+      const o = side === 'A' ? appState.aOpts : appState.bOpts;
+      o.cardBoosts = o.cardBoosts || [];
+      const idx = o.cardBoosts.findIndex((x) => x.toLowerCase() === cardBoostId.toLowerCase());
+      if (idx >= 0) o.cardBoosts.splice(idx, 1); else o.cardBoosts.push(cardBoostId);
+      recomputeAndRender(false);
     }));
     host.querySelectorAll('[data-side-active]').forEach((btn) => btn.addEventListener('click', () => {
       const [side, name] = btn.dataset.sideActive.split('|');
@@ -729,7 +773,7 @@
         `).join('') : '<p class="muted">No active weapons in this combat mode. Switch combat mode (e.g., Full Duel or Close Combat) to see D6 strips.</p>';
       }
     } else if (appState.deckTab === 'chart') {
-      drawProbChart();
+      drawProbChart(uA, uB, aO, bO);
     } else if (appState.deckTab === 'funnel') {
       const f = lastSim.funnel;
       const maxBar = Math.max(1, f.attackDice, f.avgDamage);
@@ -782,28 +826,95 @@
       `;
     } else if (appState.deckTab === 'focusfire') {
       const allU = getUnits();
-      const extra1 = appState.focusExtraIds[0] ? findUnit(appState.focusExtraIds[0]) : null;
-      const extra2 = appState.focusExtraIds[1] ? findUnit(appState.focusExtraIds[1]) : null;
-      const atkList = [{ unit: uA, opts: aO }];
-      if (extra1) atkList.push({ unit: extra1, opts: { size: 'small', modelsAlive: extra1.small.models, upgrades: [] } });
-      if (extra2) atkList.push({ unit: extra2, opts: { size: 'small', modelsAlive: extra2.small.models, upgrades: [] } });
-      const ff = E.runFocusFire(atkList, uB, simMode, opts, 2000);
+      const extraSpecs = [0, 1, 2].map((idx) => {
+        const uid = appState.focusExtraIds[idx] || '';
+        const u = uid ? findUnit(uid) : null;
+        const md = (appState.focusExtraModes && appState.focusExtraModes[idx]) || 'assault';
+        const sz = (appState.focusExtraSizes && appState.focusExtraSizes[idx]) || 'small';
+        return { idx, uid, unit: u, mode: md, size: sz };
+      });
+      const attackersSpec = [{ unit: uA, mode: simMode, opts: aO }];
+      for (const ex of extraSpecs) {
+        if (!ex.unit) continue;
+        const tier = (ex.size === 'large' && ex.unit.large) ? ex.unit.large : ex.unit.small;
+        attackersSpec.push({
+          unit: ex.unit,
+          mode: ex.mode,
+          opts: { size: ex.size, modelsAlive: tier.models, upgrades: [], siegeMode: ex.unit.id === 'siege_tank' },
+        });
+      }
+      const ff = E.runMultiSquadFocusFire(attackersSpec, uB, bO, opts, 1200);
       const rootEl = document.getElementById('focusFireRoot');
+      const sprOf = (u, o) => root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, o) : '';
       rootEl.innerHTML = `
-        <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
-          <span><strong>Attacker 1:</strong> ${esc(uA.name)}</span>
-          <label>Attacker 2: <select id="ffSel1" class="input-sm"><option value="">None</option>${allU.map((u) => `<option value="${esc(u.id)}" ${appState.focusExtraIds[0] === u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction})</option>`).join('')}</select></label>
-          <label>Attacker 3: <select id="ffSel2" class="input-sm"><option value="">None</option>${allU.map((u) => `<option value="${esc(u.id)}" ${appState.focusExtraIds[1] === u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction})</option>`).join('')}</select></label>
+        <div class="ff-builder-head">
+          <div class="muted" style="font-size:12px;">🔥 Pit <strong>${attackersSpec.length} attacking squads</strong> in sequence against <strong>${esc(uB.name)}</strong> (${bO.modelsAlive} models · ${ff.totalDefHpPool} total HP${bO.shieldMax ? ' + Shield' : ''}) to calculate combined wipe odds &amp; wasted overkill!</div>
         </div>
-        <div class="kpi-strip">
-          <div class="kpi-tile"><span>Combined Wipe %</span><strong>${Math.round(ff.wipeProb * 100)}%</strong></div>
-          <div class="kpi-tile"><span>Combined Avg DMG</span><strong>${ff.avgTotalDamage}</strong></div>
-          <div class="kpi-tile"><span>Avg Models Slain</span><strong>${ff.avgKills} / ${bO.modelsAlive}</strong></div>
+        <div class="ff-slots-grid">
+          <div class="ff-slot-card ff-slot-primary">
+            <img src="${esc(sprOf(uA, aO))}" alt="${esc(uA.name)}" class="ff-slot-spr" />
+            <div class="ff-slot-meta">
+              <div class="ff-slot-tag">SQUAD 1 (UNIT A)</div>
+              <strong>${esc(uA.name)}</strong>
+              <span class="muted">${aO.modelsAlive} models · ${esc(simMode)}</span>
+            </div>
+          </div>
+          ${extraSpecs.map((ex) => `
+            <div class="ff-slot-card">
+              ${ex.unit ? `<img src="${esc(sprOf(ex.unit, { siegeMode: ex.unit.id === 'siege_tank' }))}" alt="${esc(ex.unit.name)}" class="ff-slot-spr" />` : '<div class="ff-slot-empty">+</div>'}
+              <div class="ff-slot-meta">
+                <div class="ff-slot-tag">SQUAD ${ex.idx + 2}</div>
+                <select class="input-sm" data-ff-unit="${ex.idx}" aria-label="Focus Fire Attacker ${ex.idx + 2}">
+                  <option value="">— None —</option>
+                  ${allU.map((u) => `<option value="${esc(u.id)}" ${ex.uid === u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction} · ${u.small.cost} Min)</option>`).join('')}
+                </select>
+                ${ex.unit ? `
+                  <div class="inline-controls" style="margin-top:4px;">
+                    <select class="input-xs" data-ff-mode="${ex.idx}">
+                      <option value="assault" ${ex.mode === 'assault' ? 'selected' : ''}>🎯 Ranged</option>
+                      <option value="combat" ${ex.mode === 'combat' ? 'selected' : ''}>🗡️ Melee</option>
+                      <option value="both" ${ex.mode === 'both' ? 'selected' : ''}>⚔️ Both</option>
+                    </select>
+                    ${ex.unit.large ? `
+                      <select class="input-xs" data-ff-size="${ex.idx}">
+                        <option value="small" ${ex.size === 'small' ? 'selected' : ''}>Small (${ex.unit.small.models})</option>
+                        <option value="large" ${ex.size === 'large' ? 'selected' : ''}>Large (${ex.unit.large.models})</option>
+                      </select>` : ''}
+                  </div>` : ''}
+              </div>
+            </div>
+          `).join('')}
         </div>
-        <div class="muted" style="margin-top:8px;">Per-unit contribution: ${atkList.map((a, i) => `<strong>${esc(a.unit.name)}</strong>: ${ff.perAttackerAvgDamage[i]} dmg`).join(' · ')}</div>
+        <div class="kpi-strip" style="margin-top:10px;">
+          <div class="kpi-tile"><span>Combined Wipe %</span><strong class="${ff.wipeProbPct >= 70 ? 'txt-good' : ''}">${ff.wipeProbPct}%</strong></div>
+          <div class="kpi-tile"><span>Supply Drop %</span><strong>${ff.supplyDropProbPct}%</strong></div>
+          ${ff.shieldBreakProbPct != null ? `<div class="kpi-tile"><span>Shield Break %</span><strong class="txt-info">${ff.shieldBreakProbPct}%</strong></div>` : ''}
+          <div class="kpi-tile"><span>Avg Kills</span><strong>${ff.avgTotalKills} / ${bO.modelsAlive}</strong></div>
+          <div class="kpi-tile"><span>Effective / Total DMG</span><strong>${ff.avgEffectiveDamage} / ${ff.avgTotalDamage}</strong></div>
+          <div class="kpi-tile" title="Damage dealt beyond the target's total remaining HP"><span>⚠️ Overkill Wasted</span><strong class="${ff.avgOverkill > 4 ? 'txt-danger' : ''}">${ff.avgOverkill} DMG</strong></div>
+        </div>
+        <div class="ff-contrib-list" style="margin-top:10px;">
+          ${ff.perSquad.map((sq, i) => `
+            <div class="funnel-row">
+              <span class="funnel-lbl"><strong>#${i + 1} ${esc(sq.name)}</strong> <small class="muted">(${sq.minerals} Min)</small></span>
+              <div class="funnel-track"><div class="funnel-fill" style="width:${Math.min(100, Math.round(sq.sharePct))}%;background:${i === 0 ? '#38bdf8' : (i === 1 ? '#facc15' : (i === 2 ? '#c084fc' : '#22c55e'))}"></div></div>
+              <span class="ff-contrib-stat"><strong>${sq.avgDamage}</strong> dmg (${sq.sharePct}%) · ${sq.avgKills} slain · ${sq.finishPct}% finisher</span>
+            </div>
+          `).join('')}
+        </div>
       `;
-      rootEl.querySelector('#ffSel1').addEventListener('change', (e) => { appState.focusExtraIds[0] = e.target.value; renderActiveDeck(uA, uB, aO, bO); });
-      rootEl.querySelector('#ffSel2').addEventListener('change', (e) => { appState.focusExtraIds[1] = e.target.value; renderActiveDeck(uA, uB, aO, bO); });
+      rootEl.querySelectorAll('[data-ff-unit]').forEach((el) => el.addEventListener('change', () => {
+        appState.focusExtraIds[Number(el.dataset.ffUnit)] = el.value;
+        renderActiveDeck(uA, uB, aO, bO);
+      }));
+      rootEl.querySelectorAll('[data-ff-mode]').forEach((el) => el.addEventListener('change', () => {
+        appState.focusExtraModes[Number(el.dataset.ffMode)] = el.value;
+        renderActiveDeck(uA, uB, aO, bO);
+      }));
+      rootEl.querySelectorAll('[data-ff-size]').forEach((el) => el.addEventListener('change', () => {
+        appState.focusExtraSizes[Number(el.dataset.ffSize)] = el.value;
+        renderActiveDeck(uA, uB, aO, bO);
+      }));
     } else if (appState.deckTab === 'compare') {
       const rootEl = document.getElementById('buildCompareRoot');
       const pin = appState.pinnedBuild;
@@ -897,9 +1008,21 @@
     }
   }
 
-  function drawProbChart() {
+  function drawProbChart(uA, uB, aO, bO) {
     const canvas = document.getElementById('probChartCanvas');
     if (!canvas || !lastSim) return;
+    const E = root.SCTMG_ENGINE;
+    const att = uA || findUnit(appState.unitAId);
+    const def = uB || findUnit(appState.unitBId);
+    const attO = aO || { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(att, appState.aOpts) };
+    const defO = bO || { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(def, appState.bOpts) };
+    const kc = (E && E.computeKillCurve)
+      ? E.computeKillCurve(att, def, effectiveSimMode(), {
+          attackerOpts: attO, defenderOpts: defO, distance: appState.distance,
+          templateHits: appState.templateHits, overrides: appState.overrides,
+        }, 1200)
+      : null;
+
     const c = canvas.getContext('2d');
     const rect = canvas.getBoundingClientRect();
     canvas.width = Math.max(320, Math.round(rect.width || 620));
@@ -911,14 +1034,23 @@
     const dist = appState.chartMetric === 'damage' ? lastSim.dmgDist : lastSim.killsDist;
     const trimmed = dist.length > 26 ? dist.slice(0, 26) : dist;
     const maxP = Math.max(0.05, ...trimmed.map((d) => d.prob));
-    const padL = 36, padB = 28, padT = 18, padR = 12;
+    const padL = 36, padB = 28, padT = 20, padR = 12;
     const bw = Math.max(8, (W - padL - padR) / Math.max(1, trimmed.length) - 4);
+    const supBefore = (E && def) ? E.getCurrentSupply(def, defO.modelsAlive) : 1;
 
     trimmed.forEach((row, i) => {
       const x = padL + i * ((W - padL - padR) / Math.max(1, trimmed.length)) + 2;
       const bh = (row.prob / maxP) * (H - padT - padB);
       const y = H - padB - bh;
-      c.fillStyle = appState.chartMetric === 'damage' ? '#38bdf8' : '#facc15';
+      let fillCol = '#38bdf8';
+      if (appState.chartMetric !== 'damage') {
+        const rem = Math.max(0, defO.modelsAlive - row.val);
+        const supAfter = (E && def) ? E.getCurrentSupply(def, rem) : supBefore;
+        if (rem <= 0) fillCol = '#f43f5e';
+        else if (supAfter < supBefore) fillCol = '#f59e0b';
+        else fillCol = '#facc15';
+      }
+      c.fillStyle = fillCol;
       c.beginPath();
       c.roundRect(x, y, bw, bh, [4, 4, 0, 0]);
       c.fill();
@@ -926,7 +1058,7 @@
       c.font = '600 10px monospace';
       c.textAlign = 'center';
       c.fillText(String(row.val), x + bw * 0.5, H - 10);
-      if (row.prob >= 0.06) {
+      if (row.prob >= 0.05) {
         c.fillStyle = '#e2e8f0';
         c.fillText(`${Math.round(row.prob * 100)}%`, x + bw * 0.5, y - 4);
       }
@@ -937,9 +1069,47 @@
       const p1Plus = lastSim.killsDist.filter((d) => d.val >= 1).reduce((a, b) => a + b.prob, 0);
       pills.innerHTML = `
         <span class="tag-pill">P(≥1 Slain): <strong>${Math.round(p1Plus * 100)}%</strong></span>
-        <span class="tag-pill">P(Full Wipe): <strong>${Math.round(lastSim.wipeProb * 100)}%</strong></span>
-        <span class="tag-pill">Median DMG: <strong>${lastSim.medianDamage}</strong></span>
-        <span class="tag-pill">P90 High Roll: <strong>${lastSim.p90Damage} DMG</strong></span>
+        ${kc ? `<span class="tag-pill" style="border-color:rgba(245,158,11,0.55);color:#fbbf24;">📉 Supply Drop: <strong>${kc.pSupplyDropPct}%</strong></span>` : ''}
+        ${kc && kc.pShieldBreakPct != null ? `<span class="tag-pill" style="border-color:rgba(56,189,248,0.55);color:#7dd3fc;">💠 Shield Break: <strong>${kc.pShieldBreakPct}%</strong></span>` : ''}
+        ${kc ? `<span class="tag-pill">💀 ≥50% Squad Slain: <strong>${kc.pHalfOrMorePct}%</strong></span>` : ''}
+        <span class="tag-pill" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">☠️ Full Wipe: <strong>${Math.round(lastSim.wipeProb * 100)}%</strong></span>
+        <span class="tag-pill">Median DMG: <strong>${lastSim.medianDamage}</strong> · P90: <strong>${lastSim.p90Damage}</strong></span>
+      `;
+    }
+
+    const bpHost = document.getElementById('killCurveBreakpoints');
+    if (bpHost && kc) {
+      const cumBins = kc.bins.filter((b) => b.kills >= 1 && b.cumAtLeastPct >= 2).slice(0, 10);
+      bpHost.innerHTML = `
+        <div class="kc-legend muted" style="font-size:11.5px;margin-bottom:8px;">
+          Chart Key: <span style="color:#facc15;">■</span> Models Slain · <span style="color:#f59e0b;">■</span> Triggers Supply Drop · <span style="color:#f43f5e;">■</span> Full Squad Wipe
+        </div>
+        ${cumBins.length ? `
+          <div class="kc-cum-strip">
+            ${cumBins.map((b) => `
+              <div class="kc-bin-pill ${b.wipesSquad ? 'kc-wipe' : (b.causesSupplyDrop ? 'kc-supply' : '')}" title="Exact ${b.probPct}% for ${b.kills} slain · Supply left: ${b.supplyAfter}">
+                <span>≥${b.kills} Slain</span>
+                <strong>${b.cumAtLeastPct}%</strong>
+                ${b.wipesSquad ? '<small>WIPE</small>' : (b.causesSupplyDrop ? `<small>Sup→${b.supplyAfter}</small>` : '')}
+              </div>
+            `).join('')}
+          </div>` : ''}
+        <div class="table-scroll" style="margin-top:10px;">
+          <table class="audit-table">
+            <thead><tr><th>Range / Terrain Breakpoint</th><th>Avg DMG</th><th>Avg Slain</th><th>📉 Supply Drop %</th><th>☠️ Full Wipe %</th></tr></thead>
+            <tbody>
+              ${kc.breakpoints.map((bp) => `
+                <tr>
+                  <td><strong>${esc(bp.label)}</strong></td>
+                  <td><strong>${bp.avgDamage}</strong></td>
+                  <td>${bp.avgKills} / ${defO.modelsAlive}</td>
+                  <td><strong>${bp.pSupplyDropPct}%</strong></td>
+                  <td><strong>${bp.pWipePct}%</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
       `;
     }
   }
@@ -1995,6 +2165,14 @@
           if (playBtn) playBtn.textContent = pb.playing ? '⏸ Pause' : '▶ Play';
           root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
           root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
+        },
+        onDistanceChange: (newDist) => {
+          appState.distance = Math.max(1, Math.min(24, Number(newDist) || 1));
+          const sl = document.getElementById('rngCombatDist');
+          const lbl = document.getElementById('lblCombatDist');
+          if (sl) sl.value = String(appState.distance);
+          if (lbl) lbl.textContent = `${appState.distance}"`;
+          recomputeAndRender(false);
         },
       });
     }

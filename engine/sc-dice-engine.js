@@ -499,6 +499,147 @@
     return out;
   }
 
+  /**
+   * Extracts combat-relevant official Faction & Tactical Card Boosts for a given faction
+   * straight from SCTMG_CARDS so players can toggle cards live in the Dice Arena!
+   */
+  function getCombatCardBoosts(faction, cardsData) {
+    const data = cardsData || (typeof globalThis !== 'undefined' && globalThis.SCTMG_CARDS) || (typeof self !== 'undefined' && self.SCTMG_CARDS) || null;
+    if (!data) return [];
+    const fac = String(faction || '').toLowerCase();
+    const pool = [...(data.FACTION_CARDS || []), ...(data.TACTICAL_CARDS || [])].filter(
+      (c) => c && String(c.faction || '').toLowerCase() === fac
+    );
+    const out = [];
+    const seen = new Set();
+
+    for (const card of pool) {
+      for (const b of (card.boosts || [])) {
+        const bName = String(b.name || '').trim();
+        const desc = String(b.description || '').trim();
+        if (!bName || !desc) continue;
+        const fx = {};
+        const tags = [];
+        let m;
+
+        if ((m = desc.match(/PRECISION\s*\((\d+)\)/i))) {
+          fx.precision = parseInt(m[1], 10);
+          if (/Close Combat/i.test(desc)) fx.combatOnly = true;
+          else if (/Ranged Weapon/i.test(desc)) fx.assaultOnly = true;
+          tags.push(`PRECISION (${fx.precision})${fx.combatOnly ? ' Melee' : fx.assaultOnly ? ' Ranged' : ''}`);
+        }
+        if ((m = desc.match(/CRITICAL\s+HIT\s*\((\d+)\)/i))) {
+          fx.critBonus = parseInt(m[1], 10);
+          if (/Close Combat/i.test(desc)) fx.critCombatOnly = true;
+          else if (/Ranged Weapon/i.test(desc)) fx.critAssaultOnly = true;
+          tags.push(`CRIT (${fx.critBonus})${fx.critAssaultOnly ? ' Ranged' : fx.critCombatOnly ? ' Melee' : ''}`);
+        }
+        if ((m = desc.match(/TOUGH\s*\((\d+)\)/i))) {
+          fx.tough = parseInt(m[1], 10);
+          tags.push(`TOUGH (${fx.tough})`);
+        }
+        if ((m = desc.match(/DODGE\s*\((\d+)\)/i))) {
+          fx.dodge = parseInt(m[1], 10);
+          tags.push(`DODGE (${fx.dodge})`);
+        }
+        if ((m = desc.match(/ANTI-EVADE\s*\((\d+)\)/i))) {
+          fx.antiEvade = parseInt(m[1], 10);
+          tags.push(`ANTI-EVADE (${fx.antiEvade})`);
+        }
+        if ((m = desc.match(/BUFF\s+Range\s*\((\d+)\)/i))) {
+          fx.rangeBonus = parseInt(m[1], 10);
+          tags.push(`+${fx.rangeBonus}" Range`);
+        }
+        if ((m = desc.match(/reduce\s+the\s+Total\s+Damage\s+by\s+(\d+)/i))) {
+          fx.dmgReduction = parseInt(m[1], 10);
+          fx.dmgReductionMin1 = /minimum\s+of\s+1/i.test(desc);
+          tags.push(`-${fx.dmgReduction} DMG${fx.dmgReductionMin1 ? ' (min 1)' : ''}`);
+        }
+        if (/eligible\s+to\s+make\s+an\s+Evade\s+Roll\s+against\s+that\s+attack/i.test(desc) && /Close Combat/i.test(desc)) {
+          fx.evadeCombat = true;
+          tags.push('Evade vs Melee');
+        }
+        if ((m = desc.match(/Apply\s+a\s*\+(\d+)\s*Modifier\s+to\s+that\s+roll/i)) && /Evade\s+Roll/i.test(desc)) {
+          fx.evadeModBonus = parseInt(m[1], 10);
+          tags.push(`+${fx.evadeModBonus} Evade`);
+        }
+        if ((m = desc.match(/\+(\d+)\s*Modifier\s+to\s+.*IMPACT\s+Hit\s+Rolls/i))) {
+          fx.impactHitBonus = parseInt(m[1], 10);
+          tags.push(`+${fx.impactHitBonus} Impact Hit`);
+        }
+        if ((m = desc.match(/IMPACT\s*\((\d+)\)\s*(\d)\+/i))) {
+          fx.grantImpact = { dicePerModel: parseInt(m[1], 10), hitTN: parseInt(m[2], 10) };
+          tags.push(`IMPACT (${m[1]}) ${m[2]}+`);
+        }
+
+        if (!tags.length) continue;
+        const dedupKey = `${bName.toLowerCase()}::${tags.join('|')}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        const id = `${card.id}::${bName}`;
+        const role = (fx.tough || fx.dodge || fx.dmgReduction || fx.evadeCombat || fx.evadeModBonus)
+          ? ((fx.precision || fx.critBonus || fx.antiEvade || fx.rangeBonus || fx.impactHitBonus || fx.grantImpact) ? 'both' : 'defense')
+          : 'offense';
+        out.push({
+          id,
+          cardId: card.id,
+          cardName: card.name,
+          isFactionCard: Boolean(card.isFactionCard),
+          cost: Number(card.cost) || 0,
+          resource: Number(card.resource) || 0,
+          name: bName,
+          summary: tags.join(' · '),
+          description: desc,
+          role,
+          fx,
+        });
+      }
+    }
+    return out;
+  }
+
+  function resolveCardBoostMods(unit, opts, cardsData) {
+    const out = {
+      precisionAll: 0, precisionAssault: 0, precisionCombat: 0,
+      critAll: 0, critAssault: 0, critCombat: 0,
+      tough: 0, dodge: 0, antiEvade: 0, rangeBonus: 0,
+      dmgReduction: 0, dmgReductionMin1: false,
+      evadeCombat: false, evadeModBonus: 0,
+      impactHitBonus: 0, grantImpact: null,
+    };
+    const picked = (opts && Array.isArray(opts.cardBoosts)) ? opts.cardBoosts : [];
+    if (!unit || !picked.length) return out;
+    const pickedSet = new Set(picked.map((s) => String(s).toLowerCase()));
+    const list = getCombatCardBoosts(unit.faction, cardsData);
+    for (const cb of list) {
+      if (!pickedSet.has(cb.id.toLowerCase()) && !pickedSet.has(cb.name.toLowerCase())) continue;
+      const fx = cb.fx || {};
+      if (fx.precision) {
+        if (fx.combatOnly) out.precisionCombat = Math.max(out.precisionCombat, fx.precision);
+        else if (fx.assaultOnly) out.precisionAssault = Math.max(out.precisionAssault, fx.precision);
+        else out.precisionAll = Math.max(out.precisionAll, fx.precision);
+      }
+      if (fx.critBonus) {
+        if (fx.critCombatOnly) out.critCombat += fx.critBonus;
+        else if (fx.critAssaultOnly) out.critAssault += fx.critBonus;
+        else out.critAll += fx.critBonus;
+      }
+      if (fx.tough) out.tough = Math.max(out.tough, fx.tough);
+      if (fx.dodge) out.dodge = Math.max(out.dodge, fx.dodge);
+      if (fx.antiEvade) out.antiEvade = Math.max(out.antiEvade, fx.antiEvade);
+      if (fx.rangeBonus) out.rangeBonus += fx.rangeBonus;
+      if (fx.dmgReduction) {
+        out.dmgReduction += fx.dmgReduction;
+        if (fx.dmgReductionMin1) out.dmgReductionMin1 = true;
+      }
+      if (fx.evadeCombat) out.evadeCombat = true;
+      if (fx.evadeModBonus) out.evadeModBonus += fx.evadeModBonus;
+      if (fx.impactHitBonus) out.impactHitBonus += fx.impactHitBonus;
+      if (fx.grantImpact) out.grantImpact = fx.grantImpact;
+    }
+    return out;
+  }
+
   function isEvadeEligible(defender, phase, weaponKw, atkOpts, defOpts, overrides) {
     const ov = overrides || DEFAULT_OVERRIDES;
     if (!defender || !defender.stats || defender.stats.evade == null) return { eligible: false, reason: 'No EVA stat' };
@@ -506,11 +647,12 @@
     const isFlying = dTags.includes('flying');
     const traits = extractUnitPassiveTraits(defender, defOpts && defOpts.upgrades);
     const actMods = resolveActiveAbilityMods(defender, defOpts);
+    const cardMods = resolveCardBoostMods(defender, defOpts);
 
     if (defOpts && defOpts.evadeGranted) return { eligible: true, reason: 'Ability / Upgrade Evade' };
     if (traits.alwaysEvade) return { eligible: true, reason: 'Passive Ability (All Attacks)' };
     if (actMods.evadeAll) return { eligible: true, reason: 'Active Ability Evade' };
-    if (phase === 'combat' && actMods.evadeCombat) return { eligible: true, reason: 'Combat Shield Evade' };
+    if (phase === 'combat' && (actMods.evadeCombat || cardMods.evadeCombat)) return { eligible: true, reason: 'Combat Shield / Card Evade' };
     if ((defOpts && defOpts.hidden) || actMods.hiddenGranted) return { eligible: true, reason: 'HIDDEN Status' };
     if (defOpts && defOpts.burrowed) return { eligible: true, reason: 'BURROWED Status' };
     if (phase === 'assault') {
@@ -543,6 +685,8 @@
     const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
     const atkAct = resolveActiveAbilityMods(attacker, atkOpts);
     const defAct = resolveActiveAbilityMods(defender, defOpts);
+    const atkCards = resolveCardBoostMods(attacker, atkOpts);
+    const defCards = resolveCardBoostMods(defender, defOpts);
     const phase = weapon.phase || 'assault';
     const modelsAlive = Math.max(0, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
     const distance = o.distance != null ? Number(o.distance) : null;
@@ -566,12 +710,12 @@
       reasons.push('Target HIDDEN (>4")');
     }
 
-    // Range & Long Range modifier (incl. Laser Targeting Systems & Grooved Spines passive upgrades)
+    // Range & Long Range modifier (incl. Laser Targeting Systems, Grooved Spines & Weapons of the Firstborn +4")
     let rangeHitMod = 0;
-    const baseRange = Number(weapon.rangeInches) || 12;
-    let effLongRange = kw.longRange || 0;
-    if (atkTraits.laserTargeting16 && /quad k12/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16);
-    if (atkTraits.groovedSpines16 && /needle spines/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16);
+    const baseRange = (Number(weapon.rangeInches) || 12) + (phase === 'assault' ? (atkCards.rangeBonus || 0) : 0);
+    let effLongRange = kw.longRange ? (kw.longRange + (phase === 'assault' ? (atkCards.rangeBonus || 0) : 0)) : 0;
+    if (atkTraits.laserTargeting16 && /quad k12/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16 + (atkCards.rangeBonus || 0));
+    if (atkTraits.groovedSpines16 && /needle spines/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16 + (atkCards.rangeBonus || 0));
     const maxRange = Math.max(baseRange, effLongRange);
     if (phase === 'assault' && distance != null) {
       if (distance > maxRange) {
@@ -648,26 +792,28 @@
     }
     if (atkOpts.overrideSurgeDice) effSurgeDice = atkOpts.overrideSurgeDice;
 
-    // Effective Precision, Crit, Dodge, Tough (incl. Passive Upgrades + Active Abilities)
+    // Effective Precision, Crit, Dodge, Tough (incl. Passive Upgrades + Active Abilities + Faction/Tactical Cards)
     let upgradePrec = 0;
     if (atkTraits.adrenalGlandsPrec2 && /claws/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 2);
     if (atkTraits.aresTargetingPrec1 && /autocannon|underbelly/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 1);
     if (atkTraits.forTheAncientsPrec && phase === 'assault' && (distance == null || distance > 8)) upgradePrec = Math.max(upgradePrec, 1);
-    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, atkAct.precision || 0, Number(atkOpts.precision) || 0);
-    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0) + (atkAct.critBonus || 0) + (phase === 'combat' ? (atkAct.critCombatOnly || 0) : 0);
-    const effDodge = Math.max(defTraits.dodge, defAct.dodge || 0, Number(defOpts.dodge) || 0);
-    const effTough = Math.max(defTraits.tough, defAct.tough || 0, Number(defOpts.tough) || 0);
+    const cardPrec = Math.max(atkCards.precisionAll, phase === 'assault' ? atkCards.precisionAssault : atkCards.precisionCombat);
+    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, atkAct.precision || 0, cardPrec, Number(atkOpts.precision) || 0);
+    const cardCrit = (atkCards.critAll || 0) + (phase === 'assault' ? (atkCards.critAssault || 0) : (atkCards.critCombat || 0));
+    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0) + (atkAct.critBonus || 0) + cardCrit + (phase === 'combat' ? (atkAct.critCombatOnly || 0) : 0);
+    const effDodge = Math.max(defTraits.dodge, defAct.dodge || 0, defCards.dodge || 0, Number(defOpts.dodge) || 0);
+    const effTough = Math.max(defTraits.tough, defAct.tough || 0, defCards.tough || 0, Number(defOpts.tough) || 0);
 
     // Effective Armour TN (incl. Anti-Armour Missile debuff & defensive ARM buff)
     const armMod = (Number(defOpts.armorMod) || 0) + (defAct.armorBonus || 0) - (atkAct.debuffEnemyArmor || 0);
     const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - armMod, ov);
 
-    // Effective Evade (incl. Guidance ANTI-EVADE (2), Slugthrower & Mutating Carapace +2)
+    // Effective Evade (incl. Guidance ANTI-EVADE (2), Slugthrower, Card Anti-Evade & Mutating Carapace +2)
     let upgradeAntiEvade = 0;
     if (atkTraits.guidanceAntiEvade2 && /glaive cannon/i.test(weapon.name || '')) upgradeAntiEvade = Math.max(upgradeAntiEvade, 2);
     if (atkTraits.slugthrowerAntiEvade && /c-14/i.test(weapon.name || '') && (distance == null || distance <= 8)) upgradeAntiEvade = Math.max(upgradeAntiEvade, 1);
     const evadeCheck = isEvadeEligible(defender, phase, kw, atkOpts, defOpts, ov);
-    const evadeMod = (Number(defOpts.evadeMod) || 0) + (defAct.evadeModBonus || 0) - Math.max(kw.antiEvade, upgradeAntiEvade);
+    const evadeMod = (Number(defOpts.evadeMod) || 0) + (defAct.evadeModBonus || 0) + (defCards.evadeModBonus || 0) - Math.max(kw.antiEvade, upgradeAntiEvade, atkCards.antiEvade || 0);
     const effEvadeTN = evadeCheck.eligible && defender.stats.evade != null
       ? clampTN(Number(defender.stats.evade) - evadeMod, ov)
       : null;
@@ -729,7 +875,9 @@
     let shielded = Boolean(state.shielded && remainingShield > 0);
     const dmgReduction = Math.max(0, Number(state.dmgReduction) || 0);
 
-    const netDamage = Math.max(0, incomingDamage - dmgReduction);
+    const netDamage = incomingDamage > 0
+      ? (state.dmgReductionMin1 ? Math.max(1, incomingDamage - dmgReduction) : Math.max(0, incomingDamage - dmgReduction))
+      : 0;
     let totalPool = damageMarker + netDamage;
     let kills = 0;
     let shieldBroken = false;
@@ -934,14 +1082,17 @@
     const traits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
     const atkAct = resolveActiveAbilityMods(attacker, atkOpts);
     const defAct = resolveActiveAbilityMods(defender, defOpts);
-    if (!traits.impact) return null;
+    const atkCards = resolveCardBoostMods(attacker, atkOpts);
+    const defCards = resolveCardBoostMods(defender, defOpts);
+    const effImpact = traits.impact || atkCards.grantImpact;
+    if (!effImpact) return null;
     if (ov.hiddenImmuneToImpact && (defOpts.hidden || defAct.hiddenGranted)) return null;
     const modelsAlive = Math.max(0, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
     if (modelsAlive <= 0) return null;
 
-    const dicePerModel = traits.impact.dicePerModel + (traits.impactExtraDice || 0);
+    const dicePerModel = effImpact.dicePerModel + (traits.impactExtraDice || 0);
     const totalDice = modelsAlive * dicePerModel;
-    const effHitTN = clampTN(traits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (atkAct.impactHitBonus || 0), ov);
+    const effHitTN = clampTN(effImpact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (atkAct.impactHitBonus || 0) - (atkCards.impactHitBonus || 0), ov);
     const hitRolls = [];
     let hits = 0;
     for (let i = 0; i < totalDice; i++) {
@@ -951,9 +1102,9 @@
       if (ok) hits++;
     }
 
-    const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0), ov);
+    const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0) - (defAct.armorBonus || 0), ov);
     const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
-    const effTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
+    const effTough = Math.max(defTraits.tough, defAct.tough || 0, defCards.tough || 0, Number(defOpts.tough) || 0);
     const armorRolls = [];
     let armorFailed = 0;
     let toughSaved = 0;
@@ -1011,6 +1162,7 @@
     const models = Math.max(1, Number(o.modelsAlive != null ? o.modelsAlive : size.models) || 1);
     const shield = Math.max(0, Number(unit.stats && unit.stats.shield) || 0);
     const traits = extractUnitPassiveTraits(unit, o.upgrades);
+    const cardMods = resolveCardBoostMods(unit, o);
     const hpPerModel = Math.max(1, (Number(unit.stats && unit.stats.hp) || 1) + (traits.kineticFoamHpBonus || 0));
     return {
       modelsMax: models,
@@ -1020,7 +1172,8 @@
       shieldMax: shield,
       shielded: shield > 0 && !o.shieldBroken,
       damageMarker: Math.max(0, Number(o.damageMarker) || 0),
-      dmgReduction: Math.max(0, Number(o.dmgReduction) || 0),
+      dmgReduction: Math.max(0, (Number(o.dmgReduction) || 0) + (cardMods.dmgReduction || 0)),
+      dmgReductionMin1: Boolean(o.dmgReductionMin1 || cardMods.dmgReductionMin1),
       supplyMax: getCurrentSupply(unit, models),
       supplyCurrent: getCurrentSupply(unit, models),
     };
@@ -1950,6 +2103,252 @@
     };
   }
 
+  /**
+   * Computes exact tabletop range brackets for a unit (used by the interactive Draggable Arena Tape Measure!).
+   */
+  function getUnitRangeProfile(unit, opts) {
+    if (!unit) return { speed: 4, chargeAvg: 8.5, chargeMax: 11, baseRange: 0, longRange: 0, burstRange: 0, hasMelee: false, hasRanged: false };
+    const o = opts || {};
+    const traits = extractUnitPassiveTraits(unit, o.upgrades);
+    const cardMods = resolveCardBoostMods(unit, o);
+    const speed = Number(unit.stats && unit.stats.speed) || 4;
+    const leap = traits.chargeBonus || 0;
+    const flying = isFlyingUnit(unit);
+    const rWeapons = getEffectiveWeapons(unit, o.upgrades, 'assault', o);
+    const mWeapons = getEffectiveWeapons(unit, o.upgrades, 'combat', o);
+
+    let baseRange = 0;
+    let longRange = 0;
+    let burstRange = 0;
+    for (const w of rWeapons) {
+      const kw = parseWeaponKeywords(w);
+      const b = (Number(w.rangeInches) || 12) + (cardMods.rangeBonus || 0);
+      let l = kw.longRange ? (kw.longRange + (cardMods.rangeBonus || 0)) : b;
+      if (traits.laserTargeting16 && /quad k12/i.test(w.name || '')) l = Math.max(l, 16 + (cardMods.rangeBonus || 0));
+      if (traits.groovedSpines16 && /needle spines/i.test(w.name || '')) l = Math.max(l, 16 + (cardMods.rangeBonus || 0));
+      baseRange = Math.max(baseRange, b);
+      longRange = Math.max(longRange, l);
+      if (kw.burstFire && kw.burstFire.range) burstRange = Math.max(burstRange, kw.burstFire.range);
+    }
+
+    return {
+      speed,
+      flying,
+      chargeAvg: flying ? 0 : +(speed + leap + 4.5).toFixed(1),
+      chargeMax: flying ? 0 : speed + leap + 7,
+      baseRange,
+      longRange: Math.max(baseRange, longRange),
+      burstRange,
+      hasMelee: mWeapons.length > 0 && !flying,
+      hasRanged: rWeapons.length > 0,
+    };
+  }
+
+  /**
+   * Kill-Curve Probability Histogram + Supply Drop / Shield Break Breakpoints across Distances & Terrain!
+   */
+  function computeKillCurve(attacker, defender, mode, opts, trials) {
+    const N = Math.max(200, Math.min(4000, Number(trials) || 1200));
+    const o = opts || {};
+    const initDef = createInitialSquadState(defender, o.defenderOpts);
+    const maxModels = initDef.modelsMax;
+    const supplyBefore = initDef.supplyCurrent;
+    const hasShield = initDef.shieldMax > 0;
+    const counts = new Array(maxModels + 1).fill(0);
+    let supplyDrops = 0;
+    let shieldBreaks = 0;
+    let wipes = 0;
+    let sumDmg = 0;
+    let sumKills = 0;
+    let halfOrMore = 0;
+    const halfThreshold = Math.ceil(maxModels / 2);
+
+    for (let t = 0; t < N; t++) {
+      const seq = rollAttackSequence(attacker, defender, mode || 'assault', o);
+      const k = Math.max(0, Math.min(maxModels, seq.totalKills));
+      counts[k]++;
+      sumDmg += seq.totalDamage;
+      sumKills += k;
+      if (seq.supplyLost > 0) supplyDrops++;
+      if (hasShield && !seq.finalState.shielded) shieldBreaks++;
+      if (seq.wiped) wipes++;
+      if (k >= halfThreshold) halfOrMore++;
+    }
+
+    let runningGe = N;
+    const bins = [];
+    for (let k = 0; k <= maxModels; k++) {
+      const c = counts[k];
+      const rem = maxModels - k;
+      const supAfter = getCurrentSupply(defender, rem);
+      bins.push({
+        kills: k,
+        probPct: +((c / N) * 100).toFixed(1),
+        cumAtLeastPct: +((runningGe / N) * 100).toFixed(1),
+        causesSupplyDrop: supAfter < supplyBefore,
+        supplyAfter: supAfter,
+        wipesSquad: rem <= 0,
+      });
+      runningGe -= c;
+    }
+
+    // Tactical Range & Terrain Breakpoints Comparison (400 trials each for instant crisp rendering)
+    const bpScenarios = [
+      { label: 'Close (6")', distance: 6, defPatch: {} },
+      { label: 'Mid (10")', distance: 10, defPatch: {} },
+      { label: 'Long (16")', distance: 16, defPatch: {} },
+      { label: 'High Ground (10")', distance: 10, defPatch: { highGround: true } },
+      { label: 'Evade / Burrow (4")', distance: 4, defPatch: { evadeGranted: true } },
+    ];
+    const breakpoints = bpScenarios.map((sc) => {
+      const bn = 350;
+      let bdmg = 0, bk = 0, bsup = 0, bw = 0;
+      const bo = {
+        ...o,
+        distance: sc.distance,
+        defenderOpts: { ...(o.defenderOpts || {}), ...sc.defPatch },
+      };
+      for (let i = 0; i < bn; i++) {
+        const s = rollAttackSequence(attacker, defender, mode || 'assault', bo);
+        bdmg += s.totalDamage;
+        bk += s.totalKills;
+        if (s.supplyLost > 0) bsup++;
+        if (s.wiped) bw++;
+      }
+      return {
+        label: sc.label,
+        dist: sc.distance,
+        avgDamage: +(bdmg / bn).toFixed(2),
+        avgKills: +(bk / bn).toFixed(2),
+        pSupplyDropPct: +((bsup / bn) * 100).toFixed(1),
+        pWipePct: +((bw / bn) * 100).toFixed(1),
+      };
+    });
+
+    return {
+      trials: N,
+      maxModels,
+      supplyBefore,
+      hasShield,
+      avgDamage: +(sumDmg / N).toFixed(2),
+      avgKills: +(sumKills / N).toFixed(2),
+      pSupplyDropPct: +((supplyDrops / N) * 100).toFixed(1),
+      pShieldBreakPct: hasShield ? +((shieldBreaks / N) * 100).toFixed(1) : null,
+      pWipePct: +((wipes / N) * 100).toFixed(1),
+      pHalfOrMorePct: +((halfOrMore / N) * 100).toFixed(1),
+      bins,
+      breakpoints,
+    };
+  }
+
+  /**
+   * Multi-Squad Focus Fire Planner (2v1 / 3v1 / 4v1 Volley Simulator!)
+   * Simulates multiple distinct attacking squads firing sequentially into ONE shared defender squad,
+   * tracking per-squad damage contribution, Protoss Shield break, Supply drop, wipe %, & overkill wasted!
+   * attackersSpec: [{ unit, mode, opts }]
+   */
+  function runMultiSquadFocusFire(attackersSpec, defender, defOpts, opts, trials) {
+    const list = (attackersSpec || []).filter((x) => x && x.unit);
+    const N = Math.max(200, Math.min(3000, Number(trials) || 1000));
+    const o = opts || {};
+    const initDef = createInitialSquadState(defender, defOpts);
+    const maxModels = initDef.modelsMax;
+    const totalDefHpPool = initDef.modelsMax * initDef.hpPerModel + initDef.shieldMax;
+
+    if (!list.length || !defender) {
+      return {
+        trials: 0, maxModels: 0, avgTotalDamage: 0, avgEffectiveDamage: 0, avgOverkill: 0,
+        avgTotalKills: 0, wipeProbPct: 0, supplyDropProbPct: 0, shieldBreakProbPct: null, perSquad: [],
+      };
+    }
+
+    const sqDmg = new Array(list.length).fill(0);
+    const sqKills = new Array(list.length).fill(0);
+    const sqOverkill = new Array(list.length).fill(0);
+    const sqWipedTarget = new Array(list.length).fill(0);
+    let sumRawDmg = 0, sumEffDmg = 0, sumOverkill = 0, sumKills = 0;
+    let wipes = 0, supDrops = 0, shldBreaks = 0;
+
+    for (let t = 0; t < N; t++) {
+      let curState = createInitialSquadState(defender, defOpts);
+      const startSup = curState.supplyCurrent;
+      let trialRaw = 0;
+      let trialKills = 0;
+      let trialOverkill = 0;
+
+      for (let i = 0; i < list.length; i++) {
+        const spec = list[i];
+        const hpBefore = curState.modelsAlive > 0
+          ? Math.max(0, curState.modelsAlive * curState.hpPerModel + curState.remainingShield - curState.damageMarker)
+          : 0;
+        if (curState.modelsAlive <= 0) {
+          // Target already dead before this squad fires — measure wasted fire if it had fired on a fresh target? No, 0 effective damage & count as spared activation!
+          continue;
+        }
+        const seq = rollAttackSequence(spec.unit, defender, spec.mode || 'assault', {
+          distance: spec.distance != null ? spec.distance : (o.distance != null ? o.distance : 10),
+          templateHits: o.templateHits,
+          overrides: o.overrides,
+          attackerOpts: spec.opts || {},
+          defenderOpts: { ...(defOpts || {}), modelsAlive: curState.modelsAlive },
+          defState: curState,
+        });
+        const effApplied = Math.min(hpBefore, seq.totalDamage);
+        const over = Math.max(0, seq.totalDamage - hpBefore);
+        sqDmg[i] += seq.totalDamage;
+        sqKills[i] += seq.totalKills;
+        sqOverkill[i] += over;
+        if (seq.wiped && curState.modelsAlive > 0) sqWipedTarget[i]++;
+        trialRaw += seq.totalDamage;
+        trialKills += seq.totalKills;
+        trialOverkill += over;
+        curState = seq.finalState;
+      }
+
+      sumRawDmg += trialRaw;
+      sumEffDmg += Math.min(totalDefHpPool, trialRaw - trialOverkill);
+      sumOverkill += trialOverkill;
+      sumKills += trialKills;
+      if (curState.modelsAlive <= 0) wipes++;
+      if (getCurrentSupply(defender, curState.modelsAlive) < startSup) supDrops++;
+      if (initDef.shieldMax > 0 && !curState.shielded) shldBreaks++;
+    }
+
+    const totalRawMean = sumRawDmg / N;
+    const perSquad = list.map((spec, i) => {
+      const meanDmg = sqDmg[i] / N;
+      const u = spec.unit;
+      const sz = (spec.opts && spec.opts.size === 'large' && u.large) ? u.large : (u.small || { cost: 0, models: 1 });
+      return {
+        unitId: u.id,
+        name: u.name,
+        faction: u.faction,
+        mode: spec.mode || 'assault',
+        minerals: Number(sz.cost) || 0,
+        avgDamage: +meanDmg.toFixed(2),
+        avgKills: +(sqKills[i] / N).toFixed(2),
+        avgOverkill: +(sqOverkill[i] / N).toFixed(2),
+        finishPct: +((sqWipedTarget[i] / N) * 100).toFixed(1),
+        sharePct: totalRawMean > 0 ? +((meanDmg / totalRawMean) * 100).toFixed(1) : 0,
+      };
+    });
+
+    return {
+      trials: N,
+      maxModels,
+      totalDefHpPool,
+      avgTotalDamage: +totalRawMean.toFixed(2),
+      avgEffectiveDamage: +(sumEffDmg / N).toFixed(2),
+      avgOverkill: +(sumOverkill / N).toFixed(2),
+      avgTotalKills: +(sumKills / N).toFixed(2),
+      wipeProbPct: +((wipes / N) * 100).toFixed(1),
+      supplyDropProbPct: +((supDrops / N) * 100).toFixed(1),
+      shieldBreakProbPct: initDef.shieldMax > 0 ? +((shldBreaks / N) * 100).toFixed(1) : null,
+      totalMinerals: perSquad.reduce((a, b) => a + b.minerals, 0),
+      perSquad,
+    };
+  }
+
   return {
     DEFAULT_OVERRIDES,
     CANONICAL_TARGETS,
@@ -1963,9 +2362,12 @@
     extractUnitPassiveTraits,
     getUnitCombatActiveAbilities,
     resolveActiveAbilityMods,
+    getCombatCardBoosts,
+    resolveCardBoostMods,
     getCurrentSupply,
     getEffectiveWeapons,
     getMultiProfileChoices,
+    getUnitRangeProfile,
     isFlyingUnit,
     targetTagMatches,
     surgeTagMatches,
@@ -1980,6 +2382,8 @@
     runFullDuel,
     runDuelWinRate,
     computeD6ProbStrips,
+    computeKillCurve,
+    runMultiSquadFocusFire,
     runTargetBenchmark,
     runFocusFire,
     runAttritionForecast,

@@ -65,6 +65,7 @@
     omega_worm: { sprite: 'assets/sprites/omega_worm.png', heightMm: 74, baseMm: '80mm', baseWidthMm: 80 },
     bile_launcher: { sprite: 'assets/sprites/bile_launcher.png', heightMm: 58, baseMm: '80mm', baseWidthMm: 80 },
     zergling: { sprite: 'assets/sprites/zergling.png', heightMm: 25, baseMm: '32mm', baseWidthMm: 32 },
+    zergling_speedling: { sprite: 'assets/sprites/zergling_speedling.png', heightMm: 27, baseMm: '32mm', baseWidthMm: 32 },
     swarmling__zergling_: { sprite: 'assets/sprites/swarmling__zergling_.png', heightMm: 23, baseMm: '32mm', baseWidthMm: 32 },
     raptor__zergling_: { sprite: 'assets/sprites/raptor__zergling_.png', heightMm: 28, baseMm: '32mm', baseWidthMm: 32 },
     kerrigan_swarm_raptor__zergling_: { sprite: 'assets/sprites/kerrigan_swarm_raptor__zergling_.png', heightMm: 30, baseMm: '32mm', baseWidthMm: 32 },
@@ -86,10 +87,18 @@
     if (id === 'siege_tank' && opts && opts.siegeMode) {
       return MODEL_META.siege_tank_siege_mode;
     }
+    if (id === 'zergling' && opts) {
+      const upgs = Array.isArray(opts.upgrades) ? opts.upgrades : [];
+      const hasBoost = Boolean(opts.metabolicBoost)
+        || upgs.some((u) => /metabolic|speedling|adrenal/i.test(String(u || '')));
+      if (hasBoost && MODEL_META.zergling_speedling) {
+        return MODEL_META.zergling_speedling;
+      }
+    }
     return MODEL_META[id] || { sprite: `assets/sprites/${id}.png`, heightMm: 38, baseMm: '32mm', baseWidthMm: 32 };
   }
 
-  const SPRITE_VERSION = '4';
+  const SPRITE_VERSION = '5';
 
   function getSpritePath(unitOrId, opts) {
     const p = getModelMeta(unitOrId, opts).sprite;

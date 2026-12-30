@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=1.4.3" />
+  <link rel="stylesheet" href="styles.css?v=1.5.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -172,15 +172,15 @@
           <h2 class="card-title">📊 Dice Odds &amp; Combat Breakdown</h2>
           <div class="tab-strip" id="analyticsDeckTabs">
             <button type="button" class="tab-btn active" data-deck="d6">🎲 How Dice Roll</button>
-            <button type="button" class="tab-btn" data-deck="chart">📈 Kill &amp; Damage Odds</button>
+            <button type="button" class="tab-btn" data-deck="chart">📈 Kill-Curve &amp; Breakpoints</button>
+            <button type="button" class="tab-btn" data-deck="focusfire">🔥 Focus Fire (2v1/3v1)</button>
             <button type="button" class="tab-btn" data-deck="charge">⚡ Charge Odds</button>
             <button type="button" class="tab-btn pro-only" data-deck="funnel">🛡️ Funnel &amp; Supply</button>
             <button type="button" class="tab-btn pro-only" data-deck="benchmark">🎯 Benchmark</button>
-            <button type="button" class="tab-btn pro-only" data-deck="focusfire">🔥 Focus Fire</button>
             <button type="button" class="tab-btn pro-only" data-deck="compare">⚖️ Compare</button>
             <button type="button" class="tab-btn pro-only" data-deck="attrition">🔁 Attrition</button>
             <button type="button" class="tab-btn pro-only" data-deck="roi">⚡ Resource ROI</button>
-            <button type="button" class="tab-btn beginner-only" id="btnUnlockProTabs" title="Unlock Funnel, Benchmark, Focus Fire, Compare, Attrition &amp; Resource ROI">+ 6 Pro Math Tabs</button>
+            <button type="button" class="tab-btn beginner-only" id="btnUnlockProTabs" title="Unlock Funnel, Benchmark, Compare, Attrition &amp; Resource ROI">+ 5 Pro Math Tabs</button>
           </div>
         </div>
         <div class="card-body">
@@ -195,6 +195,7 @@
             </div>
             <canvas id="probChartCanvas" style="width:100%;height:220px;"></canvas>
             <div id="thresholdPills" class="inline-controls" style="margin-top:8px;"></div>
+            <div id="killCurveBreakpoints" style="margin-top:12px;"></div>
           </div>
           <div id="deck-funnel" class="deck-pane">
             <div id="attackFunnel"></div>
@@ -321,23 +322,23 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Classic zero-bundler script loading (runs offline, file://, Windows launcher, & GitHub Pages!) -->
-  <script src="data/sc-units.js?v=1.4.3"></script>
-  <script src="data/sc-cards.js?v=1.4.3"></script>
-  <script src="data/sc-rules.js?v=1.4.3"></script>
-  <script src="data/sc-missions-maps.js?v=1.4.3"></script>
-  <script src="data/sc-community.js?v=1.4.3"></script>
-  <script src="data/sc-prices-thrifthammer.js?v=1.4.3"></script>
-  <script src="data/sc-unit-models.js?v=1.4.3"></script>
-  <script src="engine/sc-dice-engine.js?v=1.4.3"></script>
-  <script src="ui/live-feed.js?v=1.4.3"></script>
-  <script src="ui/sfx.js?v=1.4.3"></script>
-  <script src="ui/qr.js?v=1.4.3"></script>
-  <script src="ui/arena.js?v=1.4.3"></script>
-  <script src="ui/army-builder.js?v=1.4.3"></script>
-  <script src="ui/tactical-map.js?v=1.4.3"></script>
-  <script src="ui/fast-roller.js?v=1.4.3"></script>
-  <script src="ui/live-sync.js?v=1.4.3"></script>
-  <script src="ui/scoreboard.js?v=1.4.3"></script>
-  <script src="ui/app.js?v=1.4.3"></script>
+  <script src="data/sc-units.js?v=1.5.0"></script>
+  <script src="data/sc-cards.js?v=1.5.0"></script>
+  <script src="data/sc-rules.js?v=1.5.0"></script>
+  <script src="data/sc-missions-maps.js?v=1.5.0"></script>
+  <script src="data/sc-community.js?v=1.5.0"></script>
+  <script src="data/sc-prices-thrifthammer.js?v=1.5.0"></script>
+  <script src="data/sc-unit-models.js?v=1.5.0"></script>
+  <script src="engine/sc-dice-engine.js?v=1.5.0"></script>
+  <script src="ui/live-feed.js?v=1.5.0"></script>
+  <script src="ui/sfx.js?v=1.5.0"></script>
+  <script src="ui/qr.js?v=1.5.0"></script>
+  <script src="ui/arena.js?v=1.5.0"></script>
+  <script src="ui/army-builder.js?v=1.5.0"></script>
+  <script src="ui/tactical-map.js?v=1.5.0"></script>
+  <script src="ui/fast-roller.js?v=1.5.0"></script>
+  <script src="ui/live-sync.js?v=1.5.0"></script>
+  <script src="ui/scoreboard.js?v=1.5.0"></script>
+  <script src="ui/app.js?v=1.5.0"></script>
 </body>
 </html>

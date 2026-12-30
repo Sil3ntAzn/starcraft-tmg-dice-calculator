@@ -230,6 +230,13 @@
     const p1Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p1.supplyOnBoard);
     const p2Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p2.supplyOnBoard);
     const canFirstPass = state.phaseIdx === 0 || state.phaseIdx === 1;
+    const mvpCandidates = (state.p1.rosterUnits && state.p1.rosterUnits.length)
+      ? state.p1.rosterUnits.map((u) => u.name)
+      : ((root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [])
+          .filter((u) => u.faction === state.p1.faction)
+          .slice(0, 14)
+          .map((u) => u.name);
+    const selectedMvp = state.mvpUnit || mvpCandidates[0] || '';
 
     const renderPlayer = (key, tag) => {
       const p = state[key];
@@ -337,6 +344,10 @@
             <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
             <button type="button" id="btnSbRollMatch" class="btn btn-sm">🎲 Roll Match</button>
             <button type="button" id="btnSbUndo" class="btn btn-sm" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button>
+            <select id="sbMvpSelect" class="input-sm" title="Tag your MVP unit before logging the battle report" aria-label="Match MVP Unit">
+              <option value="">⭐ MVP Unit...</option>
+              ${mvpCandidates.map((nm) => `<option value="${esc(nm)}" ${selectedMvp === nm ? 'selected' : ''}>⭐ ${esc(nm)}</option>`).join('')}
+            </select>
             <button type="button" id="btnSbFinishMatch" class="btn btn-sm">📝 Log Battle Report</button>
             <button type="button" id="btnSbReset" class="btn btn-sm">↺ Reset</button>
           </div>
@@ -469,31 +480,102 @@
     `;
   }
 
+  function computeCareerAnalytics(matchList) {
+    const list = Array.isArray(matchList) ? matchList : history;
+    const total = list.length;
+    const wins = list.filter((h) => h.result === 'Victory').length;
+    const losses = list.filter((h) => h.result === 'Defeat').length;
+    const draws = list.filter((h) => h.result === 'Draw').length;
+    const winRatePct = total ? Math.round((wins / total) * 100) : 0;
+    const avgVp = total ? +(list.reduce((a, h) => a + (Number(h.p1Vp) || 0), 0) / total).toFixed(1) : 0;
+    const avgDiff = total ? +(list.reduce((a, h) => a + ((Number(h.p1Vp) || 0) - (Number(h.p2Vp) || 0)), 0) / total).toFixed(1) : 0;
+
+    const byFaction = ['Terran', 'Zerg', 'Protoss'].map((fac) => {
+      const sub = list.filter((h) => h.p1Faction === fac);
+      const fw = sub.filter((h) => h.result === 'Victory').length;
+      const fl = sub.filter((h) => h.result === 'Defeat').length;
+      const fd = sub.filter((h) => h.result === 'Draw').length;
+      return {
+        faction: fac,
+        games: sub.length,
+        wins: fw,
+        losses: fl,
+        draws: fd,
+        winRatePct: sub.length ? Math.round((fw / sub.length) * 100) : 0,
+        avgVp: sub.length ? +(sub.reduce((a, h) => a + (Number(h.p1Vp) || 0), 0) / sub.length).toFixed(1) : 0,
+      };
+    });
+
+    const mvpCounts = {};
+    for (const h of list) {
+      if (h.mvpUnit) mvpCounts[h.mvpUnit] = (mvpCounts[h.mvpUnit] || 0) + 1;
+    }
+    const topMvps = Object.entries(mvpCounts)
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    return { total, wins, losses, draws, winRatePct, avgVp, avgDiff, byFaction, topMvps };
+  }
+
   function renderHistoryTab() {
-    const wins = history.filter((h) => h.result === 'Victory').length;
-    const rate = history.length ? Math.round((wins / history.length) * 100) : 0;
+    const stats = computeCareerAnalytics(history);
     return `
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">📈 Extended Battle Reports &amp; Career Match History (${history.length} Games · ${rate}% Win Rate)</h3>
-          <button type="button" id="btnSbClearHistory" class="btn btn-xs">Clear History</button>
+          <h3 class="card-title">📈 Career Analytics &amp; Post-Game Battle Reports (${stats.total} Games · ${stats.winRatePct}% Win Rate)</h3>
+          ${history.length ? '<button type="button" id="btnSbClearHistory" class="btn btn-xs">Clear History</button>' : ''}
         </div>
-        <div class="card-body table-scroll">
-          ${!history.length ? '<p class="muted">No matches logged yet. Click <strong>📝 Log Battle Report</strong> on the Live Match tab after finishing a game!</p>' : `
-            <table class="audit-table">
-              <thead><tr><th>Date</th><th>Mission</th><th>Matchup</th><th>Score (VP)</th><th>Result</th></tr></thead>
-              <tbody>
-                ${history.map((h) => `
-                  <tr>
-                    <td>${esc(h.date)}</td>
-                    <td>${esc(h.mission)}</td>
-                    <td><strong>${esc(h.p1Faction)}</strong> (${esc(h.p1Name)}) vs <strong>${esc(h.p2Faction)}</strong> (${esc(h.p2Name)})</td>
-                    <td><strong>${h.p1Vp} – ${h.p2Vp}</strong></td>
-                    <td><span class="tag-pill">${esc(h.result)}</span></td>
-                  </tr>
+        <div class="card-body">
+          ${!history.length ? '<p class="muted">No matches logged yet. Pick an optional <strong>⭐ MVP Unit</strong> and click <strong>📝 Log Battle Report</strong> on the Live Match tab after finishing a game!</p>' : `
+            <div class="kpi-strip" style="margin-bottom:14px;">
+              <div class="kpi-tile"><span>Record (W–L–D)</span><strong>${stats.wins}–${stats.losses}–${stats.draws}</strong></div>
+              <div class="kpi-tile"><span>Win Rate</span><strong class="${stats.winRatePct >= 50 ? 'txt-good' : ''}">${stats.winRatePct}%</strong></div>
+              <div class="kpi-tile"><span>Avg VP Scored</span><strong>${stats.avgVp} VP</strong></div>
+              <div class="kpi-tile"><span>Avg VP Differential</span><strong class="${stats.avgDiff >= 0 ? 'txt-good' : 'txt-danger'}">${stats.avgDiff >= 0 ? '+' : ''}${stats.avgDiff}</strong></div>
+              <div class="kpi-tile"><span>⭐ Career MVP</span><strong>${stats.topMvps[0] ? `${esc(stats.topMvps[0].name)} (${stats.topMvps[0].count}×)` : '—'}</strong></div>
+            </div>
+
+            <div class="sb-analytics-grid" style="margin-bottom:14px;">
+              <div class="roster-mini-card">
+                <div class="roster-sec-title" style="margin-top:0;">Faction Win-Rate Breakdown</div>
+                ${stats.byFaction.map((f) => `
+                  <div class="sb-fac-bar-row">
+                    <span class="faction-pill faction-${f.faction.toLowerCase()}" style="min-width:68px;text-align:center;">${f.faction}</span>
+                    <div class="funnel-track"><div class="funnel-fill" style="width:${f.games ? f.winRatePct : 0}%;background:${f.faction === 'Terran' ? '#38bdf8' : (f.faction === 'Zerg' ? '#c084fc' : '#facc15')}"></div></div>
+                    <span class="muted" style="font-size:11.5px;min-width:130px;text-align:right;">${f.games ? `<strong>${f.winRatePct}%</strong> (${f.wins}W-${f.losses}L · ${f.avgVp} VP)` : '0 games'}</span>
+                  </div>
                 `).join('')}
-              </tbody>
-            </table>`}
+              </div>
+              <div class="roster-mini-card">
+                <div class="roster-sec-title" style="margin-top:0;">⭐ Top MVP Units</div>
+                ${stats.topMvps.length ? stats.topMvps.map((m, i) => `
+                  <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;border-bottom:1px solid var(--border);">
+                    <span>#${i + 1} <strong>${esc(m.name)}</strong></span>
+                    <span class="tag-pill">${m.count} MVP${m.count === 1 ? '' : 's'}</span>
+                  </div>
+                `).join('') : '<p class="muted" style="font-size:12px;margin:4px 0;">Tag an MVP unit before clicking Log Battle Report to track your deadliest squad!</p>'}
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="audit-table">
+                <thead><tr><th>Date</th><th>Mission</th><th>Matchup</th><th>MVP</th><th>Score (VP)</th><th>Result</th><th>Share</th></tr></thead>
+                <tbody>
+                  ${history.map((h) => `
+                    <tr>
+                      <td>${esc(h.date)}</td>
+                      <td>${esc(h.mission)}</td>
+                      <td><strong>${esc(h.p1Faction)}</strong> (${esc(h.p1Name)}) vs <strong>${esc(h.p2Faction)}</strong> (${esc(h.p2Name)})</td>
+                      <td>${h.mvpUnit ? `<span class="tag-pill">⭐ ${esc(h.mvpUnit)}</span>` : '<span class="muted">—</span>'}</td>
+                      <td><strong>${h.p1Vp} – ${h.p2Vp}</strong></td>
+                      <td><span class="tag-pill">${esc(h.result)}</span></td>
+                      <td><button type="button" class="btn btn-xs" data-sb-copy-report="${esc(h.id)}">📋 Copy</button></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>`}
         </div>
       </div>
     `;
@@ -618,11 +700,15 @@
       const u = (state[pk].rosterUnits || []).find((x) => x.uid === uidStr);
       if (!u) return;
       pushUndo();
+      const prevAlive = u.modelsAlive;
       u.modelsAlive = Math.max(0, Math.min(u.modelsMax, u.modelsAlive + Number(dStr)));
       u.status = u.modelsAlive <= 0 ? 'destroyed' : 'deployed';
       recalcSupplyFromRoster(pk);
       saveState(true);
       render();
+      if (prevAlive > 0 && u.modelsAlive <= 0 && root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) {
+        root.SCTMG_SFX.playTacticalAlert(state[pk].faction, 'unit_wiped');
+      }
     }));
     container.querySelectorAll('[data-sb-recall]').forEach((b) => b.addEventListener('click', () => {
       const [pk, uidStr] = b.dataset.sbRecall.split('|');
@@ -665,8 +751,16 @@
       saveState(true);
       render();
     });
+    const mvpSel = container.querySelector('#sbMvpSelect');
+    if (mvpSel) {
+      mvpSel.addEventListener('change', () => {
+        state.mvpUnit = mvpSel.value;
+        saveState(false);
+      });
+    }
     on('btnSbFinishMatch', () => {
       const res = state.p1.vp > state.p2.vp ? 'Victory' : (state.p1.vp < state.p2.vp ? 'Defeat' : 'Draw');
+      const mvpVal = (container.querySelector('#sbMvpSelect') && container.querySelector('#sbMvpSelect').value) || state.mvpUnit || '';
       history.unshift({
         id: 'm-' + Date.now(),
         date: new Date().toISOString().slice(0, 10),
@@ -677,12 +771,29 @@
         p2Name: state.p2.name,
         p2Faction: state.p2.faction,
         p2Vp: state.p2.vp,
+        mvpUnit: mvpVal,
         result: res,
       });
       try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch { /* ignore */ }
-      if (callbacks.onToast) callbacks.onToast(`📝 Match logged (${state.p1.vp}–${state.p2.vp} · ${res})!`);
+      if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) {
+        root.SCTMG_SFX.playTacticalAlert(state.p1.faction, res === 'Victory' ? 'victory' : 'supply_drop');
+      }
+      if (callbacks.onToast) callbacks.onToast(`📝 Match logged (${state.p1.vp}–${state.p2.vp} · ${res}${mvpVal ? ` · ⭐ ${mvpVal}` : ''})!`);
       render();
     });
+    container.querySelectorAll('[data-sb-copy-report]').forEach((b) => b.addEventListener('click', () => {
+      const rec = history.find((h) => h.id === b.dataset.sbCopyReport);
+      if (!rec) return;
+      const cardTxt = [
+        `🏆 StarCraft TMG Battle Report (${rec.date})`,
+        `Mission: ${rec.mission}`,
+        `${rec.p1Faction} (${rec.p1Name}) ${rec.p1Vp} – ${rec.p2Vp} ${rec.p2Faction} (${rec.p2Name}) → ${rec.result.toUpperCase()}`,
+        rec.mvpUnit ? `⭐ Match MVP: ${rec.mvpUnit}` : '',
+        `Tracked with StarCraft TMG Dice Arena`,
+      ].filter(Boolean).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(cardTxt).catch(() => {});
+      if (callbacks.onToast) callbacks.onToast('📋 Battle Report Card copied for Discord/chat!');
+    }));
     on('btnSbClearHistory', () => {
       history = [];
       try { localStorage.setItem(HISTORY_KEY, '[]'); } catch { /* ignore */ }
@@ -726,5 +837,5 @@
     render();
   }
 
-  return { init, render, loadMission, connectRoom };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics };
 }));
