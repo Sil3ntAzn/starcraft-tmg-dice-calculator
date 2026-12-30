@@ -2409,3 +2409,53 @@ body.obs-overlay-mode .mobile-bottom-nav { display: none !important; }
   .beginner-helper-copy, .tcs-meta-fields { min-width: 0; width: 100%; }
   .top-utility-actions .btn, .top-utility-actions .btn-sm { padding: 4px 6px; font-size: 11px; }
 }
+
+/* ==================== v5.0.0: ATTACKER BADGE, UPGRADE DELTAS, OBJECTIVE FLIP, CHEAT SHEET & TIMELINE ==================== */
+.tag-attacker {
+  background: rgba(56, 189, 248, 0.24) !important;
+  border-color: #38bdf8 !important;
+  color: #e0f2fe !important;
+}
+html[data-theme="light"] .tag-attacker {
+  background: rgba(2, 132, 199, 0.16) !important;
+  border-color: #0284c7 !important;
+  color: #0369a1 !important;
+}
+.upg-delta-pill {
+  display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; font-family: var(--font-mono);
+}
+.upg-delta-pos { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45); }
+.upg-delta-neg { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
+.upg-delta-util { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+html[data-theme="light"] .upg-delta-pos { background: #dcfce7; color: #166534; border-color: #86efac; }
+html[data-theme="light"] .upg-delta-neg { background: #ffe4e6; color: #9f1239; border-color: #fda4af; }
+html[data-theme="light"] .upg-delta-util { background: #e0f2fe; color: #075985; border-color: #7dd3fc; }
+
+.obj-flip-card, .setup-blueprint-box {
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-soft); border: 1px solid var(--border);
+}
+.daily-puzzle-card {
+  border-color: rgba(250, 204, 21, 0.65) !important;
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25);
+}
+.cheatsheet-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px;
+}
+.cs-box {
+  border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px;
+  background: #ffffff; color: #0f172a; font-size: 11px; line-height: 1.38;
+}
+.cs-box h4 { margin: 0 0 5px; font-size: 12px; color: #0369a1; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }
+.cs-box ol, .cs-box ul { margin: 0; padding-left: 16px; }
+.cs-box li { margin-bottom: 3px; }
+.cs-kw-list { display: grid; grid-template-columns: 1fr; gap: 2px; font-size: 10.5px; }
+@media (max-width: 720px) {
+  .cheatsheet-grid { grid-template-columns: 1fr; }
+}
+.sb-timeline-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
+.sb-tl-row {
+  display: flex; align-items: center; gap: 8px; font-size: 12px;
+  padding: 5px 8px; border-radius: 7px; background: var(--bg-soft); border: 1px solid var(--border);
+}

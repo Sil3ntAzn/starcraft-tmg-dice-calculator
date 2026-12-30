@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=4.0.5" />
+  <link rel="stylesheet" href="styles.css?v=5.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -74,7 +74,8 @@
           </label>
           <button type="button" id="btnCommandPalette" class="btn" title="Universal Quick Search — Jump to any Unit, Matchup, Rule, Card, Price or Tool (Ctrl+K)">🔍 Search</button>
           <button type="button" id="btnTacticalPuzzles" class="btn" title="Play 6 StarCraft TMG Commander Tactical Puzzles &amp; earn Grand Admiral rank!">🧩 Puzzles</button>
-          <button type="button" id="btnProxyPrinter" class="btn" title="Print true-scale 1:1 mm Archon Studio Proxy Miniatures (Wave 3/4) &amp; Blast/Flamer Templates!">🖨️ Proxies</button>
+          <button type="button" id="btnProxyPrinter" class="btn" title="Print true-scale 1:1 mm Archon Studio Proxy Miniatures, Templates &amp; 1-Page Rules Cheat Sheet!">🖨️ Print Studio</button>
+          <button type="button" id="btnBalanceLab" class="btn" title="What-If Balance &amp; Homebrew Unit Lab + 59-Unit Meta Efficiency Leaderboard!">🧪 Lab &amp; Meta</button>
           <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Brand new to StarCraft TMG? Full How-to-Play Beginner Guide + 60-Second Live App Tour!">🧭 How to Play</button>
           <button type="button" id="btnBaseGuide" class="btn" title="Interactive Official Archon Studio Base Size Scale Chart (25mm–150mm) &amp; Magnet Guide">⭕ Bases</button>
           <button type="button" id="btnRulesGlossary" class="btn" title="Searchable 15-part Official Rulebook, 76 Keywords &amp; Day-0 Overrides">📖 Rules</button>
@@ -125,7 +126,7 @@
             <button type="button" id="btnArenaStep" class="btn btn-sm">⏭ Step</button>
             <button type="button" id="btnArenaReplay" class="btn btn-sm">↺ Replay</button>
             <button type="button" id="btnArenaSkip" class="btn btn-sm">⏩ Result</button>
-            <button type="button" id="btnReverseFirst" class="btn btn-sm">⚡ First: Unit A</button>
+            <button type="button" id="btnReverseFirst" class="btn btn-sm" title="Switch which unit is the active attacker (Unit A → Unit B or Unit B ← Unit A)!">⚔️ Attacker: Unit A →</button>
             <button type="button" id="btnCopySummary" class="btn btn-sm" title="Copy formatted matchup odds for Discord or chat">📋 Copy</button>
             <button type="button" id="btnExportMatchupCard" class="btn btn-sm" title="Export a crisp 1200×630 Battle Odds PNG card with HD-2D sprites for Discord or Reddit!">🖼️ Card PNG</button>
             <button type="button" id="btnExportArenaVideo" class="btn btn-sm" title="Record and download an animated WebM video clip of this HD-2D Arena battle!">🎬 Replay Clip</button>
@@ -160,14 +161,16 @@
 
       <section class="matchup-grid">
         <article class="card unit-card-a">
-          <div class="card-head">
-            <h2 class="card-title"><span class="sigil-a">◆</span> Unit A · Attacker Card, Upgrades &amp; ThriftHammer Cost</h2>
+          <div class="card-head" id="unitACardHead">
+            <h2 class="card-title"><span class="sigil-a">◆</span> Unit A · <span class="tag-pill">⚔️ ATTACKER</span></h2>
+            <button type="button" class="btn btn-xs" id="btnMakeUnitAAtk" style="display:none;">⚔️ Make Unit A Attack</button>
           </div>
           <div class="card-body" id="attackerPanel"></div>
         </article>
         <article class="card unit-card-b">
-          <div class="card-head">
-            <h2 class="card-title"><span class="sigil-b">◆</span> Unit B · Defender Card, Statuses &amp; ThriftHammer Cost</h2>
+          <div class="card-head" id="unitBCardHead">
+            <h2 class="card-title"><span class="sigil-b">◆</span> Unit B · <span class="tag-pill">🛡️ DEFENDER</span></h2>
+            <button type="button" class="btn btn-xs btn-primary" id="btnMakeUnitBAtk" title="Switch active attacker so Unit B shoots, charges &amp; fights Unit A!">⚔️ Attack with Unit B</button>
           </div>
           <div class="card-body" id="defenderPanel"></div>
         </article>
@@ -364,6 +367,16 @@
     </div>
   </div>
 
+  <div id="balanceLabModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Balance Lab & Meta Leaderboard">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <h3>🧪 What-If Balance Lab &amp; 📊 59-Unit Meta Efficiency Leaderboard</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="balanceLabModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="balanceLabBody"></div>
+    </div>
+  </div>
+
   <div id="obsOverlayWorkspace" class="obs-overlay-stage" hidden aria-label="OBS Live Scoreboard Overlay"></div>
 
   <!-- Live 7-Step Interactive Guided Spotlight Tour Overlay -->
@@ -379,20 +392,21 @@
   <script src="data/sc-community.js?v=2.0.0"></script>
   <script src="data/sc-prices-thrifthammer.js?v=3.0.0"></script>
   <script src="data/sc-unit-models.js?v=3.4.0"></script>
-  <script src="engine/sc-dice-engine.js?v=3.4.3"></script>
+  <script src="engine/sc-dice-engine.js?v=5.0.0"></script>
   <script src="ui/live-feed.js?v=3.4.2"></script>
   <script src="ui/sfx.js?v=3.1.0"></script>
   <script src="ui/qr.js?v=4.0.5"></script>
-  <script src="ui/arena.js?v=4.0.5"></script>
+  <script src="ui/arena.js?v=5.0.0"></script>
   <script src="ui/army-builder.js?v=4.0.2"></script>
-  <script src="ui/tactical-map.js?v=4.0.4"></script>
+  <script src="ui/tactical-map.js?v=5.0.0"></script>
   <script src="ui/skirmish-sandbox.js?v=3.2.1"></script>
   <script src="ui/fast-roller.js?v=4.0.2"></script>
   <script src="ui/live-sync.js?v=4.0.5"></script>
   <script src="ui/tournament.js?v=4.0.5"></script>
-  <script src="ui/scoreboard.js?v=4.0.5"></script>
+  <script src="ui/scoreboard.js?v=5.0.0"></script>
   <script src="ui/how-to-play.js?v=4.0.4"></script>
-  <script src="ui/command-hub.js?v=4.0.5"></script>
-  <script src="ui/app.js?v=4.0.5"></script>
+  <script src="ui/balance-lab.js?v=5.0.0"></script>
+  <script src="ui/command-hub.js?v=5.0.0"></script>
+  <script src="ui/app.js?v=5.0.0"></script>
 </body>
 </html>

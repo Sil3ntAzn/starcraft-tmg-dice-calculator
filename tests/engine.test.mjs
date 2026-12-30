@@ -1518,4 +1518,131 @@ test('v4.0.5 Limit-Test Regressions: ISO QR V20 + Format Copy 2, MQTT bounds, Pr
   assert.ok(Number.isFinite(ca.avgVp) && Number.isFinite(ca.winRatePct));
 });
 
+test('v5.0.0 Visual Charge Step emits official Charge Roll, closes distance to 1" & blocks Flying/Immobile charges', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const raven = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'raven');
+  const pylon = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'pylon');
+
+  const dBoth = ENGINE.runFullDuel(zealot, marine, 'both', { distance: 10 });
+  const chg = dBoth.steps.find((s) => s.phase === 'charge');
+  assert.ok(chg && chg.chargeInfo, 'Assault+Charge must emit explicit phase="charge" step with chargeInfo');
+  assert.equal(chg.chargeInfo.startDist, 10);
+  assert.equal(chg.chargeInfo.endDist, 1);
+  assert.equal(chg.chargeInfo.is2D6High, true, 'Zealot Charge must roll 2D6 keep highest');
+  assert.equal(chg.chargeInfo.diceRolled.length, 2);
+  assert.equal(ARENA.classifyWeaponVfx(chg, zealot).kind, 'charge_rush');
+
+  const dFly = ENGINE.runFullDuel(raven, marine, 'both', { distance: 10 });
+  assert.ok(!dFly.steps.some((s) => s.phase === 'charge'), 'Flying units must NEVER emit a Charge step');
+  const dImm = ENGINE.runFullDuel(pylon, marine, 'both', { distance: 10 });
+  assert.ok(!dImm.steps.some((s) => s.phase === 'charge'), 'Immobile structures must NEVER emit a Charge step');
+});
+
+test('v5.0.0 Unit B Active Attacker executes Unit B attacks across ALL single-sided combat modes', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  for (const mode of ['shooting', 'fighting', 'both', 'shoot-wipe']) {
+    const d = ENGINE.runFullDuel(marine, stalker, mode, { firstStrike: 'B', distance: mode === 'fighting' ? 1 : 10 });
+    assert.ok(d.steps.length > 0, `Mode ${mode} with Unit B attacking must produce steps`);
+    assert.ok(d.steps.every((s) => s.attackerSide === 'B' && s.defenderSide === 'A'), `Mode ${mode} with firstStrike='B' must ONLY attack from Unit B -> Unit A`);
+  }
+});
+
+test('v5.0.0 Sticky Objective Flip Calculator computes steal %, Supply erosion & 75% Supply threshold', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const marauder = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marauder');
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+  const flip = ENGINE.computeObjectiveFlipOdds(
+    [{ unit: marine, mode: 'assault', opts: { size: 'small', modelsAlive: 6 } }, { unit: marauder, mode: 'assault', opts: { size: 'small', modelsAlive: 2 } }],
+    immortal,
+    { size: 'small', modelsAlive: 1 },
+    { distance: 10, attackerBoardSupply: 1, defenderControls: true },
+    400
+  );
+  assert.equal(flip.defSupBefore, 2);
+  assert.ok(flip.stealProbPct >= 0 && flip.stealProbPct <= 100);
+  assert.ok(flip.minSupplyFor75 >= 1 && flip.minSupplyFor75 <= 13);
+  const flipZeroSup = ENGINE.computeObjectiveFlipOdds(
+    [{ unit: marauder, mode: 'assault', opts: { size: 'small', modelsAlive: 2 } }],
+    immortal, { size: 'small', modelsAlive: 1 },
+    { distance: 10, attackerBoardSupply: 0, defenderControls: true }, 200
+  );
+  assert.equal(flipZeroSup.stealProbPct, 0, 'With 0 attacker Supply within 3", you cannot steal a Sticky Marker');
+});
+
+test('v5.0.0 What-If Balance Lab patches, compares Before vs After & cleanly restores official stats', () => {
+  const LAB = require('../ui/balance-lab.js');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+  const origDmg = marine.weapons[0].dmg;
+  const buffed = LAB.buildPatchedUnit(marine, { dmg: origDmg + 2, hit: 2, surgeTags: ['Light', 'Armoured'] });
+  const diff = LAB.evaluateBalancePatch(marine, buffed, immortal, 'shooting', 10, 400);
+  assert.ok(diff.deltaDmg > 2, `Buffing Marine DMG +2 & Hit 2+ + Surge Armoured must increase avg DMG significantly, got ${diff.deltaDmg}`);
+  assert.equal(LAB.applyLivePatchToUnit('marine', buffed), true);
+  assert.equal(UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine').weapons[0].dmg, origDmg + 2);
+  assert.equal(LAB.resetAllLivePatches(), 1);
+  assert.equal(UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine').weapons[0].dmg, origDmg, 'Reset must restore exact official DMG');
+});
+
+test('v5.0.0 59-Unit Meta Efficiency Leaderboard scores all official units cleanly', () => {
+  const rows = ENGINE.computeMetaLeaderboard(UNITS_MOD.OFFICIAL_UNITS, PRICES_MOD);
+  assert.equal(rows.length, UNITS_MOD.OFFICIAL_UNITS.length);
+  for (const r of rows) {
+    assert.ok(Number.isFinite(r.antiArmPer100) && Number.isFinite(r.antiLightPer100) && Number.isFinite(r.tankPer100) && Number.isFinite(r.combinedScore));
+  }
+  assert.ok(rows.filter((r) => r.streetPrice && r.powerPerDollar > 0).length >= 20, 'At least 20 retail units must compute Power / ThriftHammer $');
+});
+
+test('v5.0.0 Fair Symmetrical Tournament Map Generator enforces 180-deg symmetry, >=3" clearance & Setup Blueprint', () => {
+  const TMAP = require('../ui/tactical-map.js');
+  const gen = TMAP.generateSymmetricalTournamentMap('Standard', 20261230);
+  assert.equal(gen.boardWidth, 54);
+  assert.equal(gen.boardHeight, 36);
+  const markers = gen.pieces.filter((p) => p.kind === 'marker');
+  assert.equal(markers.length, 5, 'Must place all 5 official Mission Markers');
+  assert.ok(gen.terrainPairs >= 3, `Expected >=3 symmetric terrain pairs, got ${gen.terrainPairs}`);
+  const terrs = gen.pieces.filter((p) => p.kind !== 'marker');
+  // Verify every pair is 180-deg symmetric and every two terrain pieces respect >=3" clearance
+  for (let i = 0; i < terrs.length; i += 2) {
+    const a = terrs[i], b = terrs[i + 1];
+    assert.ok(Math.abs((a.x + b.x) - 54) < 0.25 && Math.abs((a.y + b.y) - 36) < 0.25, 'Terrain pair must be 180° symmetrical');
+  }
+  for (let i = 0; i < terrs.length; i++) {
+    for (let j = i + 1; j < terrs.length; j++) {
+      const a = terrs[i], b = terrs[j];
+      const dx = Math.abs(a.x - b.x) - (a.w * 0.5 + b.w * 0.5);
+      const dy = Math.abs(a.y - b.y) - (a.h * 0.5 + b.h * 0.5);
+      assert.ok(Math.hypot(Math.max(0, dx), Math.max(0, dy)) >= 2.95, `Terrain ${a.id} and ${b.id} violated 3" spacing`);
+    }
+  }
+  const bpHtml = TMAP.renderSetupBlueprintHtml({ mode: 'Standard', pieces: gen.pieces });
+  assert.ok(bpHtml.includes('Mission Marker M5') && bpHtml.includes('Center X"'));
+});
+
+test('v5.0.0 1-Page Printable Cheat Sheet & Daily Koprulu Tactical Puzzle work deterministically', () => {
+  const cs = CMD_HUB.renderQuickRefCheatSheet();
+  assert.ok(cs.includes('4-Phase Round Loop') && cs.includes('Three-Pool Dice') && cs.includes('Elevation Dead Zone') && cs.includes('Essential Combat Keywords'));
+
+  const d1 = CMD_HUB.generateDailyPuzzle('2026-12-30');
+  const d2 = CMD_HUB.generateDailyPuzzle('2026-12-30');
+  assert.ok(d1 && d2 && d1.id === 'daily_2026-12-30');
+  assert.equal(d1.options.length, 4);
+  assert.equal(d1.options.join('|'), d2.options.join('|'), 'Daily puzzle must be deterministic for the same date');
+  assert.ok(d1.breakdown[0].avgDamage >= d1.breakdown[1].avgDamage, 'Winning option must have highest avgDamage');
+});
+
+test('v5.0.0 Scoreboard Match Timeline, Battle Report Markdown & PNG Export API work cleanly', () => {
+  const md = SCOREBOARD.buildBattleReportMarkdown({
+    mode: '1v1', round: 4, maxRounds: 5, missionName: 'Supply Drop', deploymentName: 'GAUNTLET',
+    mvpUnit: 'Siege Tank',
+    p1: { name: 'Raynor', faction: 'Terran', vp: 14 },
+    p2: { name: 'Kerrigan', faction: 'Zerg', vp: 11 },
+    markers: [{ id: 1, owner: 'P1' }, { id: 5, owner: 'P1' }, { id: 2, owner: 'P2' }],
+    timeline: [{ round: 4, score: '14–11', text: 'Marker M5 flipped to P1' }],
+  });
+  assert.ok(md.includes('Supply Drop') && md.includes('Siege Tank') && md.includes('Marker M5 flipped to P1'));
+  assert.equal(typeof SCOREBOARD.exportBattleReportPng, 'function');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

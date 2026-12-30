@@ -48,8 +48,11 @@
 
     // 0. Quick Actions (shown first when query is empty or matches action keywords)
     const quickActions = [
+      { kind: 'action', id: 'act_lab', icon: '🧪', title: 'What-If Balance & Homebrew Unit Lab', sub: 'Tweak HP, ARM, DMG, Surge & compare live Before vs After combat odds', keywords: 'balance lab homebrew patch tweak stats nerf buff' },
+      { kind: 'action', id: 'act_meta', icon: '📊', title: '59-Unit Meta Efficiency Leaderboard', sub: 'Rank Anti-Armoured, Anti-Light, Tankiness & Combat Power per ThriftHammer $1', keywords: 'meta tier list leaderboard best units efficiency rank' },
+      { kind: 'action', id: 'act_cheatsheet', icon: '📄', title: 'Print 1-Page Rules & Keyword Cheat Sheet', sub: 'Laminated-style playmat reference: 4 Phases, Supply, 3-Pool Surge & 2D LoS', keywords: 'cheat sheet rules reference print summary laminated' },
       { kind: 'action', id: 'act_proxies', icon: '🖨️', title: 'Print 1:1 Proxy Miniatures & Templates', sub: 'Exact mm Archon Studio bases (32–150mm), Wave 3/4 proxies, Blast & Flamer templates', keywords: 'print proxy base template pdf wave 3 4' },
-      { kind: 'action', id: 'act_puzzles', icon: '🧩', title: 'Commander Tactical Puzzles (6 Scenarios)', sub: 'Test StarCraft TMG tactics & earn Grand Admiral rank', keywords: 'puzzle challenge quiz tactics learn scenario' },
+      { kind: 'action', id: 'act_puzzles', icon: '🧩', title: 'Commander Tactical Puzzles & Daily Challenge', sub: 'Daily live-sim challenge + 6 official StarCraft TMG scenarios & Grand Admiral rank', keywords: 'puzzle daily challenge quiz tactics learn scenario' },
       { kind: 'action', id: 'act_overlay', icon: '📺', title: 'Launch OBS / Twitch Stream Overlay', sub: 'Broadcast-ready transparent / chroma scoreboard HUD synced to your room', keywords: 'obs stream twitch youtube overlay broadcast hud' },
       { kind: 'action', id: 'act_backup', icon: '☁️', title: 'Full Profile Backup & PC ↔ Phone Transfer', sub: 'Export JSON or copy compact SCTMG-BK1 transfer code', keywords: 'backup export import transfer phone sync save' },
       { kind: 'action', id: 'act_bases', icon: '⭕', title: 'Base Size Scale Chart & 5×2mm Magnet Guide', sub: 'Compare all official 25mm–150mm Archon Studio bases', keywords: 'base size magnet scale mm chart' },
@@ -229,7 +232,10 @@
       } else if (item.kind === 'mission' && callbacks.onLoadMission) {
         callbacks.onLoadMission(item.mission);
       } else if (item.kind === 'action') {
-        if (item.id === 'act_proxies') openProxyPrinterModal();
+        if (item.id === 'act_lab' && root.SCTMG_BALANCE_LAB) root.SCTMG_BALANCE_LAB.openModal('lab');
+        else if (item.id === 'act_meta' && root.SCTMG_BALANCE_LAB) root.SCTMG_BALANCE_LAB.openModal('meta');
+        else if (item.id === 'act_cheatsheet') openProxyPrinterModal(null, 'cheatsheet');
+        else if (item.id === 'act_proxies') openProxyPrinterModal();
         else if (item.id === 'act_puzzles') openPuzzlesModal();
         else if (item.id === 'act_overlay' && callbacks.onOpenOverlay) callbacks.onOpenOverlay();
         else if (item.id === 'act_backup' && callbacks.onOpenShare) callbacks.onOpenShare();
@@ -397,7 +403,73 @@
     `;
   }
 
-  function openProxyPrinterModal(initialEntries) {
+  /**
+   * v5.0.0: 1-Page Printable Rules & Keyword Quick-Reference Cheat Sheet
+   */
+  function renderQuickRefCheatSheet() {
+    const kws = [
+      ['SURGE [Tag]', 'Matched tag → roll Surge Die; that many hits skip Armour!'],
+      ['PIERCE [Tag] (X)', 'Matched tag → upgrade Weapon DMG to X!'],
+      ['PRECISION (X)', 'Turn up to X missed Attack dice directly into Hits.'],
+      ['CRITICAL HIT (X)', 'Push X hits straight past Armour (even without Surge match).'],
+      ['TOUGH (X)', 'Auto-pass up to X failed Armour Saves.'],
+      ['DODGE (X)', 'Cancel up to X Surge/Crit bypasses back onto Armour.'],
+      ['ANTI-EVADE (X)', 'Worsen target Evade Save by X (clamped 2+..6+).'],
+      ['BURST FIRE Y" (X)', '+X Attack dice per model when within Y inches.'],
+      ['LONG RANGE (X")', 'Shoot up to X" away with -1 Hit modifier.'],
+      ['IMPACT (X) Y+', 'On Charge into 1" ER, roll X dice/model hitting on Y+ (DMG 1).'],
+      ['CONCENTRATED (X)', 'Max X models slain per weapon attack; discard excess.'],
+      ['PINPOINT', 'May shoot into Engaged enemies without hitting friendlies.'],
+      ['HIDDEN', 'Cannot be shot beyond 4"; immune to IMPACT; grants Evade.'],
+      ['FLYING', 'Ignores Full Cover & terrain; never gets High Ground Evade or Charges.'],
+    ];
+    return `
+      <div class="proxy-sheet-root cheatsheet-root" id="quickRefCheatSheet">
+        <div class="proxy-section-head" style="text-align:center;font-size:13.5px;">📄 STARCRAFT: TABLETOP MINIATURES GAME — 1-PAGE PLAYMAT CHEAT SHEET</div>
+        <div class="cheatsheet-grid">
+          <div class="cs-box">
+            <h4>🔁 4-Phase Round Loop</h4>
+            <ol>
+              <li><strong>Start of Round:</strong> On-board units gain <code>STATIONARY</code> · Supply Pool grows (+2/Rd, Final Round = <strong>∞ Unlimited</strong>).</li>
+              <li><strong>Phase 1 — Movement:</strong> Alternate 1 unit: <em>Deploy</em> (Reserves → Entry Edge), <em>Move</em> (Lead model + 3" Coherency), <em>Disengage</em>, or <em>Hold</em>. <strong>1st to Pass = Phase 2 First Player!</strong></li>
+              <li><strong>Phase 2 — Assault:</strong> Alternate 1 unit: <em>Shoot</em> (Unengaged target in LoS), <em>Charge</em> (SPD + D6 + 1" ER → IMPACT), <em>Run</em>, or <em>Hold</em>. <strong>1st to Pass = Phase 3 First Player!</strong></li>
+              <li><strong>Phase 3 — Combat:</strong> All Engaged Ground units fight (3" Close Ranks → Fighting + Supporting Rank).</li>
+              <li><strong>Phase 4 — Scoring &amp; Cleanup:</strong> Compare Supply within <strong>3"</strong> of 5 Markers (<strong>Sticky</strong> — ties never flip!). Refresh cards → <strong>Fewer VP = Next Round 1st Player!</strong></li>
+            </ol>
+          </div>
+          <div class="cs-box">
+            <h4>🎲 Three-Pool Dice + Surge Flow</h4>
+            <ol>
+              <li><strong>Pool 1 (Attack):</strong> Roll <code>RoA</code> D6/model + 1 colored <code>Surge Die</code>. Target Numbers strictly clamp <strong>[2+, 6+]</strong> (nat 6 always passes, nat 1 always fails). Apply <code>PRECISION</code>.</li>
+              <li><strong>⚡ Surge Bypass:</strong> Tag match → move Surge result (+ <code>CRIT</code> − <code>DODGE</code>) straight past Armour!</li>
+              <li><strong>Pool 2 (Armour):</strong> Roll remaining hits vs <code>ARM</code>. Apply <code>TOUGH</code>.</li>
+              <li><strong>Pool 3 (Conditional Evade):</strong> Roll <code>EVA</code> ONLY if granted by <em>High Ground (S3+)</em>, <em>Engaged vs Ranged</em>, <em>Hidden</em>, <em>Burrowed</em>, <em>Indirect (No LoS)</em>, or Card/Ability.</li>
+              <li><strong>Damage &amp; Supply:</strong> Unsaved × <code>DMG</code> (upgrade via <code>PIERCE</code>). Protoss <code>SHLD</code> absorbs on 1st model; breaks when total DMG &gt; SHLD. Drop Dynamic Supply immediately as models fall!</li>
+            </ol>
+          </div>
+          <div class="cs-box">
+            <h4>👁️ 2D Top-Down LoS &amp; Cover (Part 7.1)</h4>
+            <ul>
+              <li><strong>Effective Size</strong> = Model Size + Terrain Size (when standing on it). Measure strictly flat 2D base-to-base!</li>
+              <li><strong>Full Cover (✖ Blocked):</strong> Intervening terrain Size ≥ Eff. Size of <em>both</em> shooter &amp; target (ignored by Flying).</li>
+              <li><strong>Direct Cover (✖ Blocked):</strong> Model within 1" of terrain ≥ its own Eff. Size.</li>
+              <li><strong>Elevation Dead Zone (✖ Blocked):</strong> High Ground (S3+) ↔ Ground-Level model within 1" of same cliff base (&gt;3" apart).</li>
+              <li><strong>Close Quarters (✔ Visible):</strong> Both models within 1" of same terrain &amp; within 3" of each other → cancels Direct Cover &amp; Dead Zone!</li>
+              <li><strong>High Ground Evade:</strong> Wholly on S3+ vs lower ranged attack → grants <strong>EVADE</strong> (never for Flying).</li>
+            </ul>
+          </div>
+          <div class="cs-box">
+            <h4>🔑 Essential Combat Keywords</h4>
+            <div class="cs-kw-list">
+              ${kws.map(([k, v]) => `<div><strong>${esc(k)}:</strong> ${esc(v)}</div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openProxyPrinterModal(initialEntries, initialTab) {
     if (typeof document === 'undefined') return;
     if (Array.isArray(initialEntries) && initialEntries.length) {
       proxyCart = initialEntries.map((x) => ({ unitId: x.unitId, qty: Math.max(1, Number(x.qty) || 1) }));
@@ -405,11 +477,20 @@
     const modal = document.getElementById('proxyPrinterModal');
     const body = document.getElementById('proxyPrinterBody');
     if (!modal || !body) return;
+    let printTab = initialTab === 'cheatsheet' ? 'cheatsheet' : 'proxies';
 
     const units = getUnits();
     const renderBody = () => {
       body.innerHTML = `
         <div class="proxy-studio-controls no-print">
+          <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:8px;">
+            <div class="tab-strip">
+              <button type="button" class="tab-btn ${printTab === 'proxies' ? 'active' : ''}" data-ps-tab="proxies">🖨️ 1:1 Proxy Bases &amp; Templates</button>
+              <button type="button" class="tab-btn ${printTab === 'cheatsheet' ? 'active' : ''}" data-ps-tab="cheatsheet">📄 1-Page Rules Cheat Sheet</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnProxyPrintNow">🖨️ Print ${printTab === 'cheatsheet' ? '1-Page Cheat Sheet' : '1:1 Scale PDF'}</button>
+          </div>
+          ${printTab === 'proxies' ? `
           <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:8px;">
             <div class="inline-controls">
               <button type="button" class="btn btn-xs btn-primary" id="btnProxyWave34">🚀 Wave 3/4 Unreleased Pack</button>
@@ -418,7 +499,6 @@
             </div>
             <div class="inline-controls">
               <label class="chk-inline"><input type="checkbox" id="chkProxyTemplates" ${proxyIncludeTemplates ? 'checked' : ''} /> Include BT / FT / 3" / 6" Templates</label>
-              <button type="button" class="btn btn-sm btn-primary" id="btnProxyPrintNow">🖨️ Print 1:1 Scale PDF</button>
             </div>
           </div>
           <div class="inline-controls" style="margin-bottom:8px;">
@@ -442,18 +522,21 @@
             </div>` : ''}
           <div class="muted" style="font-size:11.5px;margin-bottom:10px;">
             💡 <strong>Printer Tip:</strong> In your browser's Print dialog, set <strong>Scale = 100% (Actual Size)</strong> and enable <strong>Background Graphics</strong>. Verify the <strong>50mm Calibration Bar</strong> with a ruler before cutting!
-          </div>
+          </div>` : `<div class="muted" style="font-size:11.5px;margin-bottom:10px;">💡 Prints cleanly on <strong>1 single page</strong> for tabletop playmats &amp; laminating!</div>`}
         </div>
         <div class="proxy-preview-scroll">
-          ${renderProxyPrintSheet(proxyCart, proxyIncludeTemplates)}
+          ${printTab === 'cheatsheet' ? renderQuickRefCheatSheet() : renderProxyPrintSheet(proxyCart, proxyIncludeTemplates)}
         </div>
       `;
 
-      body.querySelector('#btnProxyWave34').addEventListener('click', () => {
-        proxyCart = WAVE34_PROXY_PRESET.map((x) => ({ ...x }));
+      body.querySelectorAll('[data-ps-tab]').forEach((b) => b.addEventListener('click', () => {
+        printTab = b.dataset.psTab;
         renderBody();
-      });
-      body.querySelector('#btnProxyActiveArmy').addEventListener('click', () => {
+      }));
+      const bW = body.querySelector('#btnProxyWave34');
+      if (bW) bW.addEventListener('click', () => { proxyCart = WAVE34_PROXY_PRESET.map((x) => ({ ...x })); renderBody(); });
+      const bA = body.querySelector('#btnProxyActiveArmy');
+      if (bA) bA.addEventListener('click', () => {
         const arm = root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.getActiveArmy ? root.SCTMG_ARMY_BUILDER.getActiveArmy() : null;
         if (!arm || !arm.units || !arm.units.length) {
           if (callbacks.onToast) callbacks.onToast('⚠️ Add units to your Army Builder list first!');
@@ -470,15 +553,12 @@
         renderBody();
         if (callbacks.onToast) callbacks.onToast(`🛡️ Loaded ${proxyCart.reduce((a, b) => a + b.qty, 0)} exact-mm proxy bases from "${arm.name}"!`);
       });
-      body.querySelector('#btnProxyClear').addEventListener('click', () => {
-        proxyCart = [];
-        renderBody();
-      });
-      body.querySelector('#chkProxyTemplates').addEventListener('change', (e) => {
-        proxyIncludeTemplates = e.target.checked;
-        renderBody();
-      });
-      body.querySelector('#btnProxyAddUnit').addEventListener('click', () => {
+      const bC = body.querySelector('#btnProxyClear');
+      if (bC) bC.addEventListener('click', () => { proxyCart = []; renderBody(); });
+      const cT = body.querySelector('#chkProxyTemplates');
+      if (cT) cT.addEventListener('change', (e) => { proxyIncludeTemplates = e.target.checked; renderBody(); });
+      const bAdd = body.querySelector('#btnProxyAddUnit');
+      if (bAdd) bAdd.addEventListener('click', () => {
         const uid = body.querySelector('#selProxyAddUnit').value;
         const qty = Math.max(1, Math.min(18, parseInt(body.querySelector('#inpProxyAddQty').value, 10) || 1));
         const existing = proxyCart.find((x) => x.unitId === uid);
@@ -658,6 +738,93 @@
     };
   }
 
+  const DAILY_STREAK_KEY = 'sctmg_daily_puzzle_streak_v1';
+
+  function loadDailyStreak() {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DAILY_STREAK_KEY) : null;
+      const p = raw ? JSON.parse(raw) : null;
+      if (p && typeof p === 'object') return { streak: Number(p.streak) || 0, lastSolvedDate: String(p.lastSolvedDate || '') };
+    } catch { /* ignore */ }
+    return { streak: 0, lastSolvedDate: '' };
+  }
+
+  function recordDailySolved(dateStr) {
+    const cur = loadDailyStreak();
+    if (cur.lastSolvedDate === dateStr) return cur;
+    const dt = new Date(dateStr + 'T12:00:00Z');
+    dt.setUTCDate(dt.getUTCDate() - 1);
+    const yest = dt.toISOString().slice(0, 10);
+    const next = {
+      streak: cur.lastSolvedDate === yest ? cur.streak + 1 : 1,
+      lastSolvedDate: dateStr,
+    };
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(DAILY_STREAK_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  }
+
+  /**
+   * v5.0.0: Deterministic Calendar-Seeded Daily Koprulu Tactical Puzzle
+   * Generated live from all synced StarCraft TMG units using SCTMG_ENGINE Monte Carlo math!
+   */
+  function generateDailyPuzzle(dateStr) {
+    const dayKey = String(dateStr || new Date().toISOString().slice(0, 10));
+    const units = getUnits();
+    const E = root.SCTMG_ENGINE;
+    if (!units.length || !E) return null;
+
+    let seed = 2166136261;
+    for (let i = 0; i < dayKey.length; i++) {
+      seed ^= dayKey.charCodeAt(i);
+      seed = Math.imul(seed, 16777619) >>> 0;
+    }
+    const nextRand = () => {
+      seed = (seed + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const rangedPool = units.filter((u) => (u.weapons || []).some((w) => w.phase === 'assault') && u.small && u.small.cost > 0);
+    const defPool = units.filter((u) => u.small && u.small.cost > 0 && !(E.isFlyingUnit && E.isFlyingUnit(u)));
+    if (rangedPool.length < 4 || !defPool.length) return null;
+
+    const defender = defPool[Math.floor(nextRand() * defPool.length)];
+    const dist = [8, 10, 12][Math.floor(nextRand() * 3)];
+
+    const shuffled = [...rangedPool].sort(() => nextRand() - 0.5);
+    const picks = [];
+    for (const cand of shuffled) {
+      if (cand.id === defender.id) continue;
+      if (picks.length < 4) picks.push(cand);
+      else break;
+    }
+    if (picks.length < 4) return null;
+
+    const scored = picks.map((u, idx) => {
+      const sim = E.runMonteCarlo(u, defender, 'shooting', { distance: dist }, 450);
+      return { idx, unit: u, avgDamage: sim.avgDamage, avgKills: sim.avgKills, wipePct: Math.round(sim.wipeProb * 100) };
+    });
+    scored.sort((a, b) => (b.avgDamage - a.avgDamage) || (b.avgKills - a.avgKills));
+    const winner = scored[0];
+    const runnerUp = scored[1];
+
+    return {
+      id: `daily_${dayKey}`,
+      dateStr: dayKey,
+      title: `📅 Daily Koprulu Challenge (${dayKey})`,
+      faction: winner.unit.faction,
+      difficulty: 'Daily Live Sim',
+      scenario: `A fresh ${defender.name} (${defender.faction} · ARM ${defender.stats.armorRaw}, HP ${defender.stats.hp}${defender.stats.shield > 0 ? `, SHLD ${defender.stats.shield}` : ''}, Tags: ${(defender.tags || []).join(', ')}) holds the center objective at ${dist}". Which of these 4 squads deals the HIGHEST expected Assault-phase damage in 1 volley?`,
+      options: picks.map((u) => `${u.name} (${u.faction} · ${u.small.models}m · ${u.small.cost} Min)`),
+      correctIdx: winner.idx,
+      ruleRef: 'Live Engine Monte Carlo Verification',
+      explain: `${winner.unit.name} leads with ${winner.avgDamage} avg DMG (${winner.avgKills} slain, ${winner.wipePct}% wipe) vs ${runnerUp.unit.name} at ${runnerUp.avgDamage} avg DMG! Matchup generated fresh from all ${units.length} synced units.`,
+      arenaReplay: { unitAId: winner.unit.id, unitBId: defender.id, distance: dist, mode: 'shooting' },
+      breakdown: scored,
+    };
+  }
+
   let puzzlePicks = {};
 
   function openPuzzlesModal() {
@@ -665,26 +832,31 @@
     const modal = document.getElementById('puzzlesModal');
     const body = document.getElementById('puzzlesModalBody');
     if (!modal || !body) return;
+    const daily = generateDailyPuzzle();
 
     const renderBody = () => {
       const solved = loadSolvedPuzzles();
+      const streakInfo = loadDailyStreak();
       const rank = getCommanderRank(solved.size);
+      const allCards = daily ? [daily, ...PUZZLES] : PUZZLES;
       body.innerHTML = `
         <div class="puzzle-rank-bar">
           <div>
             <span class="unique-pill">${rank.badge} RANK: ${esc(rank.title.toUpperCase())}</span>
             <strong style="margin-left:8px;">${solved.size} / ${PUZZLES.length} Scenarios Mastered</strong>
+            <span class="tag-pill" style="margin-left:6px;">🔥 Daily Streak: <strong>${streakInfo.streak}</strong>${daily && streakInfo.lastSolvedDate === daily.dateStr ? ' (✓ Today Done!)' : ''}</span>
           </div>
           ${solved.size > 0 ? '<button type="button" class="btn btn-xs" id="btnResetPuzzles">↺ Reset Progress</button>' : ''}
         </div>
         <div class="htp-quiz-list" style="margin-top:10px;">
-          ${PUZZLES.map((p) => {
+          ${allCards.map((p) => {
+            const isDaily = daily && p.id === daily.id;
             const pick = puzzlePicks[p.id];
-            const isSolved = solved.has(p.id);
+            const isSolved = isDaily ? (streakInfo.lastSolvedDate === daily.dateStr) : solved.has(p.id);
             const answered = pick != null;
             const ok = answered && pick === p.correctIdx;
             return `
-              <div class="htp-quiz-card ${isSolved || ok ? 'quiz-correct' : (answered ? 'quiz-wrong' : '')}">
+              <div class="htp-quiz-card ${isDaily ? 'daily-puzzle-card' : ''} ${isSolved || ok ? 'quiz-correct' : (answered ? 'quiz-wrong' : '')}">
                 <div class="htp-quiz-qhead" style="justify-content:space-between;flex-wrap:wrap;">
                   <div>
                     <span class="faction-pill faction-${p.faction.toLowerCase()}">${esc(p.faction)}</span>
@@ -720,17 +892,21 @@
         const [pid, oi] = b.dataset.puzPick.split('|');
         const idx = Number(oi);
         puzzlePicks[pid] = idx;
-        const res = evaluatePuzzleChoice(pid, idx);
-        if (res && res.correct) {
-          const s = loadSolvedPuzzles();
-          s.add(pid);
-          saveSolvedPuzzles(s);
+        if (daily && pid === daily.id) {
+          if (idx === daily.correctIdx) recordDailySolved(daily.dateStr);
+        } else {
+          const res = evaluatePuzzleChoice(pid, idx);
+          if (res && res.correct) {
+            const s = loadSolvedPuzzles();
+            s.add(pid);
+            saveSolvedPuzzles(s);
+          }
         }
         renderBody();
       }));
 
       body.querySelectorAll('[data-puz-arena]').forEach((b) => b.addEventListener('click', () => {
-        const p = PUZZLES.find((x) => x.id === b.dataset.puzArena);
+        const p = allCards.find((x) => x.id === b.dataset.puzArena);
         if (!p || !p.arenaReplay) return;
         modal.classList.remove('open');
         if (callbacks.onLaunchPuzzleArena) callbacks.onLaunchPuzzleArena(p.arenaReplay, p.title);
@@ -759,8 +935,10 @@
     parseBaseDimensionsMm,
     WAVE34_PROXY_PRESET,
     renderProxyPrintSheet,
+    renderQuickRefCheatSheet,
     openProxyPrinterModal,
     PUZZLES,
+    generateDailyPuzzle,
     evaluatePuzzleChoice,
     getCommanderRank,
     openPuzzlesModal,

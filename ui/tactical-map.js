@@ -634,6 +634,105 @@
     }
   }
 
+  /**
+   * v5.0.0: Procedural 180°-Symmetrical Tournament Map Generator
+   * Guarantees >=3.0" clearance between major terrain pieces (Archon Studio Part 7) & clear 6" Entry Edges!
+   */
+  function generateSymmetricalTournamentMap(modeName, seed) {
+    const mode = BOARD_SIZES[modeName] ? modeName : 'Standard';
+    const sz = BOARD_SIZES[mode];
+    const cx = sz.w * 0.5;
+    const cy = sz.h * 0.5;
+    // Deterministic Mulberry32 PRNG when seed provided, else Math.random
+    let st = (Number(seed) || Math.floor(Math.random() * 1e9)) >>> 0;
+    const rand = () => {
+      st = (st + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(st ^ (st >>> 15), 1 | st);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const mX = Math.max(8, Math.round(sz.w * 0.26));
+    const mY = Math.max(8, Math.round(sz.h * 0.28));
+    const pieces = [
+      { id: 'm1', kind: 'marker', label: '1', x: mX, y: mY, color: '#ef4444' },
+      { id: 'm2', kind: 'marker', label: '2', x: sz.w - mX, y: sz.h - mY, color: '#38bdf8' },
+      { id: 'm3', kind: 'marker', label: '3', x: mX, y: sz.h - mY, color: '#ef4444' },
+      { id: 'm4', kind: 'marker', label: '4', x: sz.w - mX, y: mY, color: '#38bdf8' },
+      { id: 'm5', kind: 'marker', label: '5', x: cx, y: cy, color: '#facc15' },
+    ];
+
+    const terrainSpecs = [
+      { kind: 'highground', label: 'High Ground (S3)', w: mode === 'Skirmish' ? 7 : 9, h: 5 },
+      { kind: 'blocking', label: 'Bunker Wall (S2)', w: 6, h: 3.5 },
+      { kind: 'blocking', label: 'Barricade (S2)', w: 5, h: 3 },
+      { kind: 'grass', label: 'Grass Cover (S2)', w: 5, h: 3 },
+    ];
+
+    const terrainPlaced = [];
+    const clearsAll = (cand) => {
+      const margin = 3.0;
+      const hw = cand.w * 0.5;
+      const hh = cand.h * 0.5;
+      if (cand.x - hw < 6.5 || cand.x + hw > sz.w - 6.5 || cand.y - hh < 2.0 || cand.y + hh > sz.h - 2.0) return false;
+      for (const ex of terrainPlaced) {
+        const dx = Math.abs(cand.x - ex.x) - (hw + ex.w * 0.5);
+        const dy = Math.abs(cand.y - ex.y) - (hh + ex.h * 0.5);
+        const edgeDist = Math.hypot(Math.max(0, dx), Math.max(0, dy));
+        if (edgeDist < margin) return false;
+      }
+      // Don't drop blocking walls straight on top of center marker M5
+      if (cand.kind === 'blocking' && Math.hypot(cand.x - cx, cand.y - cy) < (Math.max(hw, hh) + 1.8)) return false;
+      return true;
+    };
+
+    let idx = 1;
+    for (const sp of terrainSpecs) {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const x1 = +(7.5 + rand() * (cx - 8.5)).toFixed(1);
+        const y1 = +(3.5 + rand() * (sz.h - 7.0)).toFixed(1);
+        const rot = Math.round((rand() - 0.5) * 2) * 15;
+        const p1 = { id: `sym-${idx}a`, kind: sp.kind, label: sp.label, x: x1, y: y1, w: sp.w, h: sp.h, rot };
+        const p2 = { id: `sym-${idx}b`, kind: sp.kind, label: sp.label, x: +(sz.w - x1).toFixed(1), y: +(sz.h - y1).toFixed(1), w: sp.w, h: sp.h, rot };
+        if (!clearsAll(p1)) continue;
+        // Also ensure pair does not collide with its own mirror within 3"
+        const dxSelf = Math.abs(p1.x - p2.x) - sp.w;
+        const dySelf = Math.abs(p1.y - p2.y) - sp.h;
+        if (Math.hypot(Math.max(0, dxSelf), Math.max(0, dySelf)) < 3.0) continue;
+        if (!clearsAll(p2)) continue;
+        terrainPlaced.push(p1, p2);
+        pieces.push(p1, p2);
+        idx++;
+        break;
+      }
+    }
+    return { mode, boardWidth: sz.w, boardHeight: sz.h, terrainPairs: terrainPlaced.length / 2, pieces };
+  }
+
+  function renderSetupBlueprintHtml(st) {
+    const s = st || mapState;
+    const sz = BOARD_SIZES[s.mode] || BOARD_SIZES.Standard;
+    const markers = (s.pieces || []).filter((p) => p.kind === 'marker');
+    const terrs = (s.pieces || []).filter((p) => ['highground', 'blocking', 'grass', 'creep'].includes(p.kind));
+    return `
+      <div class="setup-blueprint-box" id="mapSetupBlueprint">
+        <div class="inline-controls" style="justify-content:space-between;margin-bottom:8px;">
+          <strong>📐 Physical Tabletop Setup Blueprint (${sz.label} · Measure from Bottom-Left Corner 0", 0")</strong>
+          <button type="button" id="btnPrintMapBlueprint" class="btn btn-xs btn-primary">🖨️ Print Setup Sheet</button>
+        </div>
+        <div class="table-scroll">
+          <table class="audit-table">
+            <thead><tr><th>Piece</th><th>Type / Size</th><th>Center X" (from Left)</th><th>Center Y" (from Bottom)</th><th>Footprint / Rot</th></tr></thead>
+            <tbody>
+              ${markers.map((m) => `<tr><td><strong>Mission Marker M${esc(m.label)}</strong></td><td>32mm Marker (3" Ring)</td><td><strong>${m.x}"</strong></td><td><strong>${+(sz.h - m.y).toFixed(1)}"</strong></td><td>32mm</td></tr>`).join('')}
+              ${terrs.map((t) => `<tr><td><strong>${esc(t.label)}</strong></td><td>Size ${getTerrainSize(t)} (${esc(t.kind)})</td><td><strong>${t.x}"</strong></td><td><strong>${+(sz.h - t.y).toFixed(1)}"</strong></td><td>${t.w || 4}" × ${t.h || 4}" (${t.rot || 0}°)</td></tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   const MAP_PRESETS = {
     lost_temple: {
       name: 'Lost Temple Tactical Grid',
@@ -718,6 +817,8 @@
               ${Object.entries(BOARD_SIZES).map(([k, v]) => `<option value="${k}" ${mapState.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}
             </select>
             ${quickArenaLabel ? `<button type="button" id="btnMapSendArena" class="btn btn-sm btn-primary" title="Send measured tabletop shot to the HD-2D Dice Arena!">${quickArenaLabel}</button>` : ''}
+            <button type="button" id="btnMapGenSym" class="btn btn-sm" title="Generate a fresh 180°-symmetrical fair tournament map with >=3&quot; terrain spacing!">🎲 Fair Map</button>
+            <button type="button" id="btnMapBlueprintToggle" class="btn btn-sm ${mapState.showBlueprint ? 'btn-primary' : ''}" title="Show exact physical inch coordinates to set up this map on your table in 2 minutes!">📐 Setup Sheet</button>
             <button type="button" id="btnMapPng" class="btn btn-sm">📸 PNG</button>
           </div>
         </div>
@@ -792,6 +893,7 @@
           <div class="muted" style="font-size:12px;margin-top:6px;">
             Tip: Switch to <strong>👁️ 2D LoS Tester</strong> to drag Shooter A &amp; Target B across Size 2 Walls &amp; Size 3 High Ground and verify official Part 7.1 Full Cover, Direct Cover (within 1"), Close Quarters &amp; High Ground Evade rules!
           </div>
+          ${mapState.showBlueprint ? renderSetupBlueprintHtml(mapState) : ''}
         </div>
       </div>
     `;
@@ -1054,6 +1156,21 @@
       mapState.selectedId = null;
       render();
     });
+    const btnGenSym = container.querySelector('#btnMapGenSym');
+    if (btnGenSym) btnGenSym.addEventListener('click', () => {
+      const gen = generateSymmetricalTournamentMap(mapState.mode);
+      mapState.pieces = gen.pieces;
+      mapState.selectedId = null;
+      render();
+      if (callbacks.onToast) callbacks.onToast(`🎲 Generated balanced 180°-symmetrical ${mapState.mode} map (${gen.terrainPairs} terrain pairs, ≥3" spacing)!`);
+    });
+    const btnBp = container.querySelector('#btnMapBlueprintToggle');
+    if (btnBp) btnBp.addEventListener('click', () => {
+      mapState.showBlueprint = !mapState.showBlueprint;
+      render();
+    });
+    const btnPrintBp = container.querySelector('#btnPrintMapBlueprint');
+    if (btnPrintBp) btnPrintBp.addEventListener('click', () => { window.print(); });
     const btnPng = container.querySelector('#btnMapPng');
     if (btnPng) btnPng.addEventListener('click', () => {
       const canvas = container.querySelector('#scMapCanvas');
@@ -1316,6 +1433,8 @@
     clampEntitiesToBoard,
     countUnitsInBlastTemplate,
     countUnitsInFlamerTemplate,
+    generateSymmetricalTournamentMap,
+    renderSetupBlueprintHtml,
     openSubTab,
   };
 }));

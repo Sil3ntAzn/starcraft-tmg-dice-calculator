@@ -1505,9 +1505,23 @@
     };
   }
 
+  function getEffectiveSpeed(unit, opts, modelsAlive) {
+    if (!unit || !unit.stats) return 0;
+    if (String(unit.stats.speedRaw || '').trim() === '-' || Number(unit.stats.speed) <= 0) return 0;
+    const o = opts || {};
+    const mAlive = modelsAlive != null ? modelsAlive : (o.modelsAlive != null ? o.modelsAlive : (unit.small ? unit.small.models : 1));
+    let spd = (mAlive === 1 && unit.stats.speedSingle && unit.stats.speedSingle > 0)
+      ? Number(unit.stats.speedSingle)
+      : Number(unit.stats.speed);
+    if (unit.id === 'zergling' && o.metabolicBoost) spd += 2;
+    return Math.max(0, spd);
+  }
+
   /**
    * 7-Mode Full Duel Engine (Round-by-round animated timeline for the HD-2D Arena!)
    * Modes: 'duel' | 'shoot-duel' | 'melee-duel' | 'both' | 'shoot-wipe' | 'shooting' | 'fighting'
+   * Honors `firstStrike: 'A' | 'B'` in ALL 7 modes AND emits explicit `phase: 'charge'` steps
+   * with real Charge Rolls (SPD + D6 + 1" ER, 2D6 keep highest for Zealot, Leap bonuses) & live distance!
    */
   function runFullDuel(unitA, unitB, mode, opts) {
     const o = opts || {};
@@ -1520,6 +1534,94 @@
     let stB = createInitialSquadState(unitB, bOpts);
     const steps = [];
     let round = 1;
+    let curDist = Math.max(1, Number(o.distance != null ? o.distance : 10));
+    const anyFlying = isFlyingUnit(unitA) || isFlyingUnit(unitB);
+    let engaged = (!anyFlying && (mode === 'fighting' || curDist <= 1));
+    if (engaged && mode === 'fighting') curDist = 1;
+
+    const unitCanMelee = (u, uOpts) => {
+      if (!u || anyFlying) return false;
+      const combW = getEffectiveWeapons(u, (uOpts || {}).upgrades, 'combat', uOpts);
+      const tr = extractUnitPassiveTraits(u, (uOpts || {}).upgrades);
+      return combW.length > 0 || Boolean(tr.impact);
+    };
+
+    const doChargeStep = (side, roundNum, forceEngage) => {
+      if (engaged || anyFlying) return engaged;
+      const isA = side === 'A';
+      const atk = isA ? unitA : unitB;
+      const def = isA ? unitB : unitA;
+      const curAtkSt = isA ? stA : stB;
+      const curDefSt = isA ? stB : stA;
+      if (curAtkSt.modelsAlive <= 0 || curDefSt.modelsAlive <= 0) return engaged;
+      const curAtkOpts = { ...(isA ? aOpts : bOpts), modelsAlive: curAtkSt.modelsAlive };
+      if (!unitCanMelee(atk, curAtkOpts)) return false;
+
+      const spd = getEffectiveSpeed(atk, curAtkOpts, curAtkSt.modelsAlive);
+      if (spd <= 0) return false;
+
+      const traits = extractUnitPassiveTraits(atk, curAtkOpts.upgrades);
+      const d1 = rollD6();
+      const d2 = traits.chargeRoll2D6High ? rollD6() : null;
+      const dieUsed = d2 != null ? Math.max(d1, d2) : d1;
+      const bonus = traits.chargeBonusInches || 0;
+      const totalReach = spd + dieUsed + bonus + 1; // +1" Engagement Range
+      const startDist = curDist;
+      const naturalSuccess = totalReach >= startDist;
+      const succeeded = naturalSuccess || Boolean(forceEngage);
+      const assistedAdvance = Boolean(forceEngage && !naturalSuccess);
+      const moveAmt = succeeded ? Math.max(0, startDist - 1) : Math.max(spd, Math.min(startDist - 1, spd + dieUsed + bonus));
+      const endDist = succeeded ? 1 : Math.max(2, +(startDist - moveAmt).toFixed(1));
+      curDist = endDist;
+      if (succeeded) engaged = true;
+
+      steps.push({
+        round: roundNum,
+        attackerSide: side,
+        defenderSide: isA ? 'B' : 'A',
+        phase: 'charge',
+        weaponName: succeeded ? 'Charge Rush (Engaged!)' : `Charge Advance (→ ${endDist}")`,
+        engaged,
+        distanceAfter: endDist,
+        chargeInfo: {
+          startDist,
+          endDist,
+          speed: spd,
+          diceRolled: d2 != null ? [d1, d2] : [d1],
+          dieUsed,
+          is2D6High: Boolean(traits.chargeRoll2D6High),
+          bonus,
+          totalReach,
+          succeeded,
+          assistedAdvance,
+        },
+        batch: {
+          isCharge: true,
+          hitRolls: [],
+          armorRolls: [],
+          evadeRolls: [],
+          hits: 0,
+          bypassCount: 0,
+          finalDamageDice: 0,
+          rawDamage: 0,
+          outcome: {
+            damageDealt: 0,
+            kills: 0,
+            supplyLost: 0,
+            modelsAlive: curDefSt.modelsAlive,
+            remainingShield: curDefSt.remainingShield,
+            shielded: curDefSt.shielded,
+            shieldBroken: false,
+            damageMarker: curDefSt.damageMarker,
+            supplyAfter: curDefSt.supplyCurrent,
+            wiped: false,
+          },
+        },
+        stateA: { ...stA },
+        stateB: { ...stB },
+      });
+      return engaged;
+    };
 
     const doStrike = (side, phaseMode, roundNum, isCharge) => {
       const isA = side === 'A';
@@ -1532,7 +1634,7 @@
       const curAtkOpts = { ...(isA ? aOpts : bOpts), modelsAlive: curAtkSt.modelsAlive };
       const curDefOpts = { ...(isA ? bOpts : aOpts), modelsAlive: curDefSt.modelsAlive };
 
-      if (isCharge) {
+      if (isCharge && engaged) {
         const imp = rollImpactHits(atk, def, curDefSt, { attackerOpts: curAtkOpts, defenderOpts: curDefOpts, overrides: o.overrides });
         if (imp) {
           const nextSt = {
@@ -1550,6 +1652,8 @@
             defenderSide: isA ? 'B' : 'A',
             phase: 'impact',
             weaponName: imp.label,
+            engaged,
+            distanceAfter: curDist,
             batch: imp,
             stateA: { ...stA },
             stateB: { ...stB },
@@ -1566,8 +1670,8 @@
         if (defLive.modelsAlive <= 0) break;
         const batch = rollSingleWeaponBatch(atk, w, def, defLive, {
           attackerOpts: curAtkOpts,
-          defenderOpts: { ...curDefOpts, engaged: phaseMode === 'combat' ? true : curDefOpts.engaged, modelsAlive: defLive.modelsAlive },
-          distance: o.distance,
+          defenderOpts: { ...curDefOpts, engaged: phaseMode === 'combat' ? true : (engaged || curDefOpts.engaged), modelsAlive: defLive.modelsAlive },
+          distance: curDist,
           templateHits: o.templateHits,
           overrides: o.overrides,
         });
@@ -1587,6 +1691,8 @@
           defenderSide: isA ? 'B' : 'A',
           phase: phaseMode,
           weaponName: w.name,
+          engaged,
+          distanceAfter: curDist,
           batch,
           stateA: { ...stA },
           stateB: { ...stB },
@@ -1596,18 +1702,20 @@
 
     const order = first === 'A' ? ['A', 'B'] : ['B', 'A'];
 
-    const anyFlying = isFlyingUnit(unitA) || isFlyingUnit(unitB);
     if (mode === 'shooting') {
-      doStrike('A', 'assault', 1, false);
+      doStrike(first, 'assault', 1, false);
     } else if (mode === 'fighting') {
-      if (!anyFlying) doStrike('A', 'combat', 1, false);
+      if (!anyFlying) doStrike(first, 'combat', 1, false);
     } else if (mode === 'both') {
-      doStrike('A', 'assault', 1, false);
-      if (!anyFlying) doStrike('A', 'combat', 1, true);
+      doStrike(first, 'assault', 1, false);
+      if (!anyFlying) {
+        const didEngage = engaged || doChargeStep(first, 1, true);
+        if (didEngage) doStrike(first, 'combat', 1, true);
+      }
     } else if (mode === 'shoot-wipe') {
-      for (round = 1; round <= maxRounds && stB.modelsAlive > 0; round++) {
+      for (round = 1; round <= maxRounds && (first === 'A' ? stB.modelsAlive : stA.modelsAlive) > 0; round++) {
         const before = steps.length;
-        doStrike('A', 'assault', round, false);
+        doStrike(first, 'assault', round, false);
         if (steps.length === before) break;
       }
     } else {
@@ -1615,15 +1723,28 @@
         const before = steps.length;
         if (mode === 'melee-duel') {
           if (!anyFlying) {
-            for (const s of order) doStrike(s, 'combat', round, round === 1);
+            if (!engaged) doChargeStep(first, round, true);
+            for (const s of order) {
+              if (engaged) doStrike(s, 'combat', round, round === 1);
+            }
           }
         } else if (mode === 'shoot-duel' || anyFlying) {
           for (const s of order) doStrike(s, 'assault', round, false);
         } else {
-          // 'duel' — Round 1 Assault + Charge/Impact + Combat; subsequent rounds Combat (or Assault if no melee)
-          if (round === 1) {
+          // 'duel' — Assault while unengaged, then Charge Rush -> IMPACT -> Combat once Engaged!
+          if (!engaged) {
             for (const s of order) doStrike(s, 'assault', round, false);
-            for (const s of order) doStrike(s, 'combat', round, true);
+            for (const s of order) {
+              if (!engaged && stA.modelsAlive > 0 && stB.modelsAlive > 0) {
+                const chargedIn = doChargeStep(s, round, false);
+                if (chargedIn) {
+                  doStrike(s, 'combat', round, true);
+                  const other = s === 'A' ? 'B' : 'A';
+                  doStrike(other, 'combat', round, false);
+                  break;
+                }
+              }
+            }
           } else {
             for (const s of order) doStrike(s, 'combat', round, false);
             if (steps.length === before) {
@@ -2597,6 +2718,141 @@
     };
   }
 
+  /**
+   * v5.0.0: Sticky Objective Flip Calculator (Official Part 8.9.1 Sticky Mission Marker Rules!)
+   * Simulates 1–4 attacking squads in sequence against a defending squad holding a Mission Marker,
+   * calculating exact % chance to erode defender Dynamic Supply below `attackerBoardSupply` and STEAL!
+   */
+  function computeObjectiveFlipOdds(attackersSpec, defender, defenderOpts, opts, trials) {
+    const N = Math.max(200, Math.min(4000, Number(trials) || 900));
+    const o = opts || {};
+    const defOpts = defenderOpts || {};
+    const initDef = createInitialSquadState(defender, defOpts);
+    const defSupBefore = getCurrentSupply(defender, initDef.modelsAlive);
+    const attackerBoardSupply = Math.max(0, Number(o.attackerBoardSupply != null ? o.attackerBoardSupply : 1));
+    const defenderControls = o.defenderControls !== false; // Sticky by default
+    const specs = (attackersSpec || []).filter((s) => s && s.unit);
+
+    let steals = 0;
+    let wipes = 0;
+    let drops = 0;
+    let sumDefSupAfter = 0;
+    let sumKills = 0;
+    const supAfterHist = new Map();
+
+    for (let t = 0; t < N; t++) {
+      let st = { ...initDef };
+      for (const sp of specs) {
+        if (st.modelsAlive <= 0) break;
+        const seq = rollAttackSequence(sp.unit, defender, sp.mode || 'assault', {
+          ...o,
+          attackerOpts: sp.opts || {},
+          defenderOpts: { ...defOpts, modelsAlive: st.modelsAlive, shielded: st.shielded, damageMarker: st.damageMarker },
+        });
+        st = { ...seq.finalState };
+      }
+      const defSupAfter = getCurrentSupply(defender, st.modelsAlive);
+      supAfterHist.set(defSupAfter, (supAfterHist.get(defSupAfter) || 0) + 1);
+      sumDefSupAfter += defSupAfter;
+      sumKills += Math.max(0, initDef.modelsMax - st.modelsAlive);
+      if (st.modelsAlive <= 0) wipes++;
+      if (defSupAfter < defSupBefore) drops++;
+      const flipped = attackerBoardSupply > 0 && attackerBoardSupply > defSupAfter;
+      if (flipped) steals++;
+    }
+
+    // Compute minimum Supply you must move within 3" of the Marker for >=75% flip probability!
+    let minSupplyFor75 = 1;
+    for (let s = 1; s <= 12; s++) {
+      let ok = 0;
+      for (const [remSup, cnt] of supAfterHist.entries()) {
+        if (s > remSup) ok += cnt;
+      }
+      if ((ok / N) >= 0.75) { minSupplyFor75 = s; break; }
+      minSupplyFor75 = s + 1;
+    }
+
+    return {
+      trials: N,
+      defenderName: defender.name,
+      defenderControls,
+      attackerBoardSupply,
+      defSupBefore,
+      avgDefSupAfter: +(sumDefSupAfter / N).toFixed(2),
+      avgSupplyEroded: +Math.max(0, defSupBefore - (sumDefSupAfter / N)).toFixed(2),
+      avgKills: +(sumKills / N).toFixed(2),
+      stealProbPct: Math.round((steals / N) * 100),
+      supplyDropProbPct: Math.round((drops / N) * 100),
+      wipeProbPct: Math.round((wipes / N) * 100),
+      minSupplyFor75,
+    };
+  }
+
+  /**
+   * v5.0.0: 59-Unit Meta Efficiency Leaderboard
+   * Evaluates every official unit across Anti-Armoured DMG/100 Min, Anti-Light Clear/100 Min,
+   * Objective Tankiness/100 Min, and Combat Power per real ThriftHammer $1!
+   */
+  function computeMetaLeaderboard(unitsList, pricesMod) {
+    const units = Array.isArray(unitsList) ? unitsList : ((root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || []);
+    const P = pricesMod || root.SCTMG_PRICES || null;
+    const tLight = CANONICAL_TARGETS.find((t) => /zergling|marine/i.test(t.label)) || CANONICAL_TARGETS[0];
+    const tArm = CANONICAL_TARGETS.find((t) => /immortal|marauder|stalker/i.test(t.label)) || CANONICAL_TARGETS[CANONICAL_TARGETS.length - 1];
+
+    const rows = [];
+    for (const u of units) {
+      if (!u || !u.small) continue;
+      const cost = Math.max(1, Number(u.small.cost) || 0);
+      const models = Math.max(1, Number(u.small.models) || 1);
+      const supply = Number(u.small.supply) || 0;
+      const hasRanged = (u.weapons || []).some((w) => w.phase === 'assault');
+      const hasMelee = (u.weapons || []).some((w) => w.phase === 'combat');
+      const evalMode = (hasRanged && hasMelee) ? 'both' : (hasRanged ? 'shooting' : (hasMelee ? 'fighting' : 'shooting'));
+
+      const simArm = (hasRanged || hasMelee)
+        ? runMonteCarlo(u, tArm, evalMode, { attackerOpts: { size: 'small', modelsAlive: models }, distance: hasRanged ? 10 : 1 }, 240)
+        : { avgDamage: 0, avgKills: 0, wipeProb: 0 };
+      const simLight = (hasRanged || hasMelee)
+        ? runMonteCarlo(u, tLight, evalMode, { attackerOpts: { size: 'small', modelsAlive: models }, distance: hasRanged ? 10 : 1 }, 240)
+        : { avgDamage: 0, avgKills: 0, wipeProb: 0 };
+
+      const armTN = clampTN(Number(u.stats && u.stats.armor) || 6);
+      const saveProb = Math.min(0.833, Math.max(0.167, (7 - armTN) / 6));
+      const rawWounds = models * (Number(u.stats && u.stats.hp) || 1) + (Number(u.stats && u.stats.shield) || 0);
+      const effTankiness = +(rawWounds / Math.max(0.17, 1 - saveProb)).toFixed(1);
+
+      const antiArmPer100 = +((simArm.avgDamage / cost) * 100).toFixed(2);
+      const antiLightPer100 = +((simLight.avgDamage / cost) * 100).toFixed(2);
+      const tankPer100 = +((effTankiness / cost) * 100).toFixed(1);
+      const combinedScore = +(antiArmPer100 * 1.15 + antiLightPer100 * 1.0 + tankPer100 * 0.14 + supply * 0.8).toFixed(2);
+
+      const pr = (P && P.getUnitPrice) ? P.getUnitPrice(u.id, models) : null;
+      const streetPrice = pr && pr.totalPrice > 0 ? pr.totalPrice : null;
+      const powerPerDollar = streetPrice ? +((combinedScore / streetPrice) * 10).toFixed(2) : 0;
+
+      rows.push({
+        id: u.id,
+        name: u.name,
+        faction: u.faction,
+        unitType: u.unitType,
+        cost,
+        models,
+        supply,
+        avgDmgArm: simArm.avgDamage,
+        avgDmgLight: simLight.avgDamage,
+        antiArmPer100,
+        antiLightPer100,
+        effTankiness,
+        tankPer100,
+        combinedScore,
+        streetPrice,
+        powerPerDollar,
+        boxName: pr ? pr.boxName : '',
+      });
+    }
+    return rows;
+  }
+
   return {
     DEFAULT_OVERRIDES,
     CANONICAL_TARGETS,
@@ -2613,6 +2869,7 @@
     getCombatCardBoosts,
     resolveCardBoostMods,
     getCurrentSupply,
+    getEffectiveSpeed,
     getEffectiveWeapons,
     getMultiProfileChoices,
     getUnitRangeProfile,
@@ -2632,6 +2889,8 @@
     computeD6ProbStrips,
     computeKillCurve,
     runMultiSquadFocusFire,
+    computeObjectiveFlipOdds,
+    computeMetaLeaderboard,
     runTargetBenchmark,
     runFocusFire,
     runAttritionForecast,

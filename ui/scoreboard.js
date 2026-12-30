@@ -63,8 +63,133 @@
     p4: { name: 'Player 4 (Ally)', faction: 'Terran', resource: 2, supplyOnBoard: 0 },
     activeClock: null, // 'P1' | 'P2' | null
     priorityResult: null,
+    timeline: [], // [{ round, phase, text, score }]
   };
   let gameNightMode = false;
+  let voiceCues = false;
+
+  function logTimeline(text) {
+    if (!Array.isArray(state.timeline)) state.timeline = [];
+    state.timeline.unshift({
+      round: state.round,
+      phase: PHASES[state.phaseIdx] || PHASES[0],
+      score: `${state.p1.vp}–${state.p2.vp}`,
+      text: String(text || ''),
+    });
+    if (state.timeline.length > 40) state.timeline.length = 40;
+  }
+
+  function speakMatchCue(phrase, faction, eventKey) {
+    if (!voiceCues) return;
+    if (root.SCTMG_SFX && root.SCTMG_SFX.speakRaceVoice && eventKey) {
+      root.SCTMG_SFX.speakRaceVoice(faction || state.p1.faction, eventKey, true);
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && phrase) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(phrase);
+        u.rate = 1.04;
+        u.pitch = faction === 'Zerg' ? 0.72 : (faction === 'Protoss' ? 0.88 : 1.02);
+        window.speechSynthesis.speak(u);
+      } catch { /* ignore */ }
+    }
+  }
+
+  function buildBattleReportMarkdown(st) {
+    const s = st || state;
+    const is2v2 = s.mode === '2v2';
+    const sideA = is2v2 ? `${s.p1.name} & ${s.p3.name} (${s.p1.faction}+${s.p3.faction})` : `${s.p1.name} (${s.p1.faction})`;
+    const sideB = is2v2 ? `${s.p2.name} & ${s.p4.name} (${s.p2.faction}+${s.p4.faction})` : `${s.p2.name} (${s.p2.faction})`;
+    const mP1 = (s.markers || []).filter((m) => m.owner === 'P1').map((m) => `M${m.id}`).join(', ') || 'None';
+    const mP2 = (s.markers || []).filter((m) => m.owner === 'P2').map((m) => `M${m.id}`).join(', ') || 'None';
+    const tl = (s.timeline || []).slice(0, 8).reverse().map((ev) => `• [Rd ${ev.round} · ${ev.score}] ${ev.text}`);
+    return [
+      `🏆 **StarCraft: TMG ${is2v2 ? '2v2 Team ' : ''}Battle Report**`,
+      `📜 Mission: **${s.missionName}** (${s.deploymentName}) · Round ${s.round}/${s.maxRounds}`,
+      `⚔️ **${sideA}** \`${s.p1.vp}\` — \`${s.p2.vp}\` **${sideB}**`,
+      `🎯 Sticky Markers: P1 [${mP1}] · P2 [${mP2}]`,
+      s.mvpUnit ? `⭐ Match MVP: **${s.mvpUnit}**` : '',
+      tl.length ? `\n**Match Timeline:**\n${tl.join('\n')}` : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  function exportBattleReportPng(st) {
+    if (typeof document === 'undefined') return false;
+    const s = st || state;
+    const W = 1200, H = 675;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#070d1b'); bg.addColorStop(1, '#111d36');
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+
+    c.strokeStyle = 'rgba(56,189,248,0.6)'; c.lineWidth = 3;
+    c.strokeRect(18, 18, W - 36, H - 36);
+    c.fillStyle = '#38bdf8'; c.font = '800 18px system-ui, sans-serif'; c.textAlign = 'center';
+    c.fillText('STARCRAFT: TABLETOP MINIATURES GAME · OFFICIAL BATTLE REPORT', W / 2, 62);
+    c.fillStyle = '#cbd5e1'; c.font = '700 20px system-ui, sans-serif';
+    c.fillText(`${s.missionName} · ${s.deploymentName} · Round ${s.round}/${s.maxRounds}`, W / 2, 96);
+
+    const facColor = (f) => f === 'Zerg' ? '#c084fc' : (f === 'Protoss' ? '#facc15' : '#38bdf8');
+    c.fillStyle = 'rgba(15,23,42,0.88)'; c.strokeStyle = facColor(s.p1.faction); c.lineWidth = 2.5;
+    c.beginPath(); c.roundRect(52, 126, 470, 178, 14); c.fill(); c.stroke();
+    c.fillStyle = facColor(s.p1.faction); c.font = '800 18px system-ui, sans-serif'; c.textAlign = 'left';
+    c.fillText(s.p1.faction.toUpperCase(), 78, 162);
+    c.fillStyle = '#f8fafc'; c.font = '800 28px system-ui, sans-serif';
+    c.fillText(String(s.p1.name || 'Player 1').slice(0, 22), 78, 200);
+    c.fillStyle = '#38bdf8'; c.font = '900 72px monospace'; c.textAlign = 'right';
+    c.fillText(String(s.p1.vp), 498, 242);
+
+    c.fillStyle = '#facc15'; c.font = '900 32px system-ui, sans-serif'; c.textAlign = 'center';
+    c.fillText('VS', W / 2, 225);
+
+    c.fillStyle = 'rgba(15,23,42,0.88)'; c.strokeStyle = facColor(s.p2.faction); c.lineWidth = 2.5;
+    c.beginPath(); c.roundRect(W - 522, 126, 470, 178, 14); c.fill(); c.stroke();
+    c.fillStyle = facColor(s.p2.faction); c.font = '800 18px system-ui, sans-serif'; c.textAlign = 'right';
+    c.fillText(s.p2.faction.toUpperCase(), W - 78, 162);
+    c.fillStyle = '#f8fafc'; c.font = '800 28px system-ui, sans-serif';
+    c.fillText(String(s.p2.name || 'Player 2').slice(0, 22), W - 78, 200);
+    c.fillStyle = '#f43f5e'; c.font = '900 72px monospace'; c.textAlign = 'left';
+    c.fillText(String(s.p2.vp), W - 498, 242);
+
+    c.fillStyle = '#94a3b8'; c.font = '700 15px system-ui, sans-serif'; c.textAlign = 'center';
+    c.fillText('STICKY MISSION MARKERS', W / 2, 344);
+    (s.markers || []).forEach((mk, idx) => {
+      const mx = W / 2 - 220 + idx * 110;
+      c.fillStyle = mk.owner === 'P1' ? 'rgba(56,189,248,0.28)' : (mk.owner === 'P2' ? 'rgba(244,63,94,0.28)' : 'rgba(148,163,184,0.16)');
+      c.strokeStyle = mk.owner === 'P1' ? '#38bdf8' : (mk.owner === 'P2' ? '#f43f5e' : '#64748b');
+      c.lineWidth = 2;
+      c.beginPath(); c.roundRect(mx - 42, 356, 84, 42, 8); c.fill(); c.stroke();
+      c.fillStyle = '#f8fafc'; c.font = '800 16px monospace';
+      c.fillText(`M${mk.id}: ${mk.owner === 'Neutral' ? '—' : mk.owner}`, mx, 383);
+    });
+
+    c.fillStyle = 'rgba(15,23,42,0.72)'; c.strokeStyle = 'rgba(148,163,184,0.3)'; c.lineWidth = 1.5;
+    c.beginPath(); c.roundRect(52, 420, W - 104, 185, 12); c.fill(); c.stroke();
+    c.fillStyle = '#facc15'; c.font = '800 16px system-ui, sans-serif'; c.textAlign = 'left';
+    c.fillText(`📜 MATCH TIMELINE${s.mvpUnit ? `   ·   ⭐ MATCH MVP: ${s.mvpUnit}` : ''}`, 76, 452);
+    const evs = (s.timeline || []).slice(0, 5).reverse();
+    c.fillStyle = '#e2e8f0'; c.font = '600 15px system-ui, sans-serif';
+    if (evs.length) {
+      evs.forEach((ev, i) => {
+        c.fillText(`[Rd ${ev.round} · ${ev.score}] ${ev.text}`.slice(0, 96), 76, 484 + i * 24);
+      });
+    } else {
+      c.fillStyle = '#94a3b8';
+      c.fillText('Live Koprulu Sector match tracked with StarCraft TMG Dice Arena & Command Center.', 76, 490);
+    }
+
+    c.fillStyle = '#64748b'; c.font = '700 13px monospace'; c.textAlign = 'center';
+    c.fillText('STARCRAFT TMG DICE ARENA · SIL3NTAZN.GITHUB.IO/STARCRAFT-TMG-DICE-CALCULATOR', W / 2, H - 34);
+
+    const a = document.createElement('a');
+    a.href = cv.toDataURL('image/png');
+    a.download = `sctmg-battle-report-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+    return true;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -264,6 +389,10 @@
         state[key].clockSec--;
         const el = container && container.querySelector(`#sbClock${state.activeClock}`);
         if (el) el.textContent = formatClock(state[key].clockSec);
+        if (voiceCues && [600, 300, 60].includes(state[key].clockSec)) {
+          const mins = Math.round(state[key].clockSec / 60);
+          speakMatchCue(`${state[key].name}, ${mins} minute${mins > 1 ? 's' : ''} remaining on chess clock.`, state[key].faction);
+        }
         if (callbacks.onStateChange) callbacks.onStateChange();
       }
     }, 1000);
@@ -521,6 +650,7 @@
           </div>
           <div class="inline-controls">
             <button type="button" id="btnSbFullscreen" class="btn btn-sm ${gameNightMode ? 'btn-primary' : ''}" title="Toggle oversized Game-Night Fullscreen touch layout for tablets &amp; phones beside the tabletop!">${gameNightMode ? '✕ Exit Game Night' : '🖥️ Game-Night Mode'}</button>
+            <button type="button" id="btnSbVoiceCues" class="btn btn-sm ${voiceCues ? 'btn-primary' : ''}" title="Speak StarCraft phase changes, Supply Limit warnings, Final Round Unlimited Supply &amp; 10m/5m/1m clock callouts!">🎙️ Cues: ${voiceCues ? 'ON' : 'OFF'}</button>
             <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
             <button type="button" id="btnSbRollMatch" class="btn btn-sm">🎲 Roll Match</button>
             <button type="button" id="btnSbUndo" class="btn btn-sm" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button>
@@ -529,6 +659,8 @@
               ${mvpCandidates.map((nm) => `<option value="${esc(nm)}" ${selectedMvp === nm ? 'selected' : ''}>⭐ ${esc(nm)}</option>`).join('')}
             </select>
             <button type="button" id="btnSbFinishMatch" class="btn btn-sm">📝 Log Battle Report</button>
+            <button type="button" id="btnSbExportPng" class="btn btn-sm" title="Download a shareable 1200×675 Battle Report Card PNG with score, markers &amp; timeline!">🖼️ Report PNG</button>
+            <button type="button" id="btnSbCopyRecap" class="btn btn-sm" title="Copy formatted Discord/Reddit Markdown Battle Report with Turn-by-Turn Timeline!">📋 Recap</button>
             <button type="button" id="btnSbReset" class="btn btn-sm">↺ Reset</button>
           </div>
         </div>
@@ -603,6 +735,25 @@
               ${state.priorityResult ? `<div class="priority-result">⭐ <strong>${esc(state.priorityResult.winner)}</strong> — ${esc(state.priorityResult.reason)}</div>` : ''}
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- v5.0.0: TURN-BY-TURN MATCH TIMELINE -->
+      <div class="card" style="margin-top:14px;">
+        <div class="card-head">
+          <h3 class="card-title">📜 Turn-by-Turn Match Timeline (${(state.timeline || []).length} events)</h3>
+          ${(state.timeline && state.timeline.length) ? '<button type="button" id="btnSbClearTimeline" class="btn btn-xs">🧹 Clear Log</button>' : ''}
+        </div>
+        <div class="card-body">
+          ${(state.timeline && state.timeline.length) ? `
+            <div class="sb-timeline-list">
+              ${state.timeline.slice(0, 14).map((ev) => `
+                <div class="sb-tl-row">
+                  <span class="tag-pill">Rd ${ev.round} · ${esc(ev.score)}</span>
+                  <span>${esc(ev.text)}</span>
+                </div>
+              `).join('')}
+            </div>` : '<p class="muted" style="margin:0;font-size:12px;">Events automatically log here as you score VP, flip Sticky Mission Markers, deploy squads, and advance Rounds — ready for your Battle Report PNG or Discord recap!</p>'}
         </div>
       </div>
     `;
@@ -813,6 +964,7 @@
     container.querySelectorAll('[data-sb-phase]').forEach((b) => b.addEventListener('click', () => {
       pushUndo();
       state.phaseIdx = Number(b.dataset.sbPhase);
+      speakMatchCue(`Round ${state.round}, ${PHASES[state.phaseIdx]} Phase.`, state.firstPlayer === 'P2' ? state.p2.faction : state.p1.faction);
       saveState(true);
       render();
     }));
@@ -827,6 +979,8 @@
       const tag = b.dataset.sbPass;
       state.firstPlayer = tag;
       state.phaseIdx = Math.min(3, state.phaseIdx + 1);
+      logTimeline(`${tag} passed first → ${PHASES[state.phaseIdx]}`);
+      speakMatchCue(`${tag} takes first player. Entering ${PHASES[state.phaseIdx]} Phase.`, tag === 'P2' ? state.p2.faction : state.p1.faction);
       saveState(true);
       render();
       if (callbacks.onToast) callbacks.onToast(`🏳️ ${tag} passed first → claimed First Player Marker & advanced to ${PHASES[state.phaseIdx]}!`);
@@ -838,6 +992,7 @@
       const prevTeamSup = field === 'supplyOnBoard' ? getTeamSupply(state, pk) : 0;
       pushUndo();
       state[pk][field] = Math.max(0, (Number(state[pk][field]) || 0) + delta);
+      if (field === 'vp') logTimeline(`${state[pk].name} ${delta > 0 ? `+${delta}` : delta} VP`);
       saveState(true);
       render();
       if (field === 'supplyOnBoard' && delta > 0) {
@@ -845,6 +1000,7 @@
         const curTeamSup = getTeamSupply(state, pk);
         if (pool !== Infinity && prevTeamSup <= pool && curTeamSup > pool) {
           if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(state[pk].faction, 'over_supply');
+          speakMatchCue(`Supply limit reached for ${state[pk].name}!`, state[pk].faction, 'supply_drop');
           if (callbacks.onToast) callbacks.onToast(`⚠️ Supply Warning: ${state.mode === '2v2' ? (pk === 'p1' || pk === 'p3' ? 'Team Alpha' : 'Team Bravo') : state[pk].name} is at ${curTeamSup}/${pool} Supply!`);
         }
       }
@@ -868,11 +1024,31 @@
       pushUndo();
       const order = ['Neutral', 'P1', 'P2'];
       mk.owner = order[(order.indexOf(mk.owner) + 1) % order.length];
+      logTimeline(`Marker M${mk.id} flipped to ${mk.owner}`);
       saveState(true);
       render();
     }));
 
     const on = (id, fn) => { const el = container.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+    on('btnSbVoiceCues', () => {
+      voiceCues = !voiceCues;
+      render();
+      if (voiceCues) speakMatchCue(`Tactical voice cues online. Round ${state.round}, ${PHASES[state.phaseIdx]}.`, state.p1.faction);
+      if (callbacks.onToast) callbacks.onToast(voiceCues ? '🎙️ Scoreboard Voice Cues ON (Phases, Supply & Clock alerts)!' : '🎙️ Scoreboard Voice Cues OFF');
+    });
+    on('btnSbExportPng', () => {
+      if (exportBattleReportPng(state) && callbacks.onToast) callbacks.onToast('🖼️ Downloaded 1200×675 Battle Report Card PNG!');
+    });
+    on('btnSbCopyRecap', () => {
+      const md = buildBattleReportMarkdown(state);
+      if (navigator.clipboard) navigator.clipboard.writeText(md).catch(() => {});
+      if (callbacks.onToast) callbacks.onToast('📋 Copied Discord Battle Report Recap + Timeline!');
+    });
+    on('btnSbClearTimeline', () => {
+      state.timeline = [];
+      saveState(true);
+      render();
+    });
     on('btnSbFullscreen', () => {
       gameNightMode = !gameNightMode;
       if (typeof document !== 'undefined') document.body.classList.toggle('sb-game-night-mode', gameNightMode);
@@ -992,6 +1168,9 @@
       // Part 8.9.6 Initiative: Fewer VP gets First Player Marker
       if (state.p1.vp < state.p2.vp) state.firstPlayer = 'P1';
       else if (state.p2.vp < state.p1.vp) state.firstPlayer = 'P2';
+      const isFinal = state.round >= state.maxRounds;
+      logTimeline(`Round ${state.round} started (${isFinal ? 'FINAL ROUND · Unlimited Supply!' : `Supply Pool ${getEffectiveSupplyPool(state)}`})`);
+      speakMatchCue(isFinal ? `Final Round! Supply Pool is now Unlimited!` : `Round ${state.round}. Movement Phase.`, state.firstPlayer === 'P2' ? state.p2.faction : state.p1.faction);
       saveState(true);
       render();
       if (callbacks.onToast) callbacks.onToast(`🔄 Round ${state.round} started — exhausted cards refreshed & deployed units reset to Stationary!`);
@@ -1203,5 +1382,5 @@
     return { ...state, roomCode: syncSession ? syncSession.roomCode : '' };
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng };
 }));

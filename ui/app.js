@@ -39,6 +39,8 @@
     focusExtraIds: ['marauder', 'siege_tank', ''],
     focusExtraModes: ['assault', 'assault', 'assault'],
     focusExtraSizes: ['small', 'small', 'small'],
+    objFlipSupply: 1,
+    objFlipSticky: true,
     pinnedBuild: null,
     chargeDist: 8,
     chargeMode: 'd6',
@@ -176,6 +178,43 @@
     }
   }
 
+  function getActiveCombatants(uA, uB, aO, bO) {
+    const bAtk = appState.firstStrike === 'B';
+    return {
+      bAtk,
+      atkSide: bAtk ? 'B' : 'A',
+      defSide: bAtk ? 'A' : 'B',
+      atkUnit: bAtk ? uB : uA,
+      defUnit: bAtk ? uA : uB,
+      atkOpts: bAtk ? bO : aO,
+      defOpts: bAtk ? aO : bO,
+    };
+  }
+
+  function syncAttackerRoleUi() {
+    if (typeof document === 'undefined') return;
+    const bAtk = appState.firstStrike === 'B';
+    const revBtn = document.getElementById('btnReverseFirst');
+    if (revBtn) {
+      revBtn.textContent = bAtk ? '⚔️ Attacker: Unit B ←' : '⚔️ Attacker: Unit A →';
+      revBtn.classList.toggle('btn-primary', bAtk);
+    }
+    const headA = document.getElementById('unitACardHead');
+    const headB = document.getElementById('unitBCardHead');
+    if (headA) {
+      const h2 = headA.querySelector('.card-title');
+      if (h2) h2.innerHTML = `<span class="sigil-a">◆</span> Unit A · <span class="tag-pill ${!bAtk ? 'tag-attacker' : ''}">${!bAtk ? '⚔️ ATTACKER' : '🛡️ DEFENDER'}</span>`;
+      const bA = document.getElementById('btnMakeUnitAAtk');
+      if (bA) bA.style.display = bAtk ? '' : 'none';
+    }
+    if (headB) {
+      const h2 = headB.querySelector('.card-title');
+      if (h2) h2.innerHTML = `<span class="sigil-b">◆</span> Unit B · <span class="tag-pill ${bAtk ? 'tag-attacker' : ''}">${bAtk ? '⚔️ ATTACKER' : '🛡️ DEFENDER'}</span>`;
+      const bB = document.getElementById('btnMakeUnitBAtk');
+      if (bB) bB.style.display = bAtk ? 'none' : '';
+    }
+  }
+
   function recomputeAndRender(autoPlayDuel) {
     const E = root.SCTMG_ENGINE;
     if (!E) return;
@@ -187,11 +226,13 @@
     const bModels = getUnitModelsForOpts(uB, appState.bOpts);
     const aO = { ...appState.aOpts, modelsAlive: aModels };
     const bO = { ...appState.bOpts, modelsAlive: bModels };
+    const { atkUnit, defUnit, atkOpts, defOpts } = getActiveCombatants(uA, uB, aO, bO);
+    syncAttackerRoleUi();
 
     const simMode = effectiveSimMode();
-    lastSim = E.runMonteCarlo(uA, uB, simMode, {
-      attackerOpts: aO,
-      defenderOpts: bO,
+    lastSim = E.runMonteCarlo(atkUnit, defUnit, simMode, {
+      attackerOpts: atkOpts,
+      defenderOpts: defOpts,
       distance: appState.distance,
       templateHits: appState.templateHits,
       overrides: appState.overrides,
@@ -232,11 +273,11 @@
     });
 
     renderWelcomeStrip();
-    renderBeginnerBanner(uA, uB, aO, bO);
-    renderKpiStrip(uA, uB, aO, bO);
+    renderBeginnerBanner(atkUnit, defUnit, atkOpts, defOpts, uA, uB);
+    renderKpiStrip(atkUnit, defUnit, atkOpts, defOpts, uA, uB);
     renderUnitCard('A', uA, aO, document.getElementById('attackerPanel'));
     renderUnitCard('B', uB, bO, document.getElementById('defenderPanel'));
-    renderActiveDeck(uA, uB, aO, bO);
+    renderActiveDeck(atkUnit, defUnit, atkOpts, defOpts);
     updateCatalogHeader();
   }
 
@@ -344,7 +385,7 @@
     }
   }
 
-  function renderBeginnerBanner(uA, uB, aO, bO) {
+  function renderBeginnerBanner(uA, uB, aO, bO, origA, origB) {
     const el = document.getElementById('beginnerMatchupBanner');
     if (!el || !lastSim) return;
     const E = root.SCTMG_ENGINE;
@@ -357,6 +398,8 @@
     const firstReason = (ctxs.find((c) => c.reasons && c.reasons.length) || {}).reasons?.[0] || '';
     const safeA = esc(uA.name);
     const safeB = esc(uB.name);
+    const nameDuelA = esc((origA || uA).name);
+    const nameDuelB = esc((origB || uB).name);
 
     let verdict;
     if (!hasAnyWeps) {
@@ -390,7 +433,7 @@
       <div class="insight-row-flex">
         <div>
           <div class="insight-main"><strong>${verdict}</strong></div>
-          <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${safeA} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${safeB} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
+          <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${nameDuelA} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${nameDuelB} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
         </div>
         <button type="button" class="btn btn-sm" id="btnInsightFindCounters" title="Find the best Terran, Zerg &amp; Protoss counters against ${safeB}!">🎯 Best Counters vs ${safeB}</button>
       </div>
@@ -416,7 +459,8 @@
       const nextMode = apBtn.dataset.advMode || appState.combatMode;
       const deploySiege = apBtn.dataset.advSiege === '1';
       appState.distance = Math.max(1, Math.min(24, nextDist));
-      if (deploySiege) appState.aOpts.siegeMode = true;
+      const activeAtkOpts = appState.firstStrike === 'B' ? appState.bOpts : appState.aOpts;
+      if (deploySiege) activeAtkOpts.siegeMode = true;
       const sl = document.getElementById('rngCombatDist');
       const lbl = document.getElementById('lblCombatDist');
       if (sl) sl.value = String(appState.distance);
@@ -433,17 +477,18 @@
     if (spBtn) spBtn.addEventListener('click', () => {
       const kind = spBtn.dataset.spendKind;
       const key = spBtn.dataset.spendKey;
+      const activeAtkOpts = appState.firstStrike === 'B' ? appState.bOpts : appState.aOpts;
       if (kind === 'ability') {
-        appState.aOpts.activeAbilities = [...new Set([...(appState.aOpts.activeAbilities || []), key])];
+        activeAtkOpts.activeAbilities = [...new Set([...(activeAtkOpts.activeAbilities || []), key])];
       } else if (kind === 'card') {
-        appState.aOpts.cardBoosts = [...new Set([...(appState.aOpts.cardBoosts || []), key])];
+        activeAtkOpts.cardBoosts = [...new Set([...(activeAtkOpts.cardBoosts || []), key])];
       }
       recomputeAndRender(true);
       toast(`⚡ Activated recommended combat buff!`);
     });
   }
 
-  function renderKpiStrip(uA, uB, aO, bO) {
+  function renderKpiStrip(uA, uB, aO, bO, origA, origB) {
     const el = document.getElementById('kpiStrip');
     if (!el || !lastSim) return;
     const isBeg = appState.uiMode === 'beginner';
@@ -451,16 +496,19 @@
     const prB = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(uB.id, bO.modelsAlive) : null;
     const costA = getUnitMineralsForOpts(uA, aO);
     const costB = getUnitMineralsForOpts(uB, bO);
+    const bAtk = appState.firstStrike === 'B';
+    const atkWinPct = lastWinRate ? Math.round((bAtk ? lastWinRate.winRateB : lastWinRate.winRateA) * 100) : 0;
+    const defWinPct = lastWinRate ? Math.round((bAtk ? lastWinRate.winRateA : lastWinRate.winRateB) * 100) : 0;
     el.innerHTML = `
       <div class="kpi-tile" title="Average total HP + Shield damage dealt across 8,000 simulated rolls">
-        <span>${isBeg ? 'Average Damage' : 'Expected Damage'}</span>
+        <span>${isBeg ? `Average Damage (${esc(uA.name)})` : `Expected Damage (${bAtk ? 'Unit B→A' : 'Unit A→B'})`}</span>
         <strong>${lastSim.avgDamage}</strong>
         <small>${isBeg ? `Typical roll: ${lastSim.p10Damage}–${lastSim.p90Damage} dmg` : `Median ${lastSim.medianDamage} · P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage}`}</small>
       </div>
       <div class="kpi-tile" title="Average defender models removed from the board in 1 attack">
         <span>${isBeg ? 'Models Knocked Out' : 'Models Slain / Wipe %'}</span>
         <strong>${lastSim.avgKills} / ${bO.modelsAlive}</strong>
-        <small>${Math.round(lastSim.wipeProb * 100)}% chance to wipe squad${lastSim.shieldBreakProb > 0 ? ` · ${Math.round(lastSim.shieldBreakProb * 100)}% break Shields` : ''}</small>
+        <small>${Math.round(lastSim.wipeProb * 100)}% chance to wipe ${esc(uB.name)}${lastSim.shieldBreakProb > 0 ? ` · ${Math.round(lastSim.shieldBreakProb * 100)}% break Shields` : ''}</small>
       </div>
       <div class="kpi-tile" title="How much enemy Supply drops when models die, plus Surge/Crit dice that skip Armour">
         <span>${isBeg ? 'Enemy Supply Lost' : 'Supply Eroded'}</span>
@@ -469,8 +517,8 @@
       </div>
       <div class="kpi-tile" title="Full multi-round head-to-head battle winner over 600 simulated duels">
         <span>${lastWinRate ? (isBeg ? 'Who Wins Full Duel?' : 'Full Duel Win Rate') : 'Mineral Efficiency'}</span>
-        <strong>${lastWinRate ? `${Math.round(lastWinRate.winRateA * 100)}%` : `${lastSim.mineralsEfficiency}×`}</strong>
-        <small>${lastWinRate ? `${esc(uA.name)} vs ${Math.round(lastWinRate.winRateB * 100)}% ${esc(uB.name)} (~${lastWinRate.avgRounds} rds)` : `Kills ~${lastSim.expectedMineralsKilled} of ${costB} Min (${costA} Min atk)`}</small>
+        <strong>${lastWinRate ? `${atkWinPct}%` : `${lastSim.mineralsEfficiency}×`}</strong>
+        <small>${lastWinRate ? `${esc(uA.name)} vs ${defWinPct}% ${esc(uB.name)} (~${lastWinRate.avgRounds} rds)` : `Kills ~${lastSim.expectedMineralsKilled} of ${costB} Min (${costA} Min atk)`}</small>
       </div>
       <div class="kpi-tile kpi-price" title="Live lowest US retail box price from ThriftHammer.com">
         <span>💰 ${isBeg ? 'Real Box Cost (US)' : 'ThriftHammer Box Cost'}</span>
@@ -633,18 +681,46 @@
           </div>
         </div>` : ''}
 
-      <!-- UPGRADES -->
-      ${allUpgrades.length ? `
+      <!-- UPGRADES (with live +DMG / +Wipe% Delta Badges on Active Attacker!) -->
+      ${allUpgrades.length ? (() => {
+        const isActiveAtkSide = (side === (appState.firstStrike === 'B' ? 'B' : 'A'));
+        const oppUnit = findUnit(isA ? appState.unitBId : appState.unitAId);
+        const oppOptsRaw = isA ? appState.bOpts : appState.aOpts;
+        const oppOpts = oppUnit ? { ...oppOptsRaw, modelsAlive: getUnitModelsForOpts(oppUnit, oppOptsRaw) } : null;
+        const deltaBadgeFor = (up, isEquipped) => {
+          if (!isActiveAtkSide || !oppUnit || !root.SCTMG_ENGINE || !lastSim) return '';
+          const nextUpgs = isEquipped
+            ? (opts.upgrades || []).filter((s) => s.toLowerCase() !== up.name.toLowerCase())
+            : [...(opts.upgrades || []), up.name];
+          const simAlt = root.SCTMG_ENGINE.runMonteCarlo(unit, oppUnit, effectiveSimMode(), {
+            attackerOpts: { ...opts, upgrades: nextUpgs },
+            defenderOpts: oppOpts,
+            distance: appState.distance,
+            templateHits: appState.templateHits,
+            overrides: appState.overrides,
+          }, 220);
+          const dDmg = +(isEquipped ? (lastSim.avgDamage - simAlt.avgDamage) : (simAlt.avgDamage - lastSim.avgDamage)).toFixed(1);
+          const dWipe = Math.round((isEquipped ? (lastSim.wipeProb - simAlt.wipeProb) : (simAlt.wipeProb - lastSim.wipeProb)) * 100);
+          if (Math.abs(dDmg) >= 0.25 || Math.abs(dWipe) >= 4) {
+            const cls = dDmg >= 0 ? 'upg-delta-pos' : 'upg-delta-neg';
+            return ` <span class="upg-delta-pill ${cls}">${dDmg >= 0 ? '+' : ''}${dDmg} DMG${Math.abs(dWipe) >= 5 ? ` · ${dWipe >= 0 ? '+' : ''}${dWipe}%` : ''}</span>`;
+          }
+          return /HP|Evade|Armour|Tough|Dodge|Shield|Heal|Burrow|Hidden/i.test(String(up.text || up.name))
+            ? ' <span class="upg-delta-pill upg-delta-util">DEF/UTIL</span>'
+            : '';
+        };
+        return `
         <div class="unit-subsec">
-          <div class="subsec-lbl">Official Card Upgrades (Click to Equip)</div>
+          <div class="subsec-lbl">Official Card Upgrades (Click to Equip${isActiveAtkSide ? ' · Live vs Defender' : ''})</div>
           <div class="roster-upgrades-strip">
             ${allUpgrades.map((up) => {
               const on = (opts.upgrades || []).some((s) => s.toLowerCase() === up.name.toLowerCase());
               const c = (opts.size === 'large' && up.costL > 0) ? up.costL : up.costS;
-              return `<button type="button" class="upg-chip ${on ? 'active' : ''}" data-side-upg="${side}|${esc(up.name)}" title="${esc(up.text || up.effectsRaw || '')}">${on ? '✓ ' : '+ '}${esc(up.name)} (${c} Min)</button>`;
+              return `<button type="button" class="upg-chip ${on ? 'active' : ''}" data-side-upg="${side}|${esc(up.name)}" title="${esc(up.text || up.effectsRaw || '')}">${on ? '✓ ' : '+ '}${esc(up.name)} (${c} Min)${deltaBadgeFor(up, on)}</button>`;
             }).join('')}
           </div>
-        </div>` : ''}
+        </div>`;
+      })() : ''}
 
       <!-- OFFICIAL FACTION & TACTICAL CARD COMBAT BUFFS -->
       ${combatCards.length ? (() => {
@@ -966,6 +1042,13 @@
         });
       }
       const ff = E.runMultiSquadFocusFire(attackersSpec, uB, bO, opts, 1200);
+      const objFlip = E.computeObjectiveFlipOdds
+        ? E.computeObjectiveFlipOdds(attackersSpec, uB, bO, {
+            ...opts,
+            attackerBoardSupply: appState.objFlipSupply,
+            defenderControls: appState.objFlipSticky,
+          }, 700)
+        : null;
       const rootEl = document.getElementById('focusFireRoot');
       const sprOf = (u, o) => root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, o) : '';
       rootEl.innerHTML = `
@@ -976,7 +1059,7 @@
           <div class="ff-slot-card ff-slot-primary">
             <img src="${esc(sprOf(uA, aO))}" alt="${esc(uA.name)}" class="ff-slot-spr" />
             <div class="ff-slot-meta">
-              <div class="ff-slot-tag">SQUAD 1 (UNIT A)</div>
+              <div class="ff-slot-tag">SQUAD 1 (ACTIVE ATTACKER)</div>
               <strong>${esc(uA.name)}</strong>
               <span class="muted">${aO.modelsAlive} models · ${esc(simMode)}</span>
             </div>
@@ -1024,7 +1107,26 @@
             </div>
           `).join('')}
         </div>
+        ${objFlip ? `
+          <div class="obj-flip-card" style="margin-top:12px;">
+            <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <strong>🎯 Sticky Objective Flip Calculator (Part 8.9.1)</strong>
+              <div class="inline-controls">
+                <label style="font-size:12px;">Your Supply within 3": <input type="number" id="inpObjFlipSup" class="input-xs" min="1" max="12" value="${appState.objFlipSupply}" /></label>
+                <label class="chk-inline" style="font-size:12px;"><input type="checkbox" id="chkObjFlipSticky" ${appState.objFlipSticky ? 'checked' : ''} /> Enemy holds Sticky Marker</label>
+              </div>
+            </div>
+            <div class="kpi-strip">
+              <div class="kpi-tile"><span>🎯 Flip / Steal Odds</span><strong class="${objFlip.stealProbPct >= 70 ? 'txt-good' : (objFlip.stealProbPct >= 40 ? 'txt-accent' : 'txt-danger')}">${objFlip.stealProbPct}%</strong><small>With ${objFlip.attackerBoardSupply} Supply within 3"</small></div>
+              <div class="kpi-tile"><span>Enemy Supply Erosion</span><strong>${objFlip.defSupBefore} → ${objFlip.avgDefSupAfter} Sup</strong><small>-${objFlip.avgSupplyEroded} avg eroded (${objFlip.supplyDropProbPct}% drop)</small></div>
+              <div class="kpi-tile"><span>Recommended Supply</span><strong>${objFlip.minSupplyFor75} Sup</strong><small>Needed within 3" for ≥75% Flip!</small></div>
+            </div>
+          </div>` : ''}
       `;
+      const oSup = rootEl.querySelector('#inpObjFlipSup');
+      if (oSup) oSup.addEventListener('change', () => { appState.objFlipSupply = Math.max(1, Math.min(12, Number(oSup.value) || 1)); renderActiveDeck(uA, uB, aO, bO); });
+      const oStk = rootEl.querySelector('#chkObjFlipSticky');
+      if (oStk) oStk.addEventListener('change', () => { appState.objFlipSticky = oStk.checked; renderActiveDeck(uA, uB, aO, bO); });
       rootEl.querySelectorAll('[data-ff-unit]').forEach((el) => el.addEventListener('change', () => {
         appState.focusExtraIds[Number(el.dataset.ffUnit)] = el.value;
         renderActiveDeck(uA, uB, aO, bO);
@@ -1042,10 +1144,10 @@
       const pin = appState.pinnedBuild;
       rootEl.innerHTML = `
         <div class="inline-controls" style="margin-bottom:10px;">
-          <button type="button" id="btnPinBuild" class="btn btn-sm btn-primary">📌 Pin Current Unit A Build</button>
+          <button type="button" id="btnPinBuild" class="btn btn-sm btn-primary">📌 Pin Current Attacker Build</button>
           ${pin ? '<button type="button" id="btnClearPin" class="btn btn-sm">Clear Pin</button>' : ''}
         </div>
-        ${!pin ? '<p class="muted">Click <strong>📌 Pin Current Unit A Build</strong>, then toggle Upgrades, Small/Large size, or Buffs on Unit A to compare exact Damage, Wipe %, and Mineral Efficiency side-by-side!</p>' : `
+        ${!pin ? '<p class="muted">Click <strong>📌 Pin Current Attacker Build</strong>, then toggle Upgrades, Small/Large size, or Buffs on the active attacker to compare exact Damage, Wipe %, and Mineral Efficiency side-by-side!</p>' : `
         <table class="audit-table">
           <thead><tr><th>Metric</th><th>Pinned: ${esc(pin.label)}</th><th>Live: ${esc(uA.name)} (${aO.upgrades.length ? aO.upgrades.join(', ') : 'Base'})</th><th>Delta</th></tr></thead>
           <tbody>
@@ -1144,10 +1246,17 @@
     const canvas = document.getElementById('probChartCanvas');
     if (!canvas || !lastSim) return;
     const E = root.SCTMG_ENGINE;
-    const att = uA || findUnit(appState.unitAId);
-    const def = uB || findUnit(appState.unitBId);
-    const attO = aO || { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(att, appState.aOpts) };
-    const defO = bO || { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(def, appState.bOpts) };
+    const rawA = findUnit(appState.unitAId);
+    const rawB = findUnit(appState.unitBId);
+    const active = getActiveCombatants(
+      rawA, rawB,
+      { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(rawA, appState.aOpts) },
+      { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(rawB, appState.bOpts) }
+    );
+    const att = uA || active.atkUnit;
+    const def = uB || active.defUnit;
+    const attO = aO || active.atkOpts;
+    const defO = bO || active.defOpts;
     const kc = (E && E.computeKillCurve)
       ? E.computeKillCurve(att, def, effectiveSimMode(), {
           attackerOpts: attO, defenderOpts: defO, distance: appState.distance,
@@ -1664,20 +1773,25 @@
   }
 
   function openCounterFinderModal() {
+    const uA = findUnit(appState.unitAId);
     const uB = findUnit(appState.unitBId);
+    const bAtk = appState.firstStrike === 'B';
+    const defUnit = bAtk ? uA : uB;
+    const defOptsRaw = bAtk ? appState.aOpts : appState.bOpts;
+    const loadSide = bAtk ? 'B' : 'A';
     const titleEl = document.getElementById('counterFinderTitle');
     const body = document.getElementById('counterFinderBody');
-    if (!uB || !body || !root.SCTMG_ENGINE) return;
-    if (titleEl) titleEl.textContent = `🎯 Best Counters vs ${uB.name} (${uB.faction} · ${(uB.tags || []).join(', ')})`;
+    if (!defUnit || !body || !root.SCTMG_ENGINE) return;
+    if (titleEl) titleEl.textContent = `🎯 Best Counters vs ${defUnit.name} (${defUnit.faction} · ${(defUnit.tags || []).join(', ')})`;
 
     let facFilter = 'All';
     let sortMode = 'eff'; // eff | dmg | wipe
 
     const renderCounters = () => {
       const pool = getUnits().filter((u) => facFilter === 'All' || u.faction === facFilter);
-      const bModels = getUnitModelsForOpts(uB, appState.bOpts);
-      const rows = root.SCTMG_ENGINE.findBestCounters(uB, pool, effectiveSimMode(), {
-        defenderOpts: { ...appState.bOpts, modelsAlive: bModels },
+      const dModels = getUnitModelsForOpts(defUnit, defOptsRaw);
+      const rows = root.SCTMG_ENGINE.findBestCounters(defUnit, pool, effectiveSimMode(), {
+        defenderOpts: { ...defOptsRaw, modelsAlive: dModels },
         distance: appState.distance,
         templateHits: appState.templateHits,
         overrides: appState.overrides,
@@ -1723,7 +1837,7 @@
                     <td><strong>${Math.round(r.wipeProb * 100)}%</strong></td>
                     <td class="txt-accent">${r.surgeBypass > 0 ? `⚡ ${r.surgeBypass}` : '—'}</td>
                     <td>${pr ? `$${pr.price.toFixed(2)}` : '<span class="muted">—</span>'}</td>
-                    <td><button type="button" class="btn btn-xs btn-primary" data-cf-load="${esc(r.unit.id)}">⚔️ Load Unit A</button></td>
+                    <td><button type="button" class="btn btn-xs btn-primary" data-cf-load="${esc(r.unit.id)}">⚔️ Load Unit ${loadSide}</button></td>
                   </tr>
                 `;
               }).join('') || '<tr><td colspan="9" class="muted">No units deal damage at this distance/mode. Try Full Duel or adjust Distance!</td></tr>'}
@@ -1736,9 +1850,9 @@
       body.querySelectorAll('[data-cf-load]').forEach((b) => b.addEventListener('click', () => {
         const uid = b.dataset.cfLoad;
         closeModal('counterFinderModal');
-        selectUnitForSide('A', uid);
+        selectUnitForSide(loadSide, uid);
         recomputeAndRender(true);
-        toast(`🎯 Loaded top counter ${findUnit(uid).name} vs ${uB.name}!`);
+        toast(`🎯 Loaded top counter ${findUnit(uid).name} vs ${defUnit.name}!`);
       }));
     };
     renderCounters();
@@ -2610,7 +2724,8 @@
     document.querySelectorAll('#analyticsDeckTabs [data-deck]').forEach((b) => b.addEventListener('click', () => {
       appState.deckTab = b.dataset.deck;
       const uA = findUnit(appState.unitAId), uB = findUnit(appState.unitBId);
-      renderActiveDeck(uA, uB, { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(uA, appState.aOpts) }, { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(uB, appState.bOpts) });
+      const c = getActiveCombatants(uA, uB, { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(uA, appState.aOpts) }, { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(uB, appState.bOpts) });
+      renderActiveDeck(c.atkUnit, c.defUnit, c.atkOpts, c.defOpts);
     }));
 
     document.querySelectorAll('#chartMetricTabs [data-metric]').forEach((b) => b.addEventListener('click', () => {
@@ -2638,22 +2753,31 @@
     on('btnArenaStep', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep());
     on('btnArenaReplay', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.replay());
     on('btnArenaSkip', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.skipToEnd());
-    on('btnReverseFirst', 'click', () => {
-      appState.firstStrike = appState.firstStrike === 'A' ? 'B' : 'A';
-      document.getElementById('btnReverseFirst').textContent = `⚡ First: Unit ${appState.firstStrike}`;
-      recomputeAndRender(false);
-    });
+    const setActiveAttackerSide = (side, announce) => {
+      appState.firstStrike = side === 'B' ? 'B' : 'A';
+      syncAttackerRoleUi();
+      recomputeAndRender(Boolean(announce));
+      if (announce) {
+        const atk = findUnit(appState.firstStrike === 'B' ? appState.unitBId : appState.unitAId);
+        const def = findUnit(appState.firstStrike === 'B' ? appState.unitAId : appState.unitBId);
+        toast(`⚔️ Active Attacker: Unit ${appState.firstStrike} (${atk ? atk.name : ''}) → ${def ? def.name : ''}!`);
+      }
+    };
+    on('btnReverseFirst', 'click', () => setActiveAttackerSide(appState.firstStrike === 'A' ? 'B' : 'A', true));
+    on('btnMakeUnitAAtk', 'click', () => setActiveAttackerSide('A', true));
+    on('btnMakeUnitBAtk', 'click', () => setActiveAttackerSide('B', true));
     on('btnCopySummary', 'click', () => {
       if (!lastSim) return;
-      const uA = findUnit(appState.unitAId), uB = findUnit(appState.unitBId);
-      const bA = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(uA, appState.aOpts) : '32mm';
-      const bB = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(uB, appState.bOpts) : '32mm';
+      const rawA = findUnit(appState.unitAId), rawB = findUnit(appState.unitBId);
+      const c = getActiveCombatants(rawA, rawB, appState.aOpts, appState.bOpts);
+      const bA = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(c.atkUnit, c.atkOpts) : '32mm';
+      const bB = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(c.defUnit, c.defOpts) : '32mm';
       const txt = [
-        `⚔️ StarCraft TMG Matchup: ${uA.name} (${uA.faction}, ${bA}) vs ${uB.name} (${uB.faction}, ${bB}) [${appState.combatMode} @ ${appState.distance}"]`,
+        `⚔️ StarCraft TMG Matchup: ${c.atkUnit.name} (${c.atkUnit.faction}, ${bA}) → ${c.defUnit.name} (${c.defUnit.faction}, ${bB}) [${appState.combatMode} @ ${appState.distance}"]`,
         `• Expected Damage: ${lastSim.avgDamage} (Median ${lastSim.medianDamage}, P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage})`,
         `• Models Slain: ${lastSim.avgKills} | Wipe Odds: ${Math.round(lastSim.wipeProb * 100)}% | Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass}`,
-        lastWinRate ? `• Full Duel Win Rate: ${uA.name} ${Math.round(lastWinRate.winRateA * 100)}% vs ${uB.name} ${Math.round(lastWinRate.winRateB * 100)}%` : `• Mineral Efficiency: ${lastSim.mineralsEfficiency}×`,
-        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(uA.id)}&b=${encodeURIComponent(uB.id)}&mode=${encodeURIComponent(appState.combatMode)}`,
+        lastWinRate ? `• Full Duel Win Rate: ${rawA.name} ${Math.round(lastWinRate.winRateA * 100)}% vs ${rawB.name} ${Math.round(lastWinRate.winRateB * 100)}%` : `• Mineral Efficiency: ${lastSim.mineralsEfficiency}×`,
+        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(rawA.id)}&b=${encodeURIComponent(rawB.id)}&mode=${encodeURIComponent(appState.combatMode)}`,
       ].join('\n');
       if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
       toast('📋 Matchup summary copied for Discord/chat!');
@@ -2716,6 +2840,11 @@
     on('btnCommandPalette', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette());
     on('btnTacticalPuzzles', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openPuzzlesModal());
     on('btnProxyPrinter', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openProxyPrinterModal());
+    on('btnBalanceLab', 'click', () => root.SCTMG_BALANCE_LAB && root.SCTMG_BALANCE_LAB.openModal('lab', {
+      unitAId: appState.firstStrike === 'B' ? appState.unitBId : appState.unitAId,
+      unitBId: appState.firstStrike === 'B' ? appState.unitAId : appState.unitBId,
+      distance: appState.distance,
+    }));
     on('btnRulesGlossary', 'click', () => openRulesModal(''));
     on('btnBaseGuide', 'click', () => openBaseGuideModal(''));
     on('btnNewcomerTour', 'click', openNewcomerModal);
@@ -2994,6 +3123,29 @@
         },
         onStateChange: refreshObsOverlay,
         onOpenOverlay: openObsOverlay,
+      });
+    }
+
+    if (root.SCTMG_BALANCE_LAB) {
+      root.SCTMG_BALANCE_LAB.init({
+        onToast: toast,
+        onPatchApplied: (uid, defId) => {
+          if (uid) appState.unitAId = uid;
+          if (defId) appState.unitBId = defId;
+          recomputeAndRender(false);
+          if (root.SCTMG_ARMY_BUILDER) root.SCTMG_ARMY_BUILDER.render();
+        },
+        onLaunchUnit: (uid, defId) => {
+          appState.unitAId = uid;
+          if (defId) appState.unitBId = defId;
+          appState.firstStrike = 'A';
+          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+          switchView('arena');
+          recomputeAndRender(true);
+          const u = findUnit(uid);
+          toast(`📊 Loaded Meta Leader ${u ? u.name : uid} into HD-2D Arena!`);
+        },
       });
     }
 

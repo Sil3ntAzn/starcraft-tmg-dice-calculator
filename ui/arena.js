@@ -95,6 +95,10 @@
   let lungeB = 0;
   let recoilA = 0;
   let recoilB = 0;
+  let chargeProgressA = 0; // 0 = at starting tabletop distance, 1 = dashed right up to Unit B (1" Engaged)
+  let chargeProgressB = 0;
+  let chargeAnim = null;   // { side: 'A'|'B', fromFrac, toFrac, t, duration, color, dustAcc, impacted, succeeded }
+  let liveDist = 10;
   let shake = 0;
   let flashAlpha = 0;
   let photoCache = {};
@@ -107,21 +111,47 @@
   let lastTs = 0;
 
   function getSquadPositions(W) {
-    // Map tabletop distance (0" melee .. 24" extreme) cleanly across the Koprulu Arena floor
-    const clamped = Math.max(0, Math.min(24, Number(distanceInches) || 0));
-    const t = clamped / 24;
-    const halfSpan = W * (0.08 + t * 0.28);
+    // Map starting tabletop distance (0" melee .. 24" extreme) across the Koprulu Arena floor,
+    // then apply live physical Charge Sprint offsets so charging squads visibly rush across into 1" Engagement!
+    const startClamped = Math.max(0, Math.min(24, Number(distanceInches) || 0));
+    const t = startClamped / 24;
+    const baseHalf = W * (0.08 + t * 0.28);
+    const engagedGap = Math.max(76, Math.min(118, W * 0.13));
+    const closeableSpan = Math.max(0, baseHalf * 2 - engagedGap);
+
+    const baseXA = W * 0.5 - baseHalf;
+    const baseXB = W * 0.5 + baseHalf;
+    const advA = Math.max(0, Math.min(1, chargeProgressA));
+    const advB = Math.max(0, Math.min(1, chargeProgressB));
+    const totalAdv = Math.min(1, advA + advB);
+    const shiftA = totalAdv > 0 ? closeableSpan * (advA / Math.max(1, advA + advB)) : 0;
+    const shiftB = totalAdv > 0 ? closeableSpan * (advB / Math.max(1, advA + advB)) : 0;
+
+    const xA = Math.round(baseXA + shiftA);
+    const xB = Math.round(baseXB - shiftB);
+    const effectiveDist = dragSide
+      ? startClamped
+      : Math.max(0, Math.min(24, Number(liveDist != null ? liveDist : startClamped)));
     return {
-      xA: Math.round(W * 0.5 - halfSpan),
-      xB: Math.round(W * 0.5 + halfSpan),
-      halfSpan,
-      clamped,
+      xA,
+      xB,
+      baseXA: Math.round(baseXA),
+      baseXB: Math.round(baseXB),
+      halfSpan: Math.max(38, (xB - xA) * 0.5),
+      clamped: +effectiveDist.toFixed(1),
+      engagedNow: totalAdv >= 0.92 || effectiveDist <= 1.2,
     };
   }
 
   function setDistance(d) {
     const val = Math.max(0, Math.min(24, Math.round(Number(d) || 0)));
     distanceInches = val;
+    if (stepIdx < 0) {
+      liveDist = val;
+      chargeProgressA = 0;
+      chargeProgressB = 0;
+      chargeAnim = null;
+    }
   }
 
   function getCanvasLogicalPoint(ev) {
@@ -252,6 +282,10 @@
     slashes = [];
     floatTexts = [];
     lungeA = 0; lungeB = 0; recoilA = 0; recoilB = 0;
+    chargeProgressA = (duelResult && duelResult.mode === 'fighting') ? 0.5 : 0;
+    chargeProgressB = (duelResult && duelResult.mode === 'fighting') ? 0.5 : 0;
+    chargeAnim = null;
+    liveDist = (duelResult && duelResult.mode === 'fighting') ? 1 : distanceInches;
     playing = Boolean(autoPlay);
     if (root.SCTMG_MODELS) {
       if (uA) getSpriteImage(root.SCTMG_MODELS.getSpritePath(uA, aOpts));
@@ -292,6 +326,10 @@
     const effRaw = String((wObj && wObj.effectsRaw) || '').toLowerCase();
     const rType = (wObj && wObj.rangeType) || '';
 
+    if (phase === 'charge') {
+      const col = fac === 'protoss' ? '#38bdf8' : (fac === 'zerg' ? '#c084fc' : '#facc15');
+      return { kind: 'charge_rush', color: col, label: 'CHARGE RUSH' };
+    }
     if (phase === 'impact' || wName.includes('impact')) return { kind: 'impact_charge', color: '#facc15', label: 'IMPACT CHARGE' };
 
     // Handle Combat Phase (melee) BEFORE ranged unit-ID fallbacks so Reaver Crawl Over,
@@ -400,6 +438,56 @@
           root.SCTMG_SFX.playTacticalAlert(defFac, 'supply_drop');
         }
       }
+    }
+
+    // Handle dedicated physical CHARGE RUSH step — sprint squad right across the arena!
+    if (step.phase === 'charge') {
+      const ci = step.chargeInfo || {};
+      const startD = Math.max(1, Number(distanceInches) || 10);
+      const endD = Math.max(1, Number(ci.endDist != null ? ci.endDist : (step.distanceAfter || 1)));
+      const targetFrac = startD > 1 ? Math.max(0, Math.min(1, (startD - endD) / Math.max(1, startD - 1))) : 1;
+      const otherFrac = isA ? chargeProgressB : chargeProgressA;
+      const clampedTo = Math.max(0, Math.min(1 - otherFrac, targetFrac));
+      const fromFrac = isA ? chargeProgressA : chargeProgressB;
+
+      chargeAnim = {
+        side: isA ? 'A' : 'B',
+        fromFrac,
+        toFrac: clampedTo,
+        t: 0,
+        duration: 0.62,
+        color: vfx.color,
+        dustAcc: 0,
+        impacted: false,
+        succeeded: Boolean(ci.succeeded),
+        endDist: endD,
+        startDist: ci.startDist != null ? ci.startDist : liveDist,
+      };
+
+      if (root.SCTMG_SFX) {
+        if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('impact_charge', fac, 'impact');
+        else root.SCTMG_SFX.playAttack(fac, 'combat', false);
+      }
+
+      const rollTxt = ci.diceRolled && ci.diceRolled.length
+        ? (ci.is2D6High ? `2D6[${ci.diceRolled.join(',')}]→${ci.dieUsed}` : `D6[${ci.dieUsed}]`)
+        : '';
+      const lbl = ci.succeeded
+        ? `⚡ CHARGE! SPD ${ci.speed || 4} + ${rollTxt} + 1" = ${ci.totalReach || '?'}" → ENGAGED!`
+        : `💨 CHARGE RUSH! Closed to ${endD}"`;
+      floatTexts.push({ x: (sx + tx) * 0.5, y: sy - 58, text: lbl, color: vfx.color, life: 1.5 });
+      return;
+    }
+
+    // Sync live distance if this step happened in melee / engaged state (e.g. Skip to End)
+    if (step.engaged) {
+      liveDist = 1;
+      if (chargeProgressA + chargeProgressB < 0.95) {
+        if (isA) chargeProgressA = 1 - chargeProgressB;
+        else chargeProgressB = 1 - chargeProgressA;
+      }
+    } else if (step.distanceAfter != null) {
+      liveDist = step.distanceAfter;
     }
 
     // Attacker animation recoil / melee lunge
@@ -584,6 +672,10 @@
   function replay() {
     if (!duel) return;
     stepIdx = -1; stepTimer = 0; playing = true;
+    chargeProgressA = duel.mode === 'fighting' ? 0.5 : 0;
+    chargeProgressB = duel.mode === 'fighting' ? 0.5 : 0;
+    chargeAnim = null;
+    liveDist = duel.mode === 'fighting' ? 1 : distanceInches;
     advanceStep();
   }
 
@@ -591,7 +683,16 @@
     if (!duel) return;
     playing = false;
     stepIdx = duel.steps.length - 1;
-    if (stepIdx >= 0) triggerStepVfx(duel.steps[stepIdx]);
+    chargeAnim = null;
+    if (stepIdx >= 0) {
+      const lastSt = duel.steps[stepIdx];
+      if (lastSt && lastSt.engaged) {
+        liveDist = 1;
+        if (lastSt.attackerSide === 'B') { chargeProgressA = 0; chargeProgressB = 1; }
+        else { chargeProgressA = 1; chargeProgressB = 0; }
+      }
+      triggerStepVfx(lastSt);
+    }
     if (onStepChange) onStepChange(getPlaybackState());
   }
 
@@ -607,15 +708,34 @@
     const baseRx = Math.max(12, Math.min(48, (meta.baseWidthMm || 32) * 0.34 * crowdScale));
     const baseRy = Math.max(5, baseRx * 0.34);
 
-    // Subtle idle breathing / flying hover + lunge / recoil
-    const hoverY = isFlying ? -14 + Math.sin(time * 4.2 + x * 0.05) * 4.5 : Math.sin(time * 2.8 + x * 0.07) * 1.0;
-    const lungePx = (side === 'A' ? lungeA : lungeB) * 65 * dir;
+    // Subtle idle breathing / flying hover + lunge / recoil + active Charge Sprint lean & afterimage!
+    const isChargingNow = Boolean(chargeAnim && chargeAnim.side === side && chargeAnim.t < chargeAnim.duration);
+    const sprintFactor = isChargingNow ? Math.sin(Math.min(1, chargeAnim.t / chargeAnim.duration) * Math.PI) : 0;
+    const sprintBob = isChargingNow ? -Math.abs(Math.sin(time * 26)) * 7 : 0;
+    const hoverY = (isFlying ? -14 + Math.sin(time * 4.2 + x * 0.05) * 4.5 : Math.sin(time * 2.8 + x * 0.07) * 1.0) + sprintBob;
+    const lungePx = (side === 'A' ? lungeA : lungeB) * (chargeProgressA + chargeProgressB > 0.85 ? 28 : 65) * dir;
     const recoilPx = -(side === 'A' ? recoilA : recoilB) * 8 * dir;
     const px = x + lungePx + recoilPx;
     const py = y;
 
     c.save();
     c.translate(px, py);
+    if (sprintFactor > 0.05) {
+      // Glowing charge speed streaks behind sprinting miniatures!
+      c.save();
+      c.strokeStyle = chargeAnim.color || fc.main;
+      c.lineWidth = 2.2;
+      for (let st = 0; st < 3; st++) {
+        c.globalAlpha = 0.45 * sprintFactor;
+        const sy = -drawH * (0.25 + st * 0.24);
+        c.beginPath();
+        c.moveTo(-dir * 12, sy);
+        c.lineTo(-dir * (38 + st * 14) * sprintFactor, sy);
+        c.stroke();
+      }
+      c.restore();
+      c.rotate(dir * 0.14 * sprintFactor);
+    }
 
     // High Ground elevated platform glow
     if (opts && opts.highGround) {
@@ -803,9 +923,12 @@
     const span = Math.max(12, x2 - x1);
     const dist = pos.clamped;
     const eng = root.SCTMG_ENGINE;
-    const rp = (eng && eng.getUnitRangeProfile && unitA) ? eng.getUnitRangeProfile(unitA, aOpts) : null;
+    const isBAtk = Boolean(duel && duel.firstStrike === 'B');
+    const atkUnit = isBAtk ? unitB : unitA;
+    const atkOpts = isBAtk ? bOpts : aOpts;
+    const rp = (eng && eng.getUnitRangeProfile && atkUnit) ? eng.getUnitRangeProfile(atkUnit, atkOpts) : null;
 
-    // Classify current tactical range state for Unit A -> Unit B (mode-aware!)
+    // Classify current tactical range state for active attacker -> defender (mode-aware!)
     let statusTxt = `${dist}"`;
     let statusCol = '#38bdf8';
     const dMode = (duel && duel.mode) || 'duel';
@@ -813,7 +936,10 @@
     const isShootOnlyMode = dMode === 'shooting' || dMode === 'shoot-duel' || dMode === 'shoot-wipe';
     const anyFlying = Boolean(eng && eng.isFlyingUnit && (eng.isFlyingUnit(unitA) || (unitB && eng.isFlyingUnit(unitB))));
 
-    if (rp && !rp.hasRanged && !rp.hasMelee) {
+    if (pos.engagedNow && !anyFlying && !isShootOnlyMode) {
+      statusTxt = `⚡ 1" · ENGAGED (CLOSE COMBAT)`;
+      statusCol = '#f43f5e';
+    } else if (rp && !rp.hasRanged && !rp.hasMelee) {
       statusTxt = `📏 ${dist}" · 🏗️ SUPPORT / NO WEAPONS`;
       statusCol = '#94a3b8';
     } else if (isMeleeOnlyMode) {
@@ -989,6 +1115,55 @@
     lungeB = Math.max(0, lungeB - dt * 3.2 * speed);
     recoilA = Math.max(0, recoilA - dt * 5.0 * speed);
     recoilB = Math.max(0, recoilB - dt * 5.0 * speed);
+
+    // Advance physical Charge Sprint animation (gliding squad across battlefield with dust & impact shockwave!)
+    if (chargeAnim) {
+      chargeAnim.t += dt * speed;
+      const rawP = Math.min(1, chargeAnim.t / Math.max(0.15, chargeAnim.duration));
+      // Ease-out cubic sprint curve
+      const ease = 1 - Math.pow(1 - rawP, 3);
+      const curFrac = chargeAnim.fromFrac + (chargeAnim.toFrac - chargeAnim.fromFrac) * ease;
+      if (chargeAnim.side === 'A') chargeProgressA = curFrac;
+      else chargeProgressB = curFrac;
+      liveDist = chargeAnim.startDist + (chargeAnim.endDist - chargeAnim.startDist) * ease;
+
+      // Spawn dust/energy footstep particles while sprinting across the floor
+      chargeAnim.dustAcc += dt * speed;
+      if (rawP < 0.92 && chargeAnim.dustAcc >= 0.03) {
+        chargeAnim.dustAcc = 0;
+        const pNow = getSquadPositions(W);
+        const cx = chargeAnim.side === 'A' ? pNow.xA : pNow.xB;
+        const dir = chargeAnim.side === 'A' ? 1 : -1;
+        for (let k = 0; k < 3; k++) {
+          particles.push({
+            x: cx - dir * (12 + Math.random() * 24),
+            y: H * 0.72 + (Math.random() - 0.5) * 26,
+            vx: -dir * (40 + Math.random() * 90),
+            vy: -25 - Math.random() * 45,
+            life: 0.42 + Math.random() * 0.25,
+            maxLife: 0.67,
+            color: k === 0 ? chargeAnim.color : '#cbd5e1',
+            size: 2.5 + Math.random() * 3,
+          });
+        }
+      }
+      if (rawP >= 0.92 && !chargeAnim.impacted) {
+        chargeAnim.impacted = true;
+        if (chargeAnim.succeeded) {
+          const pNow = getSquadPositions(W);
+          const ix = chargeAnim.side === 'A' ? (pNow.xA + pNow.xB) * 0.5 + 14 : (pNow.xA + pNow.xB) * 0.5 - 14;
+          shockwaves.push({ x: ix, y: H * 0.72, radius: 10, maxRadius: 68, color: chargeAnim.color, life: 0.55, maxLife: 0.55, delay: 0 });
+          shake = Math.max(shake, 7);
+          flashAlpha = Math.max(flashAlpha, 0.14);
+        }
+      }
+      if (rawP >= 1) {
+        if (chargeAnim.side === 'A') chargeProgressA = chargeAnim.toFrac;
+        else chargeProgressB = chargeAnim.toFrac;
+        liveDist = chargeAnim.endDist;
+        chargeAnim = null;
+      }
+    }
 
     ctx.save();
     ctx.scale(dpr, dpr);
@@ -1407,6 +1582,37 @@
     const atkName = escHtml(atkUnit.name);
     const defName = escHtml(defUnit.name);
     const vfx = classifyWeaponVfx(activeStep, atkUnit);
+
+    // Dedicated visual Charge Rush readout in the Dice Console!
+    if (activeStep.phase === 'charge' && activeStep.chargeInfo) {
+      const ci = activeStep.chargeInfo;
+      const diceHtml = (ci.diceRolled || []).map((v) => `<span class="die-pip ${v === ci.dieUsed ? 'die-hit' : 'die-miss'}">${v}</span>`).join('');
+      const narration = ci.succeeded
+        ? `⚡ <strong>${atkName}</strong> declares a <strong>Charge</strong> across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + ${ci.is2D6High ? `2D6 keep highest (<strong>${ci.dieUsed}"</strong>)` : `1D6 (<strong>${ci.dieUsed}"</strong>)`}${ci.bonus ? ` + ${ci.bonus}" Leap` : ''} + 1" ER = <strong>${ci.totalReach}"</strong>${ci.assistedAdvance ? ' (auto-closed for Assault+Charge showcase)' : ''} → <strong>SLAMMED INTO ENGAGEMENT RANGE (1")!</strong>`
+        : `💨 <strong>${atkName}</strong> charges across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + Roll <strong>${ci.dieUsed}"</strong> + 1" ER = <strong>${ci.totalReach}"</strong> — short of engagement, dashing forward to <strong>${ci.endDist}"</strong>!`;
+      containerEl.innerHTML = `
+        <div class="dice-console-head">
+          <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${escHtml(activeStep.weaponName)}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
+          <span class="console-outcome-pill">${ci.succeeded ? '⚡ ENGAGED (1")' : `💨 CLOSED → ${ci.endDist}"`}</span>
+        </div>
+        <div class="dice-plain-narration"><span class="adjutant-tag">📡 TACTICAL FEED</span> <span>${narration}</span></div>
+        <div class="three-pool-row">
+          <div class="pool-box">
+            <div class="pool-title">1. Charge Roll (${ci.is2D6High ? '2D6 Keep Highest' : '1D6'})</div>
+            <div class="dice-strip">${diceHtml}</div>
+          </div>
+          <div class="pool-box">
+            <div class="pool-title">2. Total Charge Reach</div>
+            <div class="dice-strip"><span class="surge-pill ${ci.succeeded ? 'surge-active' : 'surge-inactive'}">SPD ${ci.speed}" + ${ci.dieUsed}"${ci.bonus ? ` + ${ci.bonus}"` : ''} + 1" ER = <strong>${ci.totalReach}"</strong></span></div>
+          </div>
+          <div class="pool-box">
+            <div class="pool-title">3. Tabletop Distance</div>
+            <div class="dice-strip"><strong>${ci.startDist}" → ${ci.endDist}"</strong> ${ci.succeeded ? '(In Close Combat!)' : '(Advancing...)'}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
 
     const renderDie = (val, cls, title) => `<span class="die-pip ${cls}" title="${title || ''}">${val}</span>`;
     const hitHtml = (b.hitRolls || []).slice(0, 36).map((r) => renderDie(r.val, r.salvaged ? 'die-prec' : (r.ok ? 'die-hit' : 'die-miss'), r.salvaged ? 'Precision Salvage' : (r.ok ? 'Hit' : 'Miss'))).join('');
