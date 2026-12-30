@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=3.4.2" />
+  <link rel="stylesheet" href="styles.css?v=4.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -72,10 +72,13 @@
           <label class="chk-watch" title="Automatically check sc.starcraft-tmg.com every 60 seconds for balance/card updates">
             <input type="checkbox" id="chkLiveWatch" /> 60s
           </label>
+          <button type="button" id="btnCommandPalette" class="btn" title="Universal Quick Search — Jump to any Unit, Matchup, Rule, Card, Price or Tool (Ctrl+K)">🔍 Search</button>
+          <button type="button" id="btnTacticalPuzzles" class="btn" title="Play 6 StarCraft TMG Commander Tactical Puzzles &amp; earn Grand Admiral rank!">🧩 Puzzles</button>
+          <button type="button" id="btnProxyPrinter" class="btn" title="Print true-scale 1:1 mm Archon Studio Proxy Miniatures (Wave 3/4) &amp; Blast/Flamer Templates!">🖨️ Proxies</button>
           <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Brand new to StarCraft TMG? Full How-to-Play Beginner Guide + 60-Second Live App Tour!">🧭 How to Play</button>
           <button type="button" id="btnBaseGuide" class="btn" title="Interactive Official Archon Studio Base Size Scale Chart (25mm–150mm) &amp; Magnet Guide">⭕ Bases</button>
           <button type="button" id="btnRulesGlossary" class="btn" title="Searchable 15-part Official Rulebook, 76 Keywords &amp; Day-0 Overrides">📖 Rules</button>
-          <button type="button" id="btnShareApp" class="btn" title="Offline QR Share &amp; Full Profile Backup">🔗 Share</button>
+          <button type="button" id="btnShareApp" class="btn" title="Offline QR Share &amp; Full Profile Backup / PC ↔ Phone Transfer">🔗 Share &amp; Backup</button>
           <button type="button" id="btnInstallPwa" class="btn btn-primary" style="display:none;" title="Install StarCraft TMG Arena onto your Phone or PC Home Screen">📲 Install</button>
           <button type="button" id="btnWakeLock" class="btn btn-icon" title="Keep Phone Screen Awake during Tabletop Games" aria-label="Toggle Screen Wake Lock" aria-pressed="false">💡</button>
           <button type="button" id="btnColorblindToggle" class="btn btn-icon" title="Toggle Colorblind-Safe Palette" aria-label="Colorblind Palette">👁️</button>
@@ -125,6 +128,7 @@
             <button type="button" id="btnReverseFirst" class="btn btn-sm">⚡ First: Unit A</button>
             <button type="button" id="btnCopySummary" class="btn btn-sm" title="Copy formatted matchup odds for Discord or chat">📋 Copy</button>
             <button type="button" id="btnExportMatchupCard" class="btn btn-sm" title="Export a crisp 1200×630 Battle Odds PNG card with HD-2D sprites for Discord or Reddit!">🖼️ Card PNG</button>
+            <button type="button" id="btnExportArenaVideo" class="btn btn-sm" title="Record and download an animated WebM video clip of this HD-2D Arena battle!">🎬 Replay Clip</button>
             <div class="tab-strip" id="arenaSpeedTabs">
               <button type="button" class="tab-btn active" data-speed="1">1×</button>
               <button type="button" class="tab-btn" data-speed="2">2×</button>
@@ -329,6 +333,39 @@
     </div>
   </div>
 
+  <!-- v4.0.0 Modals: Ctrl+K Command Palette, True-Scale 1:1 Proxy Printer, Tactical Puzzles & OBS Overlay -->
+  <div id="commandPaletteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Universal Quick Search">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h3>🔍 Koprulu Command Palette (Ctrl+K)</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="commandPaletteModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="commandPaletteBody"></div>
+    </div>
+  </div>
+
+  <div id="proxyPrinterModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="True-Scale 1:1 Proxy Printer">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header no-print">
+        <h3>🖨️ True-Scale 1:1 Proxy Miniature &amp; Template Print Studio</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="proxyPrinterModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="proxyPrinterBody"></div>
+    </div>
+  </div>
+
+  <div id="puzzlesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="StarCraft Commander Tactical Puzzles">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <h3>🧩 StarCraft Commander Tactical Puzzles (Official Rules Challenges)</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="puzzlesModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="puzzlesModalBody"></div>
+    </div>
+  </div>
+
+  <div id="obsOverlayWorkspace" class="obs-overlay-stage" hidden aria-label="OBS Live Scoreboard Overlay"></div>
+
   <!-- Live 7-Step Interactive Guided Spotlight Tour Overlay -->
   <div id="tourOverlay" class="tour-overlay" hidden aria-live="polite" role="dialog" aria-label="StarCraft TMG Guided Tour"></div>
 
@@ -346,15 +383,16 @@
   <script src="ui/live-feed.js?v=3.4.2"></script>
   <script src="ui/sfx.js?v=3.1.0"></script>
   <script src="ui/qr.js?v=2.0.0"></script>
-  <script src="ui/arena.js?v=3.4.3"></script>
-  <script src="ui/army-builder.js?v=3.4.3"></script>
+  <script src="ui/arena.js?v=4.0.0"></script>
+  <script src="ui/army-builder.js?v=4.0.0"></script>
   <script src="ui/tactical-map.js?v=3.4.2"></script>
   <script src="ui/skirmish-sandbox.js?v=3.2.1"></script>
-  <script src="ui/fast-roller.js?v=3.3.3"></script>
+  <script src="ui/fast-roller.js?v=4.0.0"></script>
   <script src="ui/live-sync.js?v=2.0.0"></script>
   <script src="ui/tournament.js?v=3.3.3"></script>
-  <script src="ui/scoreboard.js?v=3.4.2"></script>
+  <script src="ui/scoreboard.js?v=4.0.0"></script>
   <script src="ui/how-to-play.js?v=3.4.1"></script>
-  <script src="ui/app.js?v=3.4.3"></script>
+  <script src="ui/command-hub.js?v=4.0.0"></script>
+  <script src="ui/app.js?v=4.0.0"></script>
 </body>
 </html>

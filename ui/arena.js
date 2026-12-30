@@ -1457,6 +1457,83 @@
     `;
   }
 
+  let activeVideoRecorder = null;
+
+  function canRecordReplayVideo() {
+    return Boolean(
+      canvas
+      && typeof canvas.captureStream === 'function'
+      && typeof MediaRecorder !== 'undefined'
+    );
+  }
+
+  /**
+   * v4.0.0: Captures an animated 30fps WebM video clip of the active HD-2D Arena duel!
+   */
+  function recordReplayVideo(onStatus) {
+    return new Promise((resolve) => {
+      if (!canRecordReplayVideo()) {
+        resolve({ ok: false, reason: 'Video capture is not supported in this browser — use 🖼️ Card PNG instead.' });
+        return;
+      }
+      if (!duel || !duel.steps || !duel.steps.length) {
+        resolve({ ok: false, reason: 'No combat volleys to record in this matchup.' });
+        return;
+      }
+      if (activeVideoRecorder) {
+        resolve({ ok: false, reason: 'A battle replay recording is already in progress.' });
+        return;
+      }
+      const mimes = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+      const mimeType = mimes.find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+      const chunks = [];
+      let stream;
+      try {
+        stream = canvas.captureStream(30);
+        activeVideoRecorder = mimeType ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+      } catch (err) {
+        activeVideoRecorder = null;
+        resolve({ ok: false, reason: (err && err.message) || 'Could not start canvas video recorder.' });
+        return;
+      }
+
+      const prevSpeed = speed;
+      const recSpeed = duel.steps.length > 8 ? 2 : Math.max(1.5, prevSpeed);
+      speed = recSpeed;
+
+      activeVideoRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+      activeVideoRecorder.onstop = () => {
+        speed = prevSpeed;
+        activeVideoRecorder = null;
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+        const safeA = String((unitA && unitA.id) || 'unit_a').replace(/[^a-z0-9_-]/gi, '_');
+        const safeB = String((unitB && unitB.id) || 'unit_b').replace(/[^a-z0-9_-]/gi, '_');
+        resolve({ ok: true, blob, filename: `sctmg-${safeA}-vs-${safeB}-replay.webm`, size: blob.size });
+      };
+
+      if (onStatus) onStatus('recording');
+      activeVideoRecorder.start(100);
+      replay();
+
+      // Watch for duel finish (with 14s safety cap) then hold 750ms tail frame
+      const startedAt = Date.now();
+      const poll = setInterval(() => {
+        const done = !playing || stepIdx >= duel.steps.length - 1 || (Date.now() - startedAt) > 14000;
+        if (done) {
+          clearInterval(poll);
+          setTimeout(() => {
+            if (activeVideoRecorder && activeVideoRecorder.state !== 'inactive') {
+              activeVideoRecorder.stop();
+            }
+          }, 750);
+        }
+      }, 150);
+    });
+  }
+
   return {
     BIOMES,
     classifyWeaponVfx,
@@ -1474,5 +1551,7 @@
     getPlaybackState,
     renderWoundsHud,
     renderDiceConsole,
+    canRecordReplayVideo,
+    recordReplayVideo,
   };
 }));

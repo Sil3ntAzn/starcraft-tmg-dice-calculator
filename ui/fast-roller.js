@@ -32,7 +32,87 @@
     lastArmor: null,
     lastEvade: null,
     quickMsg: '',
+    // v4.0.0 Physical Tabletop Real-Roll Helper state
+    rrUnitId: 'stalker',
+    rrModelsAlive: 2,
+    rrShielded: true,
+    rrDamageMarker: 0,
+    rrHits: 8,
+    rrBypass: 3,
+    rrArmourSaved: 2,
+    rrEvadeSaved: 0,
+    rrDmgPerHit: 1,
   };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /**
+   * v4.0.0: Physical Tabletop "Real-Roll Helper"
+   * Takes real physical dice results rolled on a tabletop and resolves exact Shield Break,
+   * Models Slain, Damage Marker, and Dynamic Supply drop via SCTMG_ENGINE.
+   */
+  function computePhysicalRollOutcome(defender, rollInput) {
+    const E = root.SCTMG_ENGINE;
+    if (!defender || !E) return null;
+    const inp = rollInput || {};
+    const maxModels = (defender.large ? defender.large.models : (defender.small ? defender.small.models : 1)) || 1;
+    const modelsAlive = Math.max(1, Math.min(maxModels, Math.round(Number(inp.modelsAlive) || 1)));
+    const hits = Math.max(0, Math.round(Number(inp.hits) || 0));
+    const bypass = Math.min(hits, Math.max(0, Math.round(Number(inp.bypass) || 0)));
+    const armorPool = Math.max(0, hits - bypass);
+    const armorSaved = Math.min(armorPool, Math.max(0, Math.round(Number(inp.armorSaved) || 0)));
+    const armorFailed = Math.max(0, armorPool - armorSaved);
+    const preEvadeDice = bypass + armorFailed;
+    const evadeSaved = Math.min(preEvadeDice, Math.max(0, Math.round(Number(inp.evadeSaved) || 0)));
+    const unsavedDice = Math.max(0, preEvadeDice - evadeSaved);
+    const dmgPerHit = Math.max(1, Math.round(Number(inp.dmgPerHit) || 1));
+    const totalIncomingDmg = unsavedDice * dmgPerHit;
+
+    const shieldMax = Math.max(0, Number(defender.stats && defender.stats.shield) || 0);
+    const isShielded = Boolean(inp.shielded && shieldMax > 0);
+    const startDmgMark = Math.max(0, Math.round(Number(inp.damageMarker) || 0));
+    const supBefore = E.getCurrentSupply(defender, modelsAlive);
+    const squadState = {
+      hpPerModel: Math.max(1, Number(defender.stats && defender.stats.hp) || 1),
+      modelsMax: maxModels,
+      modelsAlive,
+      shieldMax,
+      remainingShield: isShielded ? shieldMax : 0,
+      shielded: isShielded,
+      damageMarker: startDmgMark,
+      supplyMax: supBefore,
+      supplyCurrent: supBefore,
+    };
+    const res = E.applyDamageToSquad(defender, squadState, totalIncomingDmg, 0);
+    return {
+      hits,
+      bypass,
+      armorPool,
+      armorSaved,
+      armorFailed,
+      evadeSaved,
+      unsavedDice,
+      totalIncomingDmg,
+      kills: res.kills,
+      modelsBefore: modelsAlive,
+      modelsAfter: res.modelsAlive,
+      wiped: Boolean(res.wiped),
+      shieldBroken: Boolean(res.shieldBroken),
+      shieldAfter: res.shielded ? Math.max(0, (res.remainingShield || 0) - (res.damageMarker || 0)) : 0,
+      shieldMax,
+      damageMarkerAfter: res.damageMarker || 0,
+      supplyBefore: res.supplyBefore,
+      supplyAfter: res.supplyAfter,
+      supplyLost: res.supplyLost,
+      nextState: {
+        modelsAlive: res.modelsAlive,
+        shielded: res.shielded,
+        damageMarker: res.damageMarker || 0,
+      },
+    };
+  }
 
   function rollD6() { return 1 + Math.floor(Math.random() * 6); }
   function rollD3() { return Math.ceil(rollD6() / 2); }
@@ -175,6 +255,75 @@
           </div>
         </div>
       </div>
+
+      <!-- v4.0.0: PHYSICAL TABLETOP "REAL-ROLL HELPER" -->
+      ${(() => {
+        const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+        const def = units.find((u) => u.id === state.rrUnitId) || units[0];
+        const maxM = def ? (def.large ? def.large.models : def.small.models) : 1;
+        if (state.rrModelsAlive > maxM) state.rrModelsAlive = maxM;
+        const out = def ? computePhysicalRollOutcome(def, {
+          modelsAlive: state.rrModelsAlive,
+          shielded: state.rrShielded,
+          damageMarker: state.rrDamageMarker,
+          hits: state.rrHits,
+          bypass: state.rrBypass,
+          armorSaved: state.rrArmourSaved,
+          evadeSaved: state.rrEvadeSaved,
+          dmgPerHit: state.rrDmgPerHit,
+        }) : null;
+        return def && out ? `
+          <div class="card" style="margin-top:14px;">
+            <div class="card-head">
+              <h3 class="card-title">🎯 Physical Tabletop "Real-Roll Helper" (Enter Dice Rolled on Your Table)</h3>
+              <span class="muted" style="font-size:12px;">Instant Shields Broken, Casualties &amp; Dynamic Supply Drop</span>
+            </div>
+            <div class="card-body">
+              <div class="fr-controls-grid">
+                <label style="grid-column:span 2;">Defending Unit
+                  <select id="rrUnitSel" class="input-sm">
+                    ${units.map((u) => `<option value="${esc(u.id)}" ${u.id === def.id ? 'selected' : ''}>${esc(u.name)} (${esc(u.faction)} · HP ${u.stats.hp}${u.stats.shield > 0 ? ` · SHLD ${u.stats.shield}` : ''})</option>`).join('')}
+                  </select>
+                </label>
+                <label>Models Alive (1–${maxM})<input type="number" id="rrModels" class="input-sm" min="1" max="${maxM}" value="${state.rrModelsAlive}" /></label>
+                <label>Prior Dmg Marker<input type="number" id="rrPrevDmg" class="input-sm" min="0" max="20" value="${state.rrDamageMarker}" /></label>
+                ${def.stats.shield > 0 ? `<label class="chk-inline"><input type="checkbox" id="rrShielded" ${state.rrShielded ? 'checked' : ''} /> 💠 Shielded (${def.stats.shield})</label>` : ''}
+                <label>Physical Hits<input type="number" id="rrHits" class="input-sm" min="0" max="120" value="${state.rrHits}" /></label>
+                <label>Surge/Crit Bypass<input type="number" id="rrBypass" class="input-sm" min="0" max="120" value="${state.rrBypass}" /></label>
+                <label>Armour Saves Passed<input type="number" id="rrArmSaved" class="input-sm" min="0" max="120" value="${state.rrArmourSaved}" /></label>
+                <label>Evade Saves Passed<input type="number" id="rrEvaSaved" class="input-sm" min="0" max="120" value="${state.rrEvadeSaved}" /></label>
+                <label>DMG per Hit<input type="number" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
+              </div>
+              <div class="kpi-strip" style="margin-top:10px;">
+                <div class="kpi-tile">
+                  <span>Unsaved Damage</span>
+                  <strong>${out.totalIncomingDmg} DMG</strong>
+                  <small>${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}</small>
+                </div>
+                <div class="kpi-tile">
+                  <span>Casualties</span>
+                  <strong class="${out.wiped ? 'txt-danger' : ''}">${out.kills} Slain ${out.wiped ? '(WIPED!)' : ''}</strong>
+                  <small>${out.modelsAfter}/${out.modelsBefore} models remain${out.damageMarkerAfter > 0 ? ` · ${out.damageMarkerAfter} Dmg marker` : ''}</small>
+                </div>
+                <div class="kpi-tile">
+                  <span>Dynamic Supply</span>
+                  <strong>${out.supplyBefore} → ${out.supplyAfter} Sup</strong>
+                  <small>${out.supplyLost > 0 ? `-${out.supplyLost} Supply eroded!` : 'No Supply drop'}</small>
+                </div>
+                ${out.shieldMax > 0 ? `
+                  <div class="kpi-tile">
+                    <span>Plasma Shields</span>
+                    <strong class="${out.shieldBroken ? 'txt-danger' : 'txt-info'}">${out.shieldBroken ? '💥 BROKEN' : `${out.shieldAfter}/${out.shieldMax} Intact`}</strong>
+                    <small>${out.shieldBroken ? 'Shielded status removed' : 'Shields holding'}</small>
+                  </div>` : ''}
+              </div>
+              ${!out.wiped && (out.kills > 0 || out.damageMarkerAfter !== state.rrDamageMarker || out.shieldBroken) ? `
+                <div style="margin-top:10px;">
+                  <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary">⚡ Apply Result to Squad (Chain Next Attack)</button>
+                </div>` : ''}
+            </div>
+          </div>` : '';
+      })()}
     `;
 
     const bindNum = (id, key, minV, maxV) => {
@@ -230,6 +379,51 @@
       if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
       render();
     });
+
+    // Bind Physical Tabletop Real-Roll Helper controls
+    const rrSel = container.querySelector('#rrUnitSel');
+    if (rrSel) rrSel.addEventListener('change', () => {
+      const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+      const u = units.find((x) => x.id === rrSel.value);
+      state.rrUnitId = rrSel.value;
+      if (u) {
+        state.rrModelsAlive = u.small ? u.small.models : 1;
+        state.rrShielded = Boolean(u.stats && u.stats.shield > 0);
+        state.rrDamageMarker = 0;
+      }
+      render();
+    });
+    bindNum('rrModels', 'rrModelsAlive', 1, 36);
+    bindNum('rrPrevDmg', 'rrDamageMarker', 0, 20);
+    bindNum('rrHits', 'rrHits', 0, 120);
+    bindNum('rrBypass', 'rrBypass', 0, 120);
+    bindNum('rrArmSaved', 'rrArmourSaved', 0, 120);
+    bindNum('rrEvaSaved', 'rrEvadeSaved', 0, 120);
+    bindNum('rrDmgHit', 'rrDmgPerHit', 1, 12);
+    const rrSh = container.querySelector('#rrShielded');
+    if (rrSh) rrSh.addEventListener('change', () => { state.rrShielded = rrSh.checked; render(); });
+    const rrApply = container.querySelector('#btnRrApplyToSquad');
+    if (rrApply) rrApply.addEventListener('click', () => {
+      const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+      const def = units.find((u) => u.id === state.rrUnitId);
+      if (!def) return;
+      const out = computePhysicalRollOutcome(def, {
+        modelsAlive: state.rrModelsAlive,
+        shielded: state.rrShielded,
+        damageMarker: state.rrDamageMarker,
+        hits: state.rrHits,
+        bypass: state.rrBypass,
+        armorSaved: state.rrArmourSaved,
+        evadeSaved: state.rrEvadeSaved,
+        dmgPerHit: state.rrDmgPerHit,
+      });
+      if (out && out.nextState) {
+        state.rrModelsAlive = Math.max(1, out.nextState.modelsAlive);
+        state.rrShielded = Boolean(out.nextState.shielded);
+        state.rrDamageMarker = out.nextState.damageMarker || 0;
+        render();
+      }
+    });
   }
 
   function init(el) {
@@ -237,5 +431,5 @@
     render();
   }
 
-  return { init, render };
+  return { init, render, computePhysicalRollOutcome };
 }));

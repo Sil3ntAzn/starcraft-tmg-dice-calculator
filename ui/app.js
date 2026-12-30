@@ -152,7 +152,7 @@
       appState.combatMode = pMode;
       if (PRO_ONLY_MODES.includes(pMode)) appState.uiMode = 'full';
     }
-    if (params.get('v') && ['arena', 'army', 'map', 'scoreboard'].includes(params.get('v'))) {
+    if (params.get('v') && ['arena', 'army', 'map', 'scoreboard', 'overlay'].includes(params.get('v'))) {
       appState.view = params.get('v');
     }
     if (params.get('seed') && root.SCTMG_ARMY_BUILDER) {
@@ -217,7 +217,7 @@
       root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
     }
     const hasSteps = Boolean(lastDuel && Array.isArray(lastDuel.steps) && lastDuel.steps.length > 0);
-    ['btnArenaPlay', 'btnArenaStep', 'btnArenaReplay', 'btnArenaSkip'].forEach((id) => {
+    ['btnArenaPlay', 'btnArenaStep', 'btnArenaReplay', 'btnArenaSkip', 'btnExportArenaVideo'].forEach((id) => {
       const btn = document.getElementById(id);
       if (btn) btn.disabled = !hasSteps;
     });
@@ -2646,6 +2646,31 @@
       toast('📋 Matchup summary copied for Discord/chat!');
     });
     on('btnExportMatchupCard', 'click', () => { exportMatchupCardPng(); });
+    on('btnExportArenaVideo', 'click', async () => {
+      if (!root.SCTMG_ARENA || !root.SCTMG_ARENA.recordReplayVideo) return;
+      const btn = document.getElementById('btnExportArenaVideo');
+      const prevTxt = btn ? btn.textContent : '🎬 Replay Clip';
+      if (btn) { btn.disabled = true; btn.textContent = '⏺ Recording...'; }
+      toast('🎬 Recording animated HD-2D battle replay clip (.webm)...');
+      try {
+        const res = await root.SCTMG_ARENA.recordReplayVideo();
+        if (res && res.ok && res.blob) {
+          const url = URL.createObjectURL(res.blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = res.filename || 'starcraft-tmg-replay.webm';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          toast(`🎬 Downloaded "${res.filename}" (${Math.max(1, Math.round(res.size / 1024))} KB)!`);
+        } else {
+          toast(`⚠️ ${(res && res.reason) || 'Could not record battle video.'}`);
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+      }
+    });
     on('selArenaBiome', 'change', (e) => root.SCTMG_ARENA && root.SCTMG_ARENA.setBiome(e.target.value));
     document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((x) => x.classList.toggle('active', x === b));
@@ -2675,6 +2700,9 @@
       recomputeAndRender(false);
     });
 
+    on('btnCommandPalette', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette());
+    on('btnTacticalPuzzles', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openPuzzlesModal());
+    on('btnProxyPrinter', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openProxyPrinterModal());
     on('btnRulesGlossary', 'click', () => openRulesModal(''));
     on('btnBaseGuide', 'click', () => openBaseGuideModal(''));
     on('btnNewcomerTour', 'click', openNewcomerModal);
@@ -2718,8 +2746,15 @@
     document.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.closeModal)));
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); }));
 
-    // Keyboard shortcuts (Escape closes modals/tours; Arena hotkeys paused while any modal is open)
+    // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals/tours; Arena hotkeys paused while any modal is open)
     document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        if (root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette) {
+          root.SCTMG_COMMAND_HUB.openCommandPalette();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         const openModals = document.querySelectorAll('.modal-backdrop.open');
         if (openModals.length) {
@@ -2895,12 +2930,135 @@
       });
     }
 
+    let obsOverlayActive = false;
+    let obsOverlayBg = 'dark';
+    const refreshObsOverlay = () => {
+      const host = document.getElementById('obsOverlayWorkspace');
+      if (!host || !obsOverlayActive || !root.SCTMG_SCOREBOARD || !root.SCTMG_SCOREBOARD.renderStreamOverlay) return;
+      root.SCTMG_SCOREBOARD.renderStreamOverlay(
+        host,
+        obsOverlayBg,
+        () => {
+          obsOverlayActive = false;
+          host.hidden = true;
+          document.body.classList.remove('obs-overlay-mode');
+          switchView('scoreboard');
+        },
+        (nextBg) => {
+          obsOverlayBg = nextBg;
+          refreshObsOverlay();
+        }
+      );
+    };
+    const openObsOverlay = () => {
+      const host = document.getElementById('obsOverlayWorkspace');
+      if (!host) return;
+      obsOverlayActive = true;
+      host.hidden = false;
+      document.body.classList.add('obs-overlay-mode');
+      refreshObsOverlay();
+    };
+
     if (root.SCTMG_SCOREBOARD) {
       root.SCTMG_SCOREBOARD.init(document.getElementById('scoreboardRoot'), {
         onToast: toast,
         onBadgeUpdate: (txt) => {
           const b = document.getElementById('scoreTabBadge');
           if (b) b.textContent = txt;
+        },
+        onStateChange: refreshObsOverlay,
+        onOpenOverlay: openObsOverlay,
+      });
+    }
+
+    if (root.SCTMG_COMMAND_HUB) {
+      root.SCTMG_COMMAND_HUB.init({
+        onToast: toast,
+        onLaunchMatchup: (idA, idB, dist, mode) => {
+          appState.unitAId = idA;
+          appState.unitBId = idB;
+          if (dist) appState.distance = dist;
+          if (mode) appState.combatMode = mode;
+          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+          appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
+          appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
+          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
+            if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
+          });
+          const sl = document.getElementById('rngCombatDist');
+          const lbl = document.getElementById('lblCombatDist');
+          if (sl) sl.value = String(appState.distance);
+          if (lbl) lbl.textContent = `${appState.distance}"`;
+          switchView('arena');
+          recomputeAndRender(true);
+        },
+        onSelectUnit: (side, unitId) => {
+          if (side === 'B') {
+            appState.unitBId = unitId;
+            appState.bOpts.modelsAlive = null;
+            appState.bOpts.upgrades = [];
+            appState.bOpts.activeAbilities = [];
+            appState.bOpts.cardBoosts = [];
+          } else {
+            appState.unitAId = unitId;
+            appState.aOpts.modelsAlive = null;
+            appState.aOpts.upgrades = [];
+            appState.aOpts.activeAbilities = [];
+            appState.aOpts.cardBoosts = [];
+          }
+          switchView('arena');
+          recomputeAndRender(false);
+          const u = findUnit(unitId);
+          toast(`⚔️ Loaded ${u ? u.name : unitId} as Unit ${side}!`);
+        },
+        onOpenRules: (q) => openRulesModal(q || ''),
+        onOpenCardVault: (cardName) => {
+          switchView('army');
+          if (root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.openSubTab) {
+            root.SCTMG_ARMY_BUILDER.openSubTab('cards', cardName || '');
+          }
+        },
+        onOpenPrice: (slug) => {
+          switchView('army');
+          const prod = root.SCTMG_PRICES && root.SCTMG_PRICES.getProductBySlug ? root.SCTMG_PRICES.getProductBySlug(slug) : null;
+          if (root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.openSubTab) {
+            root.SCTMG_ARMY_BUILDER.openSubTab('prices', prod ? prod.name.replace(/^StarCraft\s+/i, '') : '');
+          }
+        },
+        onLoadMission: (m) => {
+          if (root.SCTMG_SCOREBOARD) root.SCTMG_SCOREBOARD.loadMission(m);
+          switchView('scoreboard');
+          toast(`🏆 Loaded mission "${m.name}" into Live Scoreboard!`);
+        },
+        onOpenOverlay: openObsOverlay,
+        onOpenShare: () => openShareModal(),
+        onOpenBases: () => openBaseGuideModal(''),
+        onRandomDuel: () => {
+          const btn = document.getElementById('btnRandomDuel');
+          if (btn) btn.click();
+        },
+        onCycleTheme: () => {
+          const btn = document.getElementById('btnThemeToggle');
+          if (btn) btn.click();
+        },
+        onLaunchPuzzleArena: (rep, title) => {
+          appState.unitAId = rep.unitAId;
+          appState.unitBId = rep.unitBId;
+          appState.distance = rep.distance || 10;
+          appState.combatMode = rep.mode || 'duel';
+          appState.aOpts = { ...appState.aOpts, modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], siegeMode: false, highGround: false, hidden: false, ...(rep.aOpts || {}) };
+          appState.bOpts = { ...appState.bOpts, modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], siegeMode: false, highGround: false, hidden: false, ...(rep.bOpts || {}) };
+          const sl = document.getElementById('rngCombatDist');
+          const lbl = document.getElementById('lblCombatDist');
+          if (sl) sl.value = String(appState.distance);
+          if (lbl) lbl.textContent = `${appState.distance}"`;
+          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
+            if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
+          });
+          switchView('arena');
+          recomputeAndRender(true);
+          toast(`🧩 Loaded Puzzle Scenario: ${title}`);
         },
       });
     }
@@ -2910,7 +3068,12 @@
     document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
       if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
     });
-    switchView(appState.view);
+    if (appState.view === 'overlay') {
+      obsOverlayBg = 'transparent';
+      openObsOverlay();
+    } else {
+      switchView(appState.view);
+    }
     recomputeAndRender(false);
 
     // Silent real-time version check on boot + auto re-check whenever user returns to tab after 15+ min!

@@ -29,8 +29,11 @@
   let budgetAmount = 150;
   let clashOpponentId = 'zerg-starter-1000';
   let lastClashResult = null;
+  let abCompareId = 'zerg-starter-1000';
+  let lastAbDiff = null;
   let compareIds = ['marine', 'hydralisk', 'zealot'];
   let hobbyRecipeFilter = 'All';
+  let hobbyPaintBrand = 'citadel'; // citadel | vallejo | ap
   let priceWishlistOnly = false;
   let showTokenPack = false;
   let showCoverSheet = true;
@@ -989,6 +992,233 @@
     };
   }
 
+  /**
+   * v4.0.0: "What Should I Buy Next?" Expansion Roadmap (ThriftHammer Powered)
+   * Simulates adding each unowned faction box to the active army and ranks the top 5
+   * purchases by List Doctor improvement, playable Minerals/$1, and live US discount!
+   */
+  function computeNextBuyRoadmap(army, customOwned) {
+    const P = root.SCTMG_PRICES;
+    if (!P || !Array.isArray(P.CATALOG)) return [];
+    const baseArmy = army || activeArmy || createDefaultArmy('Terran');
+    const fac = baseArmy.faction || 'Terran';
+    const ownedMap = customOwned && typeof customOwned === 'object' ? customOwned : ownedBoxes;
+    const baseDoc = analyzeArmyWeaknesses(baseArmy);
+    const baseScore = baseDoc ? baseDoc.score : 0;
+
+    const candidates = P.CATALOG.filter((c) => (
+      c.faction === fac
+      && (c.kind === 'unit' || c.kind === 'hero' || c.kind === 'starter')
+      && c.price > 0
+      && c.contents && Object.keys(c.contents).length > 0
+      && !(Number(ownedMap[c.slug]) > 0)
+    ));
+
+    const ranked = [];
+    for (const box of candidates) {
+      const addedUnits = [];
+      let boxMinerals = 0;
+      let totalBoxModels = 0;
+      for (const [uk, cnt] of Object.entries(box.contents || {})) {
+        const uDef = findUnit(uk);
+        totalBoxModels += Number(cnt) || 0;
+        if (!uDef || !uDef.small) continue;
+        if (uDef.unique && (baseArmy.units || []).some((r) => r.unitId === uDef.id)) continue;
+        const useLarge = Boolean(uDef.large && cnt >= uDef.large.models);
+        const sz = useLarge ? 'large' : 'small';
+        boxMinerals += useLarge ? uDef.large.cost : uDef.small.cost;
+        addedUnits.push({ uid: `sim_${uDef.id}`, unitId: uDef.id, size: sz, upgrades: [] });
+      }
+      if (!addedUnits.length || boxMinerals <= 0) continue;
+
+      const hypArmy = {
+        ...baseArmy,
+        units: [...(baseArmy.units || []), ...addedUnits],
+      };
+      const hypDoc = analyzeArmyWeaknesses(hypArmy);
+      const doctorGain = hypDoc ? Math.max(0, hypDoc.score - baseScore) : 0;
+      const resolvedGaps = (baseDoc && hypDoc)
+        ? (baseDoc.findings || []).filter((f) => f.level !== 'ok' && !(hypDoc.findings || []).some((hf) => hf.level !== 'ok' && hf.title === f.title)).map((f) => f.title)
+        : [];
+      const minPerDollar = +(boxMinerals / box.price).toFixed(1);
+      const pctOff = Number(box.pctOff) || 0;
+      const compositeScore = +(minPerDollar * 4 + doctorGain * 2.2 + pctOff * 0.8 + (box.kind === 'starter' ? 14 : 0)).toFixed(1);
+
+      ranked.push({
+        slug: box.slug,
+        name: box.name,
+        kind: box.kind,
+        price: box.price,
+        msrp: box.msrp,
+        pctOff,
+        bestRetailer: box.bestRetailer,
+        url: box.url,
+        boxMinerals,
+        totalBoxModels,
+        minPerDollar,
+        doctorGain,
+        resolvedGaps,
+        compositeScore,
+        unitsSummary: addedUnits.map((a) => {
+          const u = findUnit(a.unitId);
+          return u ? `${u.name}${a.size === 'large' ? ' (L)' : ''}` : a.unitId;
+        }),
+      });
+    }
+
+    ranked.sort((a, b) => b.compositeScore - a.compositeScore);
+    return ranked.slice(0, 5);
+  }
+
+  /**
+   * v4.0.0: Side-by-Side Army List A/B Tester
+   * Compares two army drafts across Minerals, Gas, List Doctor score, Real ThriftHammer $ cost,
+   * 12-Threat Tournament Matrix diff, and Head-to-Head 300-game Skirmish Clash!
+   */
+  function compareTwoArmyLists(armyA, armyB, clashTrials) {
+    if (!armyA || !armyB) return null;
+    const valA = validateArmy(armyA);
+    const valB = validateArmy(armyB);
+    const docA = analyzeArmyWeaknesses(armyA);
+    const docB = analyzeArmyWeaknesses(armyB);
+    const costA = valA.costSummary ? valA.costSummary.bestTotalPrice : 0;
+    const costB = valB.costSummary ? valB.costSummary.bestTotalPrice : 0;
+    const mtxA = (armyA.units && armyA.units.length) ? computeMetaMatchupMatrix(armyA, 120) : null;
+    const mtxB = (armyB.units && armyB.units.length) ? computeMetaMatchupMatrix(armyB, 120) : null;
+
+    const threatDiffs = [];
+    if (mtxA && mtxB) {
+      for (let i = 0; i < mtxA.threats.length; i++) {
+        const th = mtxA.threats[i];
+        const bestA = Math.max(0, ...mtxA.rows.map((r) => (r.cells[i] ? r.cells[i].pct : 0)));
+        const bestB = Math.max(0, ...mtxB.rows.map((r) => (r.cells[i] ? r.cells[i].pct : 0)));
+        threatDiffs.push({
+          threatName: th.name,
+          faction: th.faction,
+          pctA: bestA,
+          pctB: bestB,
+          delta: bestA - bestB,
+        });
+      }
+    }
+
+    let clash = null;
+    const E = root.SCTMG_ENGINE;
+    if (E && E.runArmyClash && armyA.units.length && armyB.units.length) {
+      const toRoster = (arm) => arm.units.map((r) => {
+        const u = findUnit(r.unitId);
+        if (!u) return null;
+        const tier = (r.size === 'large' && u.large) ? u.large : u.small;
+        return { unit: u, opts: { size: r.size, modelsAlive: tier.models, upgrades: r.upgrades || [] } };
+      }).filter(Boolean);
+      clash = E.runArmyClash(toRoster(armyA), toRoster(armyB), { distance: 10 }, Math.max(60, Number(clashTrials) || 300));
+    }
+
+    return {
+      nameA: armyA.name,
+      nameB: armyB.name,
+      factionA: armyA.faction,
+      factionB: armyB.faction,
+      mineralsA: valA.mineralsSpent,
+      mineralsB: valB.mineralsSpent,
+      gasA: valA.gasSpent,
+      gasB: valB.gasSpent,
+      supplyA: valA.totalSupply,
+      supplyB: valB.totalSupply,
+      squadsA: armyA.units.length,
+      squadsB: armyB.units.length,
+      doctorScoreA: docA ? docA.score : 0,
+      doctorScoreB: docB ? docB.score : 0,
+      doctorGradeA: docA ? docA.grade : '—',
+      doctorGradeB: docB ? docB.grade : '—',
+      costA: +costA.toFixed(2),
+      costB: +costB.toFixed(2),
+      costDelta: +(costA - costB).toFixed(2),
+      clashWinPctA: clash ? Math.round((clash.winRateA || 0) * 100) : null,
+      clashWinPctB: clash ? Math.round((clash.winRateB || 0) * 100) : null,
+      threatDiffs,
+      winsA: threatDiffs.filter((t) => t.delta >= 5).length,
+      winsB: threatDiffs.filter((t) => t.delta <= -5).length,
+    };
+  }
+
+  /**
+   * v4.0.0: Collection Value, "Pile of Shame" Tracker & Consolidated Paint Shopping List
+   */
+  function computeHobbyPortfolio(customOwned, customPaint, customArmies, brandKey) {
+    const P = root.SCTMG_PRICES;
+    const ownedMap = customOwned && typeof customOwned === 'object' ? customOwned : ownedBoxes;
+    const pMap = customPaint && typeof customPaint === 'object' ? customPaint : paintProgress;
+    const armiesList = Array.isArray(customArmies) ? customArmies : savedArmies;
+    const brand = ['citadel', 'vallejo', 'ap'].includes(brandKey) ? brandKey : 'citadel';
+
+    let boxesOwned = 0;
+    let totalStreetValue = 0;
+    let totalMsrpValue = 0;
+    let ownedModels = 0;
+    const ownedFactions = new Set();
+
+    if (P && P.getProductBySlug) {
+      for (const [slug, qtyRaw] of Object.entries(ownedMap || {})) {
+        const qty = Math.max(0, Math.floor(Number(qtyRaw) || 0));
+        if (!qty) continue;
+        const prod = P.getProductBySlug(slug);
+        if (!prod) continue;
+        boxesOwned += qty;
+        totalStreetValue += qty * (Number(prod.price) || 0);
+        totalMsrpValue += qty * (Number(prod.msrp) || 0);
+        if (prod.faction && ['Terran', 'Zerg', 'Protoss'].includes(prod.faction)) ownedFactions.add(prod.faction);
+        if (prod.contents) {
+          for (const cnt of Object.values(prod.contents)) ownedModels += (Number(cnt) || 0) * qty;
+        }
+      }
+    }
+
+    const seenUids = new Set();
+    let totalTrackedSquads = 0;
+    let battleReadySquads = 0;
+    let pileOfShameSquads = 0;
+    for (const arm of armiesList) {
+      if (arm && arm.faction) ownedFactions.add(arm.faction);
+      for (const row of (arm && arm.units) || []) {
+        if (!row || !row.uid || seenUids.has(row.uid)) continue;
+        seenUids.add(row.uid);
+        totalTrackedSquads++;
+        const st = pMap[row.uid] || 'Unbuilt';
+        if (st === 'Battle Ready') battleReadySquads++;
+        else pileOfShameSquads++;
+      }
+    }
+    const pctPainted = totalTrackedSquads > 0 ? Math.round((battleReadySquads / totalTrackedSquads) * 100) : 0;
+
+    const paintSet = new Set();
+    const targetFacs = ownedFactions.size ? ownedFactions : new Set([activeArmy ? activeArmy.faction : 'Terran']);
+    for (const rec of PAINT_RECIPES) {
+      if (!targetFacs.has(rec.faction)) continue;
+      for (const st of (rec.steps || [])) {
+        const raw = String(st[brand] || '');
+        for (const piece of raw.split(/[→+,]+/)) {
+          const clean = piece.replace(/\(.*?\)|glow sacs/gi, '').trim();
+          if (clean.length >= 3) paintSet.add(clean);
+        }
+      }
+    }
+
+    return {
+      boxesOwned,
+      ownedModels,
+      totalStreetValue: +totalStreetValue.toFixed(2),
+      totalMsrpValue: +totalMsrpValue.toFixed(2),
+      totalSavedVsMsrp: Math.max(0, +(totalMsrpValue - totalStreetValue).toFixed(2)),
+      totalTrackedSquads,
+      battleReadySquads,
+      pileOfShameSquads,
+      pctPainted,
+      brand,
+      paintShoppingList: [...paintSet].slice(0, 18),
+    };
+  }
+
   function renderPriceExplorer() {
     const P = root.SCTMG_PRICES;
     if (!P) return '<div class="card"><p>ThriftHammer pricing data not loaded.</p></div>';
@@ -1173,35 +1403,33 @@
             </div>
           </div>
           ${(() => {
-            const unownedKits = (P.CATALOG || [])
-              .filter((c) => c.faction === activeArmy.faction && (c.kind === 'unit' || c.kind === 'hero') && !(ownedBoxes[c.slug] > 0) && c.price > 0)
-              .map((c) => {
-                let boxMinerals = 0;
-                for (const [uk, cnt] of Object.entries(c.contents || {})) {
-                  const uDef = findUnit(uk);
-                  if (uDef && uDef.small) {
-                    const useLarge = uDef.large && cnt >= uDef.large.models;
-                    boxMinerals += useLarge ? uDef.large.cost : uDef.small.cost;
-                  }
-                }
-                return { ...c, boxMinerals, minPerDollar: boxMinerals > 0 ? +(boxMinerals / c.price).toFixed(1) : 0 };
-              })
-              .filter((x) => x.boxMinerals > 0)
-              .sort((a, b) => b.minPerDollar - a.minPerDollar)
-              .slice(0, 4);
-            if (!unownedKits.length) return '';
+            const roadmap = computeNextBuyRoadmap(activeArmy, ownedBoxes);
+            if (!roadmap.length) return '';
             return `
-              <div class="min-dollar-strip">
-                <div class="min-dollar-head">📈 <strong>Best-Value Next ${esc(activeArmy.faction)} Boxes (Skirmish → 2,000 Min Standard, Ranked by Minerals/$):</strong></div>
-                <div class="min-dollar-chips">
-                  ${unownedKits.map((k, idx) => `
-                    <a class="min-dollar-chip" href="${esc(k.url)}" target="_blank" rel="noopener">
-                      <span class="tag-pill">#${idx + 1}</span>
-                      <strong>${esc(k.name.replace(/^StarCraft\s+/i, ''))}</strong>
-                      <span class="txt-good"><strong>${k.minPerDollar} Min/$</strong></span>
-                      <span class="muted">(${k.boxMinerals} Min · $${k.price.toFixed(2)})</span>
-                    </a>
-                  `).join('')}
+              <div class="min-dollar-strip next-buy-roadmap">
+                <div class="min-dollar-head">🚀 <strong>What Should I Buy Next? — Top ${roadmap.length} ${esc(activeArmy.faction)} Expansions (Doctor Gain + Minerals/$ + Live Street Deals):</strong></div>
+                <div class="next-buy-grid">
+                  ${roadmap.map((rk, i) => {
+                    const isWish = Boolean(wishlistSlugs[rk.slug]);
+                    return `
+                      <div class="next-buy-card">
+                        <div class="next-buy-head">
+                          <span class="unique-pill">#${i + 1}</span>
+                          <strong>${esc(rk.name.replace(/^StarCraft\s+/i, ''))}</strong>
+                          <strong class="price-best" style="font-size:14px;">$${rk.price.toFixed(2)}</strong>
+                        </div>
+                        <div class="muted" style="font-size:11px;margin:4px 0;">
+                          +${rk.boxMinerals} Min (${rk.minPerDollar} Min/$) · ${rk.pctOff > 0 ? `<em class="pct-off">-${rk.pctOff}%</em> · ` : ''}${esc(rk.bestRetailer)}
+                          ${rk.doctorGain > 0 ? ` · <strong class="txt-good">+${rk.doctorGain} Doctor</strong>` : ''}
+                        </div>
+                        ${rk.resolvedGaps.length ? `<div style="font-size:11px;margin-bottom:5px;">✅ Fixes: <span class="txt-good">${esc(rk.resolvedGaps.slice(0, 2).join(', '))}</span></div>` : `<div class="muted" style="font-size:11px;margin-bottom:5px;">Includes: ${esc(rk.unitsSummary.slice(0, 3).join(', '))}</div>`}
+                        <div class="inline-controls">
+                          <button type="button" class="btn btn-xs ${isWish ? 'btn-primary' : ''}" data-wish-toggle="${esc(rk.slug)}">${isWish ? '★ Wishlisted' : '☆ Wishlist'}</button>
+                          <a href="${esc(rk.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">Best Deal ↗</a>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
                 </div>
               </div>
             `;
@@ -1361,6 +1589,62 @@
 
     const targets = root.SCTMG_ENGINE.CANONICAL_TARGETS;
     return `
+      <!-- v4.0.0: SIDE-BY-SIDE ARMY LIST A/B TESTER -->
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">⚖️ Army List A/B Tester (Compare Two Drafts Side-by-Side)</h3>
+          <div class="inline-controls">
+            <label style="font-size:12px;">Compare vs List B:
+              <select id="abCompareListSel" class="input-sm">
+                ${oppOptions.map((o) => `<option value="${esc(o.id)}" ${abCompareId === o.id ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" id="btnAbRunDiff" class="btn btn-sm btn-primary">⚖️ Run A/B Diff</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${!lastAbDiff ? '<p class="muted" style="margin:0;">Compare your active list (<strong>' + esc(activeArmy.name) + '</strong>) against any other saved draft or Starter List across List Doctor score, real ThriftHammer $ cost delta, 300-game head-to-head Clash win rate, and 12-Threat Tournament Matrix swings!</p>' : `
+            <div class="ab-metrics-grid" style="margin-bottom:10px;">
+              <div class="metric-tile">
+                <span>🩺 List Doctor Score</span>
+                <strong>${lastAbDiff.doctorGradeA} (${lastAbDiff.doctorScoreA}) vs ${lastAbDiff.doctorGradeB} (${lastAbDiff.doctorScoreB})</strong>
+                <div class="muted" style="font-size:11px;">List A delta: <strong class="${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? 'txt-good' : 'txt-danger'}">${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? '+' : ''}${lastAbDiff.doctorScoreA - lastAbDiff.doctorScoreB} pts</strong></div>
+              </div>
+              <div class="metric-tile">
+                <span>💰 ThriftHammer Street Cost</span>
+                <strong>$${lastAbDiff.costA.toFixed(2)} vs $${lastAbDiff.costB.toFixed(2)}</strong>
+                <div class="muted" style="font-size:11px;">${lastAbDiff.costDelta <= 0 ? `<strong class="txt-good">List A saves $${Math.abs(lastAbDiff.costDelta).toFixed(2)}</strong>` : `<strong class="txt-danger">List A costs +$${lastAbDiff.costDelta.toFixed(2)}</strong>`}</div>
+              </div>
+              <div class="metric-tile">
+                <span>⚔️ 300-Game Head-to-Head</span>
+                <strong>${lastAbDiff.clashWinPctA != null ? `${lastAbDiff.clashWinPctA}% vs ${lastAbDiff.clashWinPctB}%` : '—'}</strong>
+                <div class="muted" style="font-size:11px;">${esc(lastAbDiff.nameA)} vs ${esc(lastAbDiff.nameB)}</div>
+              </div>
+              <div class="metric-tile">
+                <span>🎯 12-Threat Matrix Edge</span>
+                <strong>A wins ${lastAbDiff.winsA} · B wins ${lastAbDiff.winsB}</strong>
+                <div class="muted" style="font-size:11px;">${lastAbDiff.mineralsA}m/${lastAbDiff.supplyA} Sup vs ${lastAbDiff.mineralsB}m/${lastAbDiff.supplyB} Sup</div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="audit-table">
+                <thead><tr><th>Meta Threat</th><th>List A Best Kill %</th><th>List B Best Kill %</th><th>Swing (A − B)</th></tr></thead>
+                <tbody>
+                  ${lastAbDiff.threatDiffs.map((td) => `
+                    <tr>
+                      <td><span class="faction-pill faction-${td.faction.toLowerCase()}" style="font-size:9.5px;">${td.faction[0]}</span> <strong>${esc(td.threatName)}</strong></td>
+                      <td>${td.pctA}%</td>
+                      <td>${td.pctB}%</td>
+                      <td class="${td.delta > 0 ? 'txt-good' : (td.delta < 0 ? 'txt-danger' : 'muted')}"><strong>${td.delta > 0 ? '+' : ''}${td.delta}%</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+
       <!-- ARMY VS ARMY SKIRMISH CLASH SIMULATOR -->
       <div class="card">
         <div class="card-head">
@@ -1643,6 +1927,7 @@
             <button type="button" class="btn btn-sm" id="btnAbCopyTextList">📋 Copy Text</button>
             <button type="button" class="btn btn-sm" id="btnAbCopySeed">🔑 Copy Seed</button>
             <button type="button" class="btn btn-sm" id="btnAbPrintRoster">🖨️ Print Datacards</button>
+            <button type="button" class="btn btn-sm" id="btnAbOpenProxies" title="Print true-scale 1:1 millimeter cut-out proxy bases for this army + Blast/Flamer templates!">📐 Print 1:1 Proxies</button>
             <button type="button" class="btn btn-sm btn-primary" id="btnAbPrintFullPacket" title="Print Cover Sheet + Datacards + 28 Cut-Out Tokens + 1-Page Pocket Cheat Sheet as a complete PDF tournament packet!">🏆 Print Full Packet</button>
           </div>
         </div>
@@ -1934,6 +2219,7 @@
 
   function renderHobbyStudio() {
     const mag = calculateBaseAndMagnetList(activeArmy);
+    const portfolio = computeHobbyPortfolio(ownedBoxes, paintProgress, savedArmies, hobbyPaintBrand);
     const totalSquads = activeArmy.units.length;
     const stageCounts = { Unbuilt: 0, Built: 0, Primed: 0, 'Battle Ready': 0 };
     for (const r of activeArmy.units) {
@@ -1942,8 +2228,57 @@
     }
     const pctReady = totalSquads ? Math.round((stageCounts['Battle Ready'] / totalSquads) * 100) : 0;
     const recipes = PAINT_RECIPES.filter((r) => hobbyRecipeFilter === 'All' || r.faction === hobbyRecipeFilter);
+    const brandLabel = hobbyPaintBrand === 'vallejo' ? 'Vallejo' : (hobbyPaintBrand === 'ap' ? 'Army Painter' : 'Citadel');
 
     return `
+      <!-- v4.0.0: COLLECTION PORTFOLIO & "PILE OF SHAME" TRACKER -->
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head">
+          <h3 class="card-title">💼 Miniature Collection Value &amp; "Pile of Shame" Hobby Portfolio</h3>
+          <div class="inline-controls">
+            <button type="button" class="btn btn-xs btn-primary" id="btnHobbyOpenProxies">🖨️ Print 1:1 Proxy Bases &amp; Templates</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="ab-metrics-grid" style="margin-bottom:12px;">
+            <div class="metric-tile">
+              <span>💰 Owned Collection Value</span>
+              <strong class="txt-good">$${portfolio.totalStreetValue.toFixed(2)}</strong>
+              <div class="muted" style="font-size:11px;">${portfolio.boxesOwned} boxes · MSRP $${portfolio.totalMsrpValue.toFixed(2)} (Saved $${portfolio.totalSavedVsMsrp.toFixed(2)})</div>
+            </div>
+            <div class="metric-tile">
+              <span>📦 Physical Miniatures Owned</span>
+              <strong>${portfolio.ownedModels} Models</strong>
+              <div class="muted" style="font-size:11px;">Tracked across My Owned Boxes</div>
+            </div>
+            <div class="metric-tile">
+              <span>🎨 Overall Painted Progress</span>
+              <strong class="${portfolio.pctPainted >= 75 ? 'txt-good' : ''}">${portfolio.pctPainted}% Ready</strong>
+              <div class="muted" style="font-size:11px;">${portfolio.battleReadySquads} / ${portfolio.totalTrackedSquads} squads Battle Ready</div>
+            </div>
+            <div class="metric-tile">
+              <span>😅 Pile of Shame Remaining</span>
+              <strong class="${portfolio.pileOfShameSquads > 0 ? 'txt-danger' : 'txt-good'}">${portfolio.pileOfShameSquads} Squads</strong>
+              <div class="muted" style="font-size:11px;">Unbuilt, Built, or Primed</div>
+            </div>
+          </div>
+
+          <div class="hobby-paint-shop">
+            <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:6px;">
+              <strong style="font-size:12.5px;">🛒 Consolidated Hobby Paint Shopping List (${esc(brandLabel)}):</strong>
+              <div class="tab-strip">
+                <button type="button" class="tab-btn ${hobbyPaintBrand === 'citadel' ? 'active' : ''}" data-hobby-brand="citadel">Citadel</button>
+                <button type="button" class="tab-btn ${hobbyPaintBrand === 'vallejo' ? 'active' : ''}" data-hobby-brand="vallejo">Vallejo</button>
+                <button type="button" class="tab-btn ${hobbyPaintBrand === 'ap' ? 'active' : ''}" data-hobby-brand="ap">Army Painter</button>
+              </div>
+            </div>
+            <div class="th-box-chips">
+              ${portfolio.paintShoppingList.map((pName) => `<span class="tag-pill">🎨 ${esc(pName)}</span>`).join('') || '<span class="muted">Select a faction recipe below.</span>'}
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="ab-two-col">
         <!-- PAINTING PROGRESS & CHECKLIST -->
         <div class="card">
@@ -2375,6 +2710,42 @@
       if (callbacks.onToast) callbacks.onToast('🃏 Updated army card selection!');
     }));
     on('abClashOppSel', 'change', (e) => { clashOpponentId = e.target.value; lastClashResult = null; render(); });
+    on('abCompareListSel', 'change', (e) => { abCompareId = e.target.value; lastAbDiff = null; render(); });
+    on('btnAbRunDiff', 'click', () => {
+      if (!activeArmy.units.length) {
+        if (callbacks.onToast) callbacks.onToast('⚠️ Add units to your active army first!');
+        return;
+      }
+      let listB = null;
+      if (abCompareId.startsWith('saved:')) {
+        listB = savedArmies.find((a) => a.id === abCompareId.slice(6));
+      } else {
+        const st = getStarterLists().find((s) => s.id === abCompareId) || getStarterLists()[0];
+        if (st) listB = buildFromStarter(st);
+      }
+      if (!listB || !listB.units.length) return;
+      lastAbDiff = compareTwoArmyLists(activeArmy, listB, 300);
+      render();
+      if (callbacks.onToast) callbacks.onToast(`⚖️ Compared "${activeArmy.name}" vs "${listB.name}"!`);
+    });
+    const launchProxiesForActive = () => {
+      if (!root.SCTMG_COMMAND_HUB || !root.SCTMG_COMMAND_HUB.openProxyPrinterModal) return;
+      const agg = new Map();
+      for (const r of (activeArmy.units || [])) {
+        const u = findUnit(r.unitId);
+        if (!u) continue;
+        const cnt = (r.size === 'large' && u.large) ? u.large.models : u.small.models;
+        agg.set(u.id, (agg.get(u.id) || 0) + cnt);
+      }
+      const list = [...agg.entries()].map(([unitId, qty]) => ({ unitId, qty }));
+      root.SCTMG_COMMAND_HUB.openProxyPrinterModal(list.length ? list : undefined);
+    };
+    on('btnAbOpenProxies', 'click', launchProxiesForActive);
+    on('btnHobbyOpenProxies', 'click', launchProxiesForActive);
+    container.querySelectorAll('[data-hobby-brand]').forEach((b) => b.addEventListener('click', () => {
+      hobbyPaintBrand = b.dataset.hobbyBrand;
+      render();
+    }));
     on('btnAbRunClash', 'click', () => {
       const E = root.SCTMG_ENGINE;
       if (!E || !E.runArmyClash) return;
@@ -2727,13 +3098,25 @@
     return true;
   }
 
+  function openSubTab(tabName, q) {
+    if (['builder', 'roster', 'compare', 'hobby', 'prices', 'cards', 'catalog', 'audit'].includes(tabName)) {
+      subTab = tabName;
+    }
+    if (q != null) searchQuery = String(q);
+    render();
+  }
+
   return {
     init,
     render,
+    openSubTab,
     validateArmy,
     analyzeArmyWeaknesses,
     optimizeSpareMinerals,
     computeMetaMatchupMatrix,
+    computeNextBuyRoadmap,
+    compareTwoArmyLists,
+    computeHobbyPortfolio,
     renderTokenCheatSheetPack,
     renderTournamentCoverSheet,
     evaluateTargetPriceAlerts,

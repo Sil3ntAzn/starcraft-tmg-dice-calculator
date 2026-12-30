@@ -25,6 +25,9 @@ const SFX = require('../ui/sfx.js');
 const LIVE_SYNC = require('../ui/live-sync.js');
 const QR = require('../ui/qr.js');
 const ARMY = require('../ui/army-builder.js');
+const CMD_HUB = require('../ui/command-hub.js');
+const FAST_ROLLER = require('../ui/fast-roller.js');
+const SCOREBOARD = require('../ui/scoreboard.js');
 
 // Wire globals for modules that cross-reference SCTMG_*
 globalThis.SCTMG_UNITS = UNITS_MOD;
@@ -1279,6 +1282,135 @@ test('v3.4.3 Edge-Case Stress Regressions: Immobile speed=0 chargeMax, $0/$15 Bu
   const mockHud = { innerHTML: '' };
   ARENA.renderWoundsHud(mockHud);
   assert.ok(mockHud.innerHTML.includes('HP <strong>8/8</strong>') && mockHud.innerHTML.includes('Shielded (2/2)'), `Expected pure hull HP 8/8 + Shielded (2/2), got: ${mockHud.innerHTML}`);
+});
+
+test('v4.0.0 Universal Command Palette (Ctrl+K) parses matchups, units, keywords, cards, prices & quick actions', () => {
+  const empty = CMD_HUB.searchAll('');
+  assert.ok(empty.length >= 5 && empty.some((r) => r.id === 'act_proxies') && empty.some((r) => r.id === 'act_puzzles'));
+
+  const vsRes = CMD_HUB.searchAll('Siege Tank vs Immortal');
+  assert.equal(vsRes[0].kind, 'matchup', 'Exact "A vs B" must rank #1 as matchup');
+  assert.equal(vsRes[0].unitAId, 'siege_tank');
+  assert.equal(vsRes[0].unitBId, 'immortal');
+
+  const kwRes = CMD_HUB.searchAll('Pierce');
+  assert.ok(kwRes.some((r) => r.kind === 'keyword'), 'Rules keywords must appear in search');
+
+  const priceRes = CMD_HUB.searchAll('$30');
+  assert.ok(priceRes.some((r) => r.kind === 'price'), 'Price threshold "$30" must find ThriftHammer deals');
+});
+
+test('v4.0.0 True-Scale 1:1 Proxy Miniature & Template Printer renders exact mm circles, ovals & calibration bar', () => {
+  const d32 = CMD_HUB.parseBaseDimensionsMm('32mm');
+  assert.equal(d32.wMm, 32);
+  assert.equal(d32.oval, false);
+  const dOval = CMD_HUB.parseBaseDimensionsMm('40x100mm Oval');
+  assert.equal(dOval.wMm, 40);
+  assert.equal(dOval.hMm, 100);
+  assert.equal(dOval.oval, true);
+
+  const html = CMD_HUB.renderProxyPrintSheet([
+    { unitId: 'reaver', qty: 1 },
+    { unitId: 'siege_tank', qty: 1 },
+    { unitId: 'marine', qty: 3 },
+  ], true);
+  assert.ok(html.includes('width:150mm;height:150mm'), 'Reaver must render exact 150mm base');
+  assert.ok(html.includes('width:50mm;'), '50mm printer calibration bar must render');
+  assert.ok(html.includes('76.2mm') && html.includes('203.2mm') && html.includes('152.4mm'), 'BT (76.2mm), FT (203.2mm), and 6" Ruler (152.4mm) must render at exact mm');
+});
+
+test('v4.0.0 StarCraft Commander Tactical Puzzles validate all 6 scenarios, answers & Commander Rank progression', () => {
+  assert.equal(CMD_HUB.PUZZLES.length, 6);
+  for (const p of CMD_HUB.PUZZLES) {
+    const okRes = CMD_HUB.evaluatePuzzleChoice(p.id, p.correctIdx);
+    assert.equal(okRes.correct, true, `Puzzle ${p.id} correct answer failed`);
+    const badRes = CMD_HUB.evaluatePuzzleChoice(p.id, (p.correctIdx + 1) % p.options.length);
+    assert.equal(badRes.correct, false, `Puzzle ${p.id} wrong answer must return false`);
+    assert.ok(p.arenaReplay && p.arenaReplay.unitAId && p.arenaReplay.unitBId);
+  }
+  assert.equal(CMD_HUB.getCommanderRank(0).title, 'Recruit');
+  assert.equal(CMD_HUB.getCommanderRank(6).title, 'Grand Admiral');
+});
+
+test('v4.0.0 "What Should I Buy Next?" Roadmap ranks unowned expansions by Doctor Gain, Minerals/$ & discount', () => {
+  const terranBase = {
+    id: 't_small', name: 'Starter Terran', faction: 'Terran', mineralLimit: 1000, gasLimit: 100,
+    factionCardId: CARDS_MOD.FACTION_CARDS.find((c) => c.faction === 'Terran').id,
+    tacticalCardIds: [],
+    units: [{ uid: 'm1', unitId: 'marine', size: 'small', upgrades: [] }],
+  };
+  const recs = ARMY.computeNextBuyRoadmap(terranBase, { 'starcraft-marine': 1 });
+  assert.ok(recs.length >= 3, 'Should recommend at least 3 unowned Terran boxes');
+  assert.ok(!recs.some((r) => r.slug === 'starcraft-marine'), 'Already-owned box must be excluded from next-buy roadmap');
+  assert.ok(recs[0].boxMinerals > 0 && recs[0].minPerDollar > 0 && recs[0].compositeScore >= recs[1].compositeScore);
+});
+
+test('v4.0.0 Army List A/B Tester compares List Doctor, ThriftHammer $ delta, 12-Threat Matrix & 300-Game Clash', () => {
+  const stT = CARDS_MOD.STARTER_LISTS.find((s) => s.faction === 'Terran');
+  const stZ = CARDS_MOD.STARTER_LISTS.find((s) => s.faction === 'Zerg');
+  const makeArm = (st, pfx) => ({
+    id: st.id, name: st.name, faction: st.faction, mineralLimit: 1000, gasLimit: 100,
+    factionCardId: st.factionCardId, tacticalCardIds: st.tacticalCardIds || [],
+    units: (st.units || []).map((u, i) => ({ uid: pfx + i, ...u })),
+  });
+  const diff = ARMY.compareTwoArmyLists(makeArm(stT, 'a'), makeArm(stZ, 'b'), 80);
+  assert.ok(diff && diff.doctorScoreA > 0 && diff.doctorScoreB > 0);
+  assert.equal(diff.threatDiffs.length, 12, 'A/B diff must compare all 12 tournament threats');
+  assert.ok(diff.clashWinPctA >= 0 && diff.clashWinPctB >= 0 && (diff.clashWinPctA + diff.clashWinPctB) <= 101);
+  assert.ok(Number.isFinite(diff.costDelta));
+});
+
+test('v4.0.0 Hobby Collection Portfolio computes owned value, MSRP savings, Pile of Shame & Brand Paint Shopping List', () => {
+  const fakeArmies = [{
+    id: 'a1', faction: 'Terran',
+    units: [
+      { uid: 'u1', unitId: 'marine', size: 'small' },
+      { uid: 'u2', unitId: 'marauder', size: 'small' },
+      { uid: 'u3', unitId: 'goliath', size: 'small' },
+    ],
+  }];
+  const port = ARMY.computeHobbyPortfolio(
+    { 'starcraft-terran-starter-set': 1 },
+    { u1: 'Battle Ready', u2: 'Primed' },
+    fakeArmies,
+    'vallejo'
+  );
+  assert.equal(port.boxesOwned, 1);
+  assert.ok(port.ownedModels >= 18, `Expected >=18 starter models, got ${port.ownedModels}`);
+  assert.ok(port.totalStreetValue > 90 && port.totalSavedVsMsrp > 10);
+  assert.equal(port.battleReadySquads, 1);
+  assert.equal(port.pileOfShameSquads, 2);
+  assert.equal(port.pctPainted, 33);
+  assert.ok(port.paintShoppingList.length >= 4 && port.brand === 'vallejo');
+});
+
+test('v4.0.0 Physical Tabletop Real-Roll Helper computes exact Shields Broken, Casualties & Supply Drop', () => {
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  // Stalker: HP 6, SHLD 3 (9 wounds for 1st model; 2 models = 2 Supply -> 1 model = 1 Supply).
+  // 11 hits, 3 bypass, 2 armour saved -> 8 armour pool -> 6 failed + 3 bypass = 9 unsaved × 1 DMG = 9 DMG!
+  const out = FAST_ROLLER.computePhysicalRollOutcome(stalker, {
+    modelsAlive: 2, shielded: true, damageMarker: 0,
+    hits: 11, bypass: 3, armorSaved: 2, evadeSaved: 0, dmgPerHit: 1,
+  });
+  assert.equal(out.armorPool, 8);
+  assert.equal(out.unsavedDice, 9);
+  assert.equal(out.totalIncomingDmg, 9);
+  assert.equal(out.shieldBroken, true, '9 damage must break Stalker 3-point Plasma Shield');
+  assert.equal(out.kills, 1, '9 damage (6 HP + 3 SHLD) must slay exactly 1 Stalker');
+  assert.equal(out.modelsAfter, 1);
+  assert.equal(out.supplyBefore, 2);
+  assert.equal(out.supplyAfter, 1);
+  assert.equal(out.supplyLost, 1, 'Losing 1 of 2 Stalkers must drop Dynamic Supply from 2 -> 1');
+});
+
+test('v4.0.0 OBS Stream Overlay renders broadcast HUD & Arena WebM Replay exposes safe video capture API', () => {
+  const mockHost = { className: '', innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
+  SCOREBOARD.renderStreamOverlay(mockHost, 'chroma');
+  assert.ok(mockHost.className.includes('overlay-bg-chroma'));
+  assert.ok(mockHost.innerHTML.includes('obs-hud-bar') && mockHost.innerHTML.includes('obs-vp-pill') && mockHost.innerHTML.includes('obs-markers-strip'));
+  assert.equal(typeof ARENA.canRecordReplayVideo, 'function');
+  assert.equal(typeof ARENA.recordReplayVideo, 'function');
+  assert.equal(ARENA.canRecordReplayVideo(), false, 'Headless Node has no canvas/MediaRecorder');
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

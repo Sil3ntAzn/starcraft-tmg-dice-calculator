@@ -1,0 +1,765 @@
+/**
+ * StarCraft TMG v4.0.0 — Unified Command Hub:
+ *   1. Universal Ctrl+K Quick Command Palette (Units, Matchups "A vs B", Keywords, Cards, Prices, Missions & Actions)
+ *   2. True-Scale 1:1 Proxy Miniature & Template Print Studio (exact mm bases 32mm–150mm + 40x100mm Oval + BT/FT/3"/6" Templates)
+ *   3. Interactive StarCraft Commander Tactical Puzzles (6 official-rules scenarios + Commander Rank + Live Arena Replay!)
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(typeof globalThis !== 'undefined' ? globalThis : root);
+  } else {
+    root.SCTMG_COMMAND_HUB = factory(root);
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
+  'use strict';
+
+  const PUZZLE_STORE_KEY = 'sctmg_puzzles_solved_v1';
+  let callbacks = {};
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function getUnits() {
+    return (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+  }
+
+  function parseBaseDimensionsMm(baseStr) {
+    const s = String(baseStr || '32mm').toLowerCase();
+    const oval = s.match(/(\d+)\s*[x×]\s*(\d+)/);
+    if (oval) {
+      return { wMm: parseInt(oval[1], 10), hMm: parseInt(oval[2], 10), oval: true, label: `${oval[1]}×${oval[2]}mm Oval` };
+    }
+    const circ = s.match(/(\d+)/);
+    const d = circ ? parseInt(circ[1], 10) : 32;
+    return { wMm: d, hMm: d, oval: false, label: `${d}mm` };
+  }
+
+  // ==================== 1. UNIVERSAL CTRL+K COMMAND PALETTE ====================
+
+  function searchAll(rawQuery) {
+    const q = String(rawQuery || '').trim();
+    const ql = q.toLowerCase();
+    const units = getUnits();
+    const results = [];
+
+    // 0. Quick Actions (shown first when query is empty or matches action keywords)
+    const quickActions = [
+      { kind: 'action', id: 'act_proxies', icon: '🖨️', title: 'Print 1:1 Proxy Miniatures & Templates', sub: 'Exact mm Archon Studio bases (32–150mm), Wave 3/4 proxies, Blast & Flamer templates', keywords: 'print proxy base template pdf wave 3 4' },
+      { kind: 'action', id: 'act_puzzles', icon: '🧩', title: 'Commander Tactical Puzzles (6 Scenarios)', sub: 'Test StarCraft TMG tactics & earn Grand Admiral rank', keywords: 'puzzle challenge quiz tactics learn scenario' },
+      { kind: 'action', id: 'act_overlay', icon: '📺', title: 'Launch OBS / Twitch Stream Overlay', sub: 'Broadcast-ready transparent / chroma scoreboard HUD synced to your room', keywords: 'obs stream twitch youtube overlay broadcast hud' },
+      { kind: 'action', id: 'act_backup', icon: '☁️', title: 'Full Profile Backup & PC ↔ Phone Transfer', sub: 'Export JSON or copy compact SCTMG-BK1 transfer code', keywords: 'backup export import transfer phone sync save' },
+      { kind: 'action', id: 'act_bases', icon: '⭕', title: 'Base Size Scale Chart & 5×2mm Magnet Guide', sub: 'Compare all official 25mm–150mm Archon Studio bases', keywords: 'base size magnet scale mm chart' },
+      { kind: 'action', id: 'act_random', icon: '🎲', title: 'Launch Random HD-2D Arena Duel', sub: 'Pit two random official StarCraft units head-to-head', keywords: 'random duel arena fight battle' },
+      { kind: 'action', id: 'act_theme', icon: '🎨', title: 'Cycle Visual Theme (Dark / OLED / Light)', sub: 'Switch command HUD contrast theme instantly', keywords: 'theme dark light oled color' },
+    ];
+
+    if (!ql) {
+      return quickActions.map((a) => ({ ...a, score: 100 }));
+    }
+
+    // 1. Instant "Unit A vs Unit B" Matchup Parser!
+    const vsMatch = ql.match(/^(.+?)\s+(?:vs\.?|versus|v)\s+(.+)$/i);
+    if (vsMatch) {
+      const qA = vsMatch[1].trim();
+      const qB = vsMatch[2].trim();
+      const uA = units.find((u) => u.name.toLowerCase() === qA || u.id === qA)
+        || units.find((u) => u.name.toLowerCase().includes(qA) || u.id.includes(qA));
+      const uB = units.find((u) => u.name.toLowerCase() === qB || u.id === qB)
+        || units.find((u) => u.name.toLowerCase().includes(qB) || u.id.includes(qB));
+      if (uA && uB) {
+        results.push({
+          kind: 'matchup',
+          id: `${uA.id}|${uB.id}`,
+          icon: '⚔️',
+          title: `Launch Matchup: ${uA.name} vs ${uB.name}`,
+          sub: `${uA.faction} (${uA.small.cost}m) vs ${uB.faction} (${uB.small.cost}m) · Open straight in HD-2D Dice Arena`,
+          unitAId: uA.id,
+          unitBId: uB.id,
+          score: 200,
+        });
+      }
+    }
+
+    // 2. Match Quick Actions
+    for (const a of quickActions) {
+      if (a.title.toLowerCase().includes(ql) || a.keywords.includes(ql)) {
+        results.push({ ...a, score: 130 });
+      }
+    }
+
+    // 3. Match 59 Official Units
+    for (const u of units) {
+      const nm = u.name.toLowerCase();
+      const hitName = nm.includes(ql) || u.id.includes(ql);
+      const hitTag = (u.tags || []).some((t) => t.toLowerCase().includes(ql)) || u.faction.toLowerCase() === ql;
+      const hitWep = (u.weapons || []).some((w) => (w.name || '').toLowerCase().includes(ql));
+      if (hitName || hitTag || hitWep) {
+        const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+        const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+        results.push({
+          kind: 'unit',
+          id: u.id,
+          icon: u.faction === 'Terran' ? '🛡️' : (u.faction === 'Zerg' ? '🦠' : '💠'),
+          sprite: spr,
+          title: u.name,
+          sub: `${u.faction} ${u.unitType} · ${u.small.cost} Min · ⭕ ${baseStr} · ARM ${u.stats.armorRaw} · HP ${u.stats.hp}`,
+          unitId: u.id,
+          score: nm === ql ? 180 : (nm.startsWith(ql) ? 160 : (hitName ? 140 : 95)),
+        });
+      }
+    }
+
+    // 4. Match 76 Rules Keywords
+    const kwList = (root.SCTMG_RULES && (root.SCTMG_RULES.KEYWORDS_GLOSSARY || root.SCTMG_RULES.KEYWORDS)) || [];
+    for (const kw of kwList) {
+      const kTitle = String(kw.term || kw.name || '').trim();
+      const kDef = String(kw.definition || kw.text || kw.description || '').trim();
+      const kn = kTitle.toLowerCase();
+      const kd = kDef.toLowerCase();
+      if (kn.includes(ql) || kd.includes(ql)) {
+        results.push({
+          kind: 'keyword',
+          id: kTitle,
+          icon: '📖',
+          title: `Rule Keyword: ${kTitle}`,
+          sub: kDef.slice(0, 110),
+          query: kTitle,
+          score: kn === ql ? 175 : (kn.startsWith(ql) ? 145 : 90),
+        });
+      }
+    }
+
+    // 5. Match 59 Faction & Tactical Cards
+    const allCards = [
+      ...((root.SCTMG_CARDS && root.SCTMG_CARDS.FACTION_CARDS) || []),
+      ...((root.SCTMG_CARDS && root.SCTMG_CARDS.TACTICAL_CARDS) || []),
+    ];
+    for (const c of allCards) {
+      const cn = String(c.name || '').toLowerCase();
+      if (cn.includes(ql) || (c.boosts || []).some((b) => String(b.name || '').toLowerCase().includes(ql))) {
+        results.push({
+          kind: 'card',
+          id: c.id,
+          icon: '🃏',
+          title: `${c.name} (${c.faction})`,
+          sub: `${c.isFactionCard ? 'Faction Card' : `Tactical Card · ${c.cost} Gas`} · ${(c.boosts || []).map((b) => b.name).join(', ').slice(0, 75)}`,
+          cardName: c.name,
+          score: cn === ql ? 165 : (cn.startsWith(ql) ? 135 : 88),
+        });
+      }
+    }
+
+    // 6. Match 25 ThriftHammer SKUs
+    const skus = (root.SCTMG_PRICES && root.SCTMG_PRICES.CATALOG) || [];
+    for (const s of skus) {
+      const sn = String(s.name || '').toLowerCase();
+      if (sn.includes(ql) || String(s.sku || '').toLowerCase().includes(ql) || (ql.startsWith('$') && s.price <= (Number(ql.slice(1)) || 0))) {
+        results.push({
+          kind: 'price',
+          id: s.slug,
+          icon: '💰',
+          title: `${s.name} — $${s.price.toFixed(2)}`,
+          sub: `Best at ${s.bestRetailer} (${s.pctOff > 0 ? `-${s.pctOff}% off ` : ''}MSRP $${s.msrp.toFixed(2)}) · ${s.sku}`,
+          slug: s.slug,
+          score: sn.includes(ql) ? 125 : 85,
+        });
+      }
+    }
+
+    // 7. Match 14 Official Missions
+    const missions = (root.SCTMG_MISSIONS_MAPS && root.SCTMG_MISSIONS_MAPS.OFFICIAL_MISSIONS) || [];
+    for (const m of missions) {
+      if (String(m.name || '').toLowerCase().includes(ql)) {
+        results.push({
+          kind: 'mission',
+          id: m.id,
+          icon: '📜',
+          title: `Mission: ${m.name} (${m.format})`,
+          sub: `${m.gameLength} Rounds · Start Supply ${m.startingSupply} · Load straight into Live Scoreboard`,
+          mission: m,
+          score: 120,
+        });
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score);
+    return results.slice(0, 16);
+  }
+
+  let paletteActiveIdx = 0;
+
+  function openCommandPalette() {
+    if (typeof document === 'undefined') return;
+    const modal = document.getElementById('commandPaletteModal');
+    const body = document.getElementById('commandPaletteBody');
+    if (!modal || !body) return;
+    paletteActiveIdx = 0;
+
+    body.innerHTML = `
+      <div class="cmd-pal-wrap">
+        <input type="search" id="cmdPalInput" class="input-full cmd-pal-input" placeholder="Type unit, 'Siege Tank vs Immortal', keyword ('Pierce'), card, '$40', or action..." autocomplete="off" />
+        <div id="cmdPalList" class="cmd-pal-list"></div>
+        <div class="cmd-pal-foot muted">
+          <span>↑↓ Navigate</span> · <span>Enter Select</span> · <span>Esc Close</span> · <span>Tip: try <code>Siege Tank vs Immortal</code> or <code>Proxy</code></span>
+        </div>
+      </div>
+    `;
+
+    const inp = body.querySelector('#cmdPalInput');
+    const listEl = body.querySelector('#cmdPalList');
+    let curItems = [];
+
+    const executeItem = (item, secondarySideB) => {
+      if (!item) return;
+      modal.classList.remove('open');
+      if (item.kind === 'matchup' && callbacks.onLaunchMatchup) {
+        callbacks.onLaunchMatchup(item.unitAId, item.unitBId, 10, 'duel');
+      } else if (item.kind === 'unit' && callbacks.onSelectUnit) {
+        callbacks.onSelectUnit(secondarySideB ? 'B' : 'A', item.unitId);
+      } else if (item.kind === 'keyword' && callbacks.onOpenRules) {
+        callbacks.onOpenRules(item.query);
+      } else if (item.kind === 'card' && callbacks.onOpenCardVault) {
+        callbacks.onOpenCardVault(item.cardName);
+      } else if (item.kind === 'price' && callbacks.onOpenPrice) {
+        callbacks.onOpenPrice(item.slug);
+      } else if (item.kind === 'mission' && callbacks.onLoadMission) {
+        callbacks.onLoadMission(item.mission);
+      } else if (item.kind === 'action') {
+        if (item.id === 'act_proxies') openProxyPrinterModal();
+        else if (item.id === 'act_puzzles') openPuzzlesModal();
+        else if (item.id === 'act_overlay' && callbacks.onOpenOverlay) callbacks.onOpenOverlay();
+        else if (item.id === 'act_backup' && callbacks.onOpenShare) callbacks.onOpenShare();
+        else if (item.id === 'act_bases' && callbacks.onOpenBases) callbacks.onOpenBases();
+        else if (item.id === 'act_random' && callbacks.onRandomDuel) callbacks.onRandomDuel();
+        else if (item.id === 'act_theme' && callbacks.onCycleTheme) callbacks.onCycleTheme();
+      }
+    };
+
+    const renderList = (q) => {
+      curItems = searchAll(q);
+      if (paletteActiveIdx >= curItems.length) paletteActiveIdx = 0;
+      if (!curItems.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:18px;text-align:center;">No matches for "${esc(q)}" — try a unit name, keyword, or "Marine vs Zergling".</div>`;
+        return;
+      }
+      listEl.innerHTML = curItems.map((it, idx) => `
+        <div class="cmd-pal-item ${idx === paletteActiveIdx ? 'active' : ''}" data-pal-idx="${idx}" role="button" tabindex="0">
+          ${it.sprite ? `<img src="${esc(it.sprite)}" alt="" class="cmd-pal-spr" />` : `<span class="cmd-pal-ico">${it.icon}</span>`}
+          <div class="cmd-pal-copy">
+            <strong>${esc(it.title)}</strong>
+            <small class="muted">${esc(it.sub)}</small>
+          </div>
+          <div class="cmd-pal-actions">
+            ${it.kind === 'unit' ? `<button type="button" class="btn btn-xs" data-pal-sideb="${idx}" title="Load as Unit B Defender">Unit B</button>` : ''}
+            <span class="tag-pill">${esc(it.kind)}</span>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('[data-pal-idx]').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          const sbBtn = e.target.closest('[data-pal-sideb]');
+          const idx = Number(row.dataset.palIdx);
+          executeItem(curItems[idx], Boolean(sbBtn));
+        });
+      });
+    };
+
+    inp.addEventListener('input', () => { paletteActiveIdx = 0; renderList(inp.value); });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (curItems.length) { paletteActiveIdx = (paletteActiveIdx + 1) % curItems.length; renderList(inp.value); }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (curItems.length) { paletteActiveIdx = (paletteActiveIdx - 1 + curItems.length) % curItems.length; renderList(inp.value); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (curItems[paletteActiveIdx]) executeItem(curItems[paletteActiveIdx], e.shiftKey);
+      }
+    });
+
+    renderList('');
+    modal.classList.add('open');
+    setTimeout(() => inp.focus(), 40);
+  }
+
+  // ==================== 2. TRUE-SCALE 1:1 PROXY MINIATURE & TEMPLATE PRINTER ====================
+
+  const WAVE34_PROXY_PRESET = [
+    { unitId: 'reaver', qty: 1 },
+    { unitId: 'scarab', qty: 2 },
+    { unitId: 'high_templar', qty: 2 },
+    { unitId: 'nova_assault_mode', qty: 1 },
+    { unitId: 'raven', qty: 1 },
+    { unitId: 'firebat', qty: 3 },
+    { unitId: 'stukov', qty: 1 },
+    { unitId: 'zagara', qty: 1 },
+    { unitId: 'defiler', qty: 1 },
+    { unitId: 'bile_launcher', qty: 1 },
+  ];
+
+  let proxyCart = WAVE34_PROXY_PRESET.map((x) => ({ ...x }));
+  let proxyIncludeTemplates = true;
+
+  function renderProxyPrintSheet(entries, includeTemplates) {
+    const units = getUnits();
+    const list = Array.isArray(entries) ? entries : [];
+    const tokens = [];
+
+    for (const row of list) {
+      const u = units.find((x) => x.id === row.unitId);
+      if (!u) continue;
+      const qty = Math.max(1, Math.min(24, Math.floor(Number(row.qty) || 1)));
+      const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+      const dim = parseBaseDimensionsMm(baseStr);
+      const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+      const rim = u.faction === 'Terran' ? '#0284c7' : (u.faction === 'Zerg' ? '#9333ea' : '#d97706');
+      for (let i = 0; i < qty; i++) {
+        tokens.push({ u, dim, spr, rim, num: qty > 1 ? `#${i + 1}` : '' });
+      }
+    }
+
+    const totalTokens = tokens.length;
+
+    const templatesHtml = includeTemplates ? `
+      <div class="proxy-templates-block">
+        <div class="proxy-section-head">📐 True-Scale Tabletop Templates &amp; Measuring Gauges (Print at 100% / "Actual Size" — No Fit-to-Page!)</div>
+        <div class="proxy-calib-bar">
+          <div class="proxy-calib-rule" style="width:50mm;">
+            <span>50mm (1.97") Calibration Bar — Verify with a physical ruler!</span>
+          </div>
+        </div>
+        <div class="proxy-templates-flex">
+          <!-- Exact 3" (76.2mm) Blast Template (BT) -->
+          <div class="proxy-tpl-circle" style="width:76.2mm;height:76.2mm;border-color:#ea580c;">
+            <div class="proxy-cross-h"></div>
+            <div class="proxy-cross-v"></div>
+            <div class="proxy-tpl-lbl"><strong>💥 BLAST TEMPLATE (BT)</strong><span>3" / 76.2mm Exact</span></div>
+          </div>
+
+          <!-- Exact 3" (76.2mm) Mission Marker Control Ring with 32mm center -->
+          <div class="proxy-tpl-circle" style="width:76.2mm;height:76.2mm;border-color:#0284c7;">
+            <div class="proxy-marker-center" style="width:32mm;height:32mm;"><strong>M</strong><small>32mm</small></div>
+            <div class="proxy-tpl-lbl" style="margin-top:auto;padding-bottom:3mm;"><strong>🏁 3" CONTROL RING</strong><span>Sticky Mission Marker</span></div>
+          </div>
+
+          <!-- Exact 6" (152.4mm) Combat Range / ZoI Measuring Ruler -->
+          <div class="proxy-ruler-widget" style="width:152.4mm;height:18mm;">
+            <div class="proxy-ruler-seg" style="width:25.4mm;">1" (Eng)</div>
+            <div class="proxy-ruler-seg" style="width:25.4mm;">2"</div>
+            <div class="proxy-ruler-seg" style="width:25.4mm;">3" (Ctrl)</div>
+            <div class="proxy-ruler-seg" style="width:25.4mm;">4" (Hid)</div>
+            <div class="proxy-ruler-seg" style="width:50.8mm;">6" Zone of Influence (152.4mm)</div>
+          </div>
+
+          <!-- Exact 8" (203.2mm) x 3" (76.2mm) Flamer Teardrop Template (FT) -->
+          <div class="proxy-flamer-wrap" style="width:203.2mm;height:76.2mm;">
+            <svg viewBox="0 0 203.2 76.2" width="203.2mm" height="76.2mm" aria-label="8-inch Flamer Template">
+              <path d="M 4 38.1 L 166 5 A 34 34 0 1 1 166 71.2 Z" fill="rgba(249,115,22,0.12)" stroke="#ea580c" stroke-width="1.2" stroke-dasharray="3 2" />
+              <circle cx="4" cy="38.1" r="2.2" fill="#ea580c" />
+              <text x="115" y="35" text-anchor="middle" font-size="7" font-weight="800" fill="#9a3412">🔥 FLAMER TEMPLATE (FT)</text>
+              <text x="115" y="45" text-anchor="middle" font-size="5.5" font-weight="700" fill="#9a3412">8" (203.2mm) × 3" (76.2mm) Exact Cut-Out</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="proxy-print-sheet" id="proxyPrintSheetArea">
+        <div class="proxy-sheet-meta">
+          <strong>🖨️ StarCraft TMG · True-Scale 1:1 Archon Studio Proxy &amp; Template Sheet</strong>
+          <span>${totalTokens} true-mm cut-out bases${includeTemplates ? ' + BT / FT / 3" Marker / 6" Ruler' : ''} · Print at 100% ("Actual Size")</span>
+        </div>
+        ${totalTokens ? `
+          <div class="proxy-tokens-flow">
+            ${tokens.map((t) => {
+              const imgPct = t.dim.wMm >= 80 ? '64%' : '58%';
+              const fontPx = t.dim.wMm <= 32 ? '6.5px' : (t.dim.wMm <= 50 ? '8px' : '11px');
+              return `
+                <div class="proxy-base-token ${t.dim.oval ? 'proxy-oval' : ''}" style="width:${t.dim.wMm}mm;height:${t.dim.hMm}mm;border-color:${t.rim};">
+                  ${t.spr ? `<img src="${esc(t.spr)}" alt="${esc(t.u.name)}" class="proxy-base-img" style="max-width:${imgPct};max-height:${imgPct};" />` : ''}
+                  <div class="proxy-base-lbl" style="font-size:${fontPx};">
+                    <strong>${esc(t.u.name.replace(/\s*\([^)]*\)/g, ''))}${t.num ? ` ${t.num}` : ''}</strong>
+                    <span>${esc(t.dim.label)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>` : '<p class="muted">Add units above to generate exact millimeter cut-out proxy bases!</p>'}
+        ${templatesHtml}
+      </div>
+    `;
+  }
+
+  function openProxyPrinterModal(initialEntries) {
+    if (typeof document === 'undefined') return;
+    if (Array.isArray(initialEntries) && initialEntries.length) {
+      proxyCart = initialEntries.map((x) => ({ unitId: x.unitId, qty: Math.max(1, Number(x.qty) || 1) }));
+    }
+    const modal = document.getElementById('proxyPrinterModal');
+    const body = document.getElementById('proxyPrinterBody');
+    if (!modal || !body) return;
+
+    const units = getUnits();
+    const renderBody = () => {
+      body.innerHTML = `
+        <div class="proxy-studio-controls no-print">
+          <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:8px;">
+            <div class="inline-controls">
+              <button type="button" class="btn btn-xs btn-primary" id="btnProxyWave34">🚀 Wave 3/4 Unreleased Pack</button>
+              <button type="button" class="btn btn-xs" id="btnProxyActiveArmy">🛡️ Load My Active Army</button>
+              <button type="button" class="btn btn-xs" id="btnProxyClear">✕ Clear Bases</button>
+            </div>
+            <div class="inline-controls">
+              <label class="chk-inline"><input type="checkbox" id="chkProxyTemplates" ${proxyIncludeTemplates ? 'checked' : ''} /> Include BT / FT / 3" / 6" Templates</label>
+              <button type="button" class="btn btn-sm btn-primary" id="btnProxyPrintNow">🖨️ Print 1:1 Scale PDF</button>
+            </div>
+          </div>
+          <div class="inline-controls" style="margin-bottom:8px;">
+            <select id="selProxyAddUnit" class="input-sm" style="flex:1;min-width:200px;" aria-label="Add proxy unit">
+              ${units.map((u) => {
+                const bs = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+                return `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.faction)} · ⭕ ${esc(bs)})</option>`;
+              }).join('')}
+            </select>
+            <input type="number" id="inpProxyAddQty" class="input-xs" min="1" max="18" value="1" aria-label="Proxy count" />
+            <button type="button" class="btn btn-sm" id="btnProxyAddUnit">+ Add Base</button>
+          </div>
+          ${proxyCart.length ? `
+            <div class="proxy-cart-chips" style="margin-bottom:10px;">
+              ${proxyCart.map((row, idx) => {
+                const u = units.find((x) => x.id === row.unitId);
+                if (!u) return '';
+                const bs = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+                return `<span class="tag-pill proxy-chip">${row.qty}× ${esc(u.name)} (${esc(bs)}) <button type="button" class="proxy-chip-del" data-proxy-del="${idx}" aria-label="Remove">×</button></span>`;
+              }).join('')}
+            </div>` : ''}
+          <div class="muted" style="font-size:11.5px;margin-bottom:10px;">
+            💡 <strong>Printer Tip:</strong> In your browser's Print dialog, set <strong>Scale = 100% (Actual Size)</strong> and enable <strong>Background Graphics</strong>. Verify the <strong>50mm Calibration Bar</strong> with a ruler before cutting!
+          </div>
+        </div>
+        <div class="proxy-preview-scroll">
+          ${renderProxyPrintSheet(proxyCart, proxyIncludeTemplates)}
+        </div>
+      `;
+
+      body.querySelector('#btnProxyWave34').addEventListener('click', () => {
+        proxyCart = WAVE34_PROXY_PRESET.map((x) => ({ ...x }));
+        renderBody();
+      });
+      body.querySelector('#btnProxyActiveArmy').addEventListener('click', () => {
+        const arm = root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.getActiveArmy ? root.SCTMG_ARMY_BUILDER.getActiveArmy() : null;
+        if (!arm || !arm.units || !arm.units.length) {
+          if (callbacks.onToast) callbacks.onToast('⚠️ Add units to your Army Builder list first!');
+          return;
+        }
+        const agg = new Map();
+        for (const r of arm.units) {
+          const u = units.find((x) => x.id === r.unitId);
+          if (!u) continue;
+          const cnt = (r.size === 'large' && u.large) ? u.large.models : u.small.models;
+          agg.set(u.id, (agg.get(u.id) || 0) + cnt);
+        }
+        proxyCart = [...agg.entries()].map(([unitId, qty]) => ({ unitId, qty }));
+        renderBody();
+        if (callbacks.onToast) callbacks.onToast(`🛡️ Loaded ${proxyCart.reduce((a, b) => a + b.qty, 0)} exact-mm proxy bases from "${arm.name}"!`);
+      });
+      body.querySelector('#btnProxyClear').addEventListener('click', () => {
+        proxyCart = [];
+        renderBody();
+      });
+      body.querySelector('#chkProxyTemplates').addEventListener('change', (e) => {
+        proxyIncludeTemplates = e.target.checked;
+        renderBody();
+      });
+      body.querySelector('#btnProxyAddUnit').addEventListener('click', () => {
+        const uid = body.querySelector('#selProxyAddUnit').value;
+        const qty = Math.max(1, Math.min(18, parseInt(body.querySelector('#inpProxyAddQty').value, 10) || 1));
+        const existing = proxyCart.find((x) => x.unitId === uid);
+        if (existing) existing.qty = Math.min(24, existing.qty + qty);
+        else proxyCart.push({ unitId: uid, qty });
+        renderBody();
+      });
+      body.querySelectorAll('[data-proxy-del]').forEach((b) => b.addEventListener('click', () => {
+        proxyCart.splice(Number(b.dataset.proxyDel), 1);
+        renderBody();
+      }));
+      body.querySelector('#btnProxyPrintNow').addEventListener('click', () => {
+        document.body.classList.add('print-proxy-sheet');
+        const cleanup = () => {
+          document.body.classList.remove('print-proxy-sheet');
+          window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        setTimeout(cleanup, 4000);
+        window.print();
+      });
+    };
+
+    renderBody();
+    modal.classList.add('open');
+  }
+
+  // ==================== 3. INTERACTIVE STARCRAFT COMMANDER TACTICAL PUZZLES ====================
+
+  const PUZZLES = [
+    {
+      id: 'puz_artanis_shield',
+      title: '1. Break Artanis’s 4-Shield Wall',
+      faction: 'Zerg',
+      difficulty: 'Rookie',
+      scenario: 'Artanis (Armour 2+, HP 6, SHLD 4, Tags: Armoured, Biological, Psionic, Ground) is holding a central Mission Marker at 10". Which Zerg squad strips his 4 Plasma Shields and punches through his 2+ Armour fastest in a single activation?',
+      options: [
+        'Small Zergling pack (12×) shooting from 10" away',
+        'Hydralisk Brood (2×) firing Needle Spines (Surge Light D3) from 10"',
+        'Ravager (2×) firing Plasma Discharge (PIERCE Armoured DMG 2 + Surge Armoured) from 10"',
+        'Queen using Talons from 10" away',
+      ],
+      correctIdx: 2,
+      ruleRef: 'Part 8.7 (PIERCE + SURGE Armoured vs Plasma Shields)',
+      explain: 'Artanis has Armour 2+ and the Armoured tag! Ravager Plasma Discharge triggers BOTH Surge Armoured (skipping his brutal 2+ Armour save completely) AND PIERCE Armoured (doubling each unsaved hit to 2 DMG), shattering his 4-point Shield in one volley. Zerglings have no ranged attack, Queen Talons are 6" range, and Hydralisk Surge only matches Light.',
+      arenaReplay: { unitAId: 'ravager', unitBId: 'artanis', distance: 10, mode: 'shooting' },
+    },
+    {
+      id: 'puz_siege_tank_survival',
+      title: '2. Survive a Sieged Tank Barrage',
+      faction: 'Protoss',
+      difficulty: 'Tactician',
+      scenario: 'An enemy Siege Tank is deployed in SIEGE MODE (Shock Cannon 18", Blast Template) aiming at your Protoss Stalkers (Size 3, EVA 4+, ARM 4+) at 14". What tabletop positioning cuts the Shock Cannon’s damage the most?',
+      options: [
+        'Stand in open ground at 14" and rely solely on Armour 4+',
+        'Move onto Size 3+ High Ground (above the Siege Tank) to unlock your 4+ Evade Roll against ranged fire',
+        'Stand 1" behind a Size 1 Low Wall so Full Cover blocks LoS',
+        'Charge straight in from 14" away (Stalker Speed 4 + 2D6)',
+      ],
+      correctIdx: 1,
+      ruleRef: 'Part 7.1.3 (High Ground Evade vs Lower Ranged Attacks)',
+      explain: 'Standing on Size 3+ High Ground above a lower-elevation shooter grants non-Flying defenders an Evade Roll (4+ for Stalkers — cutting incoming unsaved damage by 50%!). A Size 1 wall never blocks LoS to Size 3 Stalkers, and 14" exceeds Stalkers’ 11" max charge range.',
+      arenaReplay: { unitAId: 'siege_tank', unitBId: 'stalker', distance: 14, mode: 'shooting', aOpts: { siegeMode: true }, bOpts: { highGround: true } },
+    },
+    {
+      id: 'puz_hidden_medic',
+      title: '3. Snipe the Hidden Medic',
+      faction: 'Terran',
+      difficulty: 'Tactician',
+      scenario: 'An enemy Terran Medic squad gains HIDDEN status at 10" away while healing injured Marauders. Your Marines want to shoot the Medics before they heal again. What MUST you do under official rules?',
+      options: [
+        'Fire from 10" with an AGG-12 sniper upgrade — PINPOINT ignores HIDDEN range limits',
+        'Advance within 4" of the HIDDEN Medics first so they can be targeted by Ranged Attacks (expecting their Evade Roll)',
+        'Use High Ground at 12" — elevation removes HIDDEN status automatically',
+        'Activate Stimpack to extend visibility range past 4"',
+      ],
+      correctIdx: 1,
+      ruleRef: 'Part 10 (HIDDEN Status — 4" Ranged Target Limit)',
+      explain: 'HIDDEN units CANNOT be targeted by Ranged Attacks from more than 4" away (even by PINPOINT or High Ground!). Advancing within 4" unlocks both targeting AND C-14 Rifle Burst Fire (4") — though remember HIDDEN still grants the defender an Evade Roll.',
+      arenaReplay: { unitAId: 'marine', unitBId: 'medic', distance: 4, mode: 'shooting', bOpts: { hidden: true } },
+    },
+    {
+      id: 'puz_raven_counter',
+      title: '4. Ground the Terran Raven',
+      faction: 'Zerg',
+      difficulty: 'Commander',
+      scenario: 'A Terran Raven (FLYING, ARM 3+, HP 6) is strafing your Zerg force with Railguns from 8" away. Your Zergling pack is 5" away and your Hydralisks are 10" away. What is the ONLY legal counter-play?',
+      options: [
+        'Charge the Raven with Zerglings (5" is easy!) to trigger Devastating Charge IMPACT',
+        'Hide Hydralisks behind a Size 3 Wall — Full Cover blocks Flying units’ Line of Sight',
+        'Shoot the Raven with Hydralisk Needle Spines (Target: All, 12" range) — Flying units are immune to Charge & Melee',
+        'Run the Zerglings into 1" Engagement Range to lock the Raven in melee',
+      ],
+      correctIdx: 2,
+      ruleRef: 'Part 11 (FLYING Keyword — Melee Immunity & Target: All)',
+      explain: 'Per Part 11, FLYING units can NEVER be Charged, suffer IMPACT hits, or be Engaged in Close Combat — AND they ignore Ground terrain for Line of Sight! Only Ranged Weapons with Target: All (or Flying), such as Hydralisk Needle Spines, can shoot down a Raven.',
+      arenaReplay: { unitAId: 'hydralisk', unitBId: 'raven', distance: 10, mode: 'shooting' },
+    },
+    {
+      id: 'puz_marauder_pierce',
+      title: '5. Optimal Target Priority: Quad K12',
+      faction: 'Terran',
+      difficulty: 'Commander',
+      scenario: 'Your Marauders (Quad K12: RoA 3, DMG 1, PIERCE Armoured (2), Surge Armoured D3) are at 10" with clear shots on BOTH a 6-model Zergling pack (Light) and an Immortal (Armoured, SHLD 4, HP 6). Why is shooting the Immortal vastly superior?',
+      options: [
+        'Quad K12 triggers BOTH Surge Armoured (skipping Armour) AND PIERCE Armoured (doubling DMG from 1 → 2) against the Immortal',
+        'Zerglings are immune to Marauder weapons at 10"',
+        'Immortal Plasma Shields double incoming Terran grenade damage',
+        'Marauders get +2 Hit against Protoss Mechanical units automatically',
+      ],
+      correctIdx: 0,
+      ruleRef: 'Part 8.7 (PIERCE [TAG] + SURGE [TAG] Stacking)',
+      explain: 'Against Light Zerglings, Quad K12 only deals 1 DMG per unsaved hit with ZERO Surge dice. Against the Armoured Immortal, EVERY unsaved hit jumps to 2 DMG via PIERCE Armoured (2) AND Surge Armoured (D3) skips Armour completely — nearly tripling effective damage output!',
+      arenaReplay: { unitAId: 'marauder', unitBId: 'immortal', distance: 10, mode: 'shooting' },
+    },
+    {
+      id: 'puz_sticky_final_round',
+      title: '6. Final-Round Sticky Objective Mastery',
+      faction: 'Protoss',
+      difficulty: 'Grand Admiral',
+      scenario: 'It is the Final Round (Round 5). You ALREADY controlled Mission Marker M3 last round (Sticky). You have 1 Zealot model alive on M3 (Supply 1), and your opponent moves 1 Marine squad (Supply 1) onto M3 while you still have 2 squads waiting in Reserves. Who scores M3 in Phase 4, and can you deploy your remaining Reserves?',
+      options: [
+        'Nobody scores M3 because Supply is tied 1–1; Reserves cannot deploy over the Round 4 Supply cap',
+        'YOU keep & score M3 (ties never transfer Sticky control!), AND Final Round Supply Pool is Unlimited so all remaining Reserves can deploy',
+        'Opponent steals M3 if they were First Player; Final Round Supply caps at +2',
+        'Roll 2D6 to settle the tie on M3 before Scoring',
+      ],
+      correctIdx: 1,
+      ruleRef: 'Part 8.9.1 (Sticky Control on Ties) & Part 5 (Final Round Unlimited Supply)',
+      explain: 'Two tournament-winning StarCraft TMG rules in one play: (1) Mission Markers are STICKY and ties NEVER transfer control — keeping Supply 1–1 holds M3 for you! (2) On the Final Round of every official mission, the Supply Pool becomes UNLIMITED so you can warp in your remaining Reserves!',
+      arenaReplay: { unitAId: 'zealot', unitBId: 'marine', distance: 2, mode: 'fighting' },
+    },
+  ];
+
+  function loadSolvedPuzzles() {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PUZZLE_STORE_KEY) : null;
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveSolvedPuzzles(set) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(PUZZLE_STORE_KEY, JSON.stringify([...set]));
+    } catch { /* ignore */ }
+  }
+
+  function getCommanderRank(solvedCount) {
+    const ranks = [
+      { min: 0, title: 'Recruit', badge: '🎖️' },
+      { min: 1, title: 'Corporal', badge: '🥉' },
+      { min: 2, title: 'Sergeant', badge: '⚔️' },
+      { min: 3, title: 'Captain', badge: '🛡️' },
+      { min: 4, title: 'Praetor', badge: '💠' },
+      { min: 5, title: 'Executor', badge: '⚡' },
+      { min: 6, title: 'Grand Admiral', badge: '👑' },
+    ];
+    let out = ranks[0];
+    for (const r of ranks) if (solvedCount >= r.min) out = r;
+    return out;
+  }
+
+  function evaluatePuzzleChoice(puzzleId, choiceIdx) {
+    const p = PUZZLES.find((x) => x.id === puzzleId);
+    if (!p) return null;
+    const correct = Number(choiceIdx) === p.correctIdx;
+    return {
+      puzzleId: p.id,
+      correct,
+      correctIdx: p.correctIdx,
+      ruleRef: p.ruleRef,
+      explain: p.explain,
+      arenaReplay: p.arenaReplay,
+    };
+  }
+
+  let puzzlePicks = {};
+
+  function openPuzzlesModal() {
+    if (typeof document === 'undefined') return;
+    const modal = document.getElementById('puzzlesModal');
+    const body = document.getElementById('puzzlesModalBody');
+    if (!modal || !body) return;
+
+    const renderBody = () => {
+      const solved = loadSolvedPuzzles();
+      const rank = getCommanderRank(solved.size);
+      body.innerHTML = `
+        <div class="puzzle-rank-bar">
+          <div>
+            <span class="unique-pill">${rank.badge} RANK: ${esc(rank.title.toUpperCase())}</span>
+            <strong style="margin-left:8px;">${solved.size} / ${PUZZLES.length} Scenarios Mastered</strong>
+          </div>
+          ${solved.size > 0 ? '<button type="button" class="btn btn-xs" id="btnResetPuzzles">↺ Reset Progress</button>' : ''}
+        </div>
+        <div class="htp-quiz-list" style="margin-top:10px;">
+          ${PUZZLES.map((p) => {
+            const pick = puzzlePicks[p.id];
+            const isSolved = solved.has(p.id);
+            const answered = pick != null;
+            const ok = answered && pick === p.correctIdx;
+            return `
+              <div class="htp-quiz-card ${isSolved || ok ? 'quiz-correct' : (answered ? 'quiz-wrong' : '')}">
+                <div class="htp-quiz-qhead" style="justify-content:space-between;flex-wrap:wrap;">
+                  <div>
+                    <span class="faction-pill faction-${p.faction.toLowerCase()}">${esc(p.faction)}</span>
+                    <span class="tag-pill">${esc(p.difficulty)}</span>
+                    <strong style="margin-left:6px;">${esc(p.title)}</strong>
+                  </div>
+                  ${isSolved ? '<span class="valid-ok" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;">✓ SOLVED</span>' : ''}
+                </div>
+                <p style="margin:6px 0 10px;font-size:13px;line-height:1.45;">${esc(p.scenario)}</p>
+                <div class="htp-quiz-options">
+                  ${p.options.map((opt, oi) => {
+                    const cls = answered
+                      ? (oi === p.correctIdx ? 'opt-correct' : (oi === pick ? 'opt-wrong' : ''))
+                      : '';
+                    return `<button type="button" class="htp-quiz-opt ${cls}" data-puz-pick="${esc(p.id)}|${oi}"><span class="opt-letter">${String.fromCharCode(65 + oi)}</span><span>${esc(opt)}</span></button>`;
+                  }).join('')}
+                </div>
+                ${answered || isSolved ? `
+                  <div class="htp-quiz-feedback ${ok || (!answered && isSolved) ? 'fb-ok' : 'fb-bad'}">
+                    <div><strong>${ok || (!answered && isSolved) ? '✅ Commander-Grade Call!' : '❌ Not Optimal — Official Rule:'}</strong> (${esc(p.ruleRef)})</div>
+                    <div style="margin-top:4px;">${esc(p.explain)}</div>
+                    <div style="margin-top:8px;">
+                      <button type="button" class="btn btn-xs btn-primary" data-puz-arena="${esc(p.id)}">▶ Watch This Exact Scenario Live in HD-2D Arena</button>
+                    </div>
+                  </div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      body.querySelectorAll('[data-puz-pick]').forEach((b) => b.addEventListener('click', () => {
+        const [pid, oi] = b.dataset.puzPick.split('|');
+        const idx = Number(oi);
+        puzzlePicks[pid] = idx;
+        const res = evaluatePuzzleChoice(pid, idx);
+        if (res && res.correct) {
+          const s = loadSolvedPuzzles();
+          s.add(pid);
+          saveSolvedPuzzles(s);
+        }
+        renderBody();
+      }));
+
+      body.querySelectorAll('[data-puz-arena]').forEach((b) => b.addEventListener('click', () => {
+        const p = PUZZLES.find((x) => x.id === b.dataset.puzArena);
+        if (!p || !p.arenaReplay) return;
+        modal.classList.remove('open');
+        if (callbacks.onLaunchPuzzleArena) callbacks.onLaunchPuzzleArena(p.arenaReplay, p.title);
+      }));
+
+      const rst = body.querySelector('#btnResetPuzzles');
+      if (rst) rst.addEventListener('click', () => {
+        puzzlePicks = {};
+        saveSolvedPuzzles(new Set());
+        renderBody();
+      });
+    };
+
+    renderBody();
+    modal.classList.add('open');
+  }
+
+  function init(cbs) {
+    callbacks = cbs || {};
+  }
+
+  return {
+    init,
+    searchAll,
+    openCommandPalette,
+    parseBaseDimensionsMm,
+    WAVE34_PROXY_PRESET,
+    renderProxyPrintSheet,
+    openProxyPrinterModal,
+    PUZZLES,
+    evaluatePuzzleChoice,
+    getCommanderRank,
+    openPuzzlesModal,
+  };
+}));

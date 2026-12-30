@@ -217,6 +217,7 @@
     if (callbacks.onBadgeUpdate) {
       callbacks.onBadgeUpdate(`Rd ${state.round} · ${state.p1.vp}–${state.p2.vp}`);
     }
+    if (callbacks.onStateChange) callbacks.onStateChange();
   }
 
   function pushUndo() {
@@ -263,6 +264,7 @@
         state[key].clockSec--;
         const el = container && container.querySelector(`#sbClock${state.activeClock}`);
         if (el) el.textContent = formatClock(state[key].clockSec);
+        if (callbacks.onStateChange) callbacks.onStateChange();
       }
     }, 1000);
   }
@@ -577,7 +579,8 @@
               <button type="button" id="btnSbCreateRoom" class="btn btn-sm btn-primary">📡 Host Live Room</button>
               <input type="text" id="sbJoinInput" class="input-sm" placeholder="Room code (e.g. ABCD-12)" value="${esc(syncSession ? syncSession.roomCode : '')}" />
               <button type="button" id="btnSbJoinRoom" class="btn btn-sm">Join</button>
-              ${syncSession ? '<button type="button" id="btnSbLeaveRoom" class="btn btn-xs btn-danger">Disconnect</button>' : ''}
+              <button type="button" id="btnSbOpenOverlay" class="btn btn-sm" title="Launch transparent / chroma-key broadcast HUD for OBS, Twitch &amp; YouTube Battle Reports">📺 OBS Overlay</button>
+              ${syncSession ? '<button type="button" id="btnSbCopyOverlayUrl" class="btn btn-xs">📋 Overlay URL</button><button type="button" id="btnSbLeaveRoom" class="btn btn-xs btn-danger">Disconnect</button>' : ''}
             </div>
             ${syncSession && root.SCTMG_QR ? `
               <div class="sync-qr-box">
@@ -1080,6 +1083,18 @@
       if (syncSession) { syncSession.disconnect(); syncSession = null; }
       render();
     });
+    on('btnSbOpenOverlay', () => {
+      if (!syncSession) connectRoom('');
+      if (callbacks.onOpenOverlay) callbacks.onOpenOverlay(syncSession ? syncSession.roomCode : '');
+    });
+    on('btnSbCopyOverlayUrl', () => {
+      const rm = syncSession ? syncSession.roomCode : '';
+      const url = typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}?v=overlay${rm ? `&room=${encodeURIComponent(rm)}` : ''}`
+        : '';
+      if (navigator.clipboard && url) navigator.clipboard.writeText(url).catch(() => {});
+      if (callbacks.onToast) callbacks.onToast(`📺 Copied OBS Browser Source URL${rm ? ` (Room ${rm})` : ''}!`);
+    });
     on('btnSbResolvePriority', () => {
       if (!root.SCTMG_LIVE_SYNC) return;
       state.priorityResult = root.SCTMG_LIVE_SYNC.resolvePriority(
@@ -1109,6 +1124,68 @@
     render();
   }
 
+  /**
+   * v4.0.0: Live OBS / Twitch / YouTube Stream Broadcast Overlay Renderer
+   * Renders a clean transparent / chroma-green / dark lower-third broadcast HUD
+   * synced in real time to the active Scoreboard & MQTT room!
+   */
+  function renderStreamOverlay(targetEl, bgMode, onExit, onChangeBg) {
+    if (!targetEl) return;
+    const is2v2 = state.mode === '2v2';
+    const pool = getEffectiveSupplyPool(state);
+    const poolLabel = pool === Infinity ? '∞' : String(pool);
+    const supA = getTeamSupply(state, 'P1');
+    const supB = getTeamSupply(state, 'P2');
+    const sideALabel = is2v2 ? `Team Alpha (${state.p1.faction}+${state.p3.faction})` : `${state.p1.name} (${state.p1.faction})`;
+    const sideBLabel = is2v2 ? `Team Bravo (${state.p2.faction}+${state.p4.faction})` : `${state.p2.name} (${state.p2.faction})`;
+    const bgCls = bgMode === 'chroma' ? 'overlay-bg-chroma' : (bgMode === 'transparent' ? 'overlay-bg-transparent' : 'overlay-bg-dark');
+    const rmCode = syncSession ? syncSession.roomCode : '';
+
+    targetEl.className = `obs-overlay-stage ${bgCls}`;
+    targetEl.innerHTML = `
+      <div class="obs-overlay-toolbar">
+        <span class="tag-pill">📺 OBS / Twitch Live Scoreboard Overlay${rmCode ? ` · Room ${esc(rmCode)}` : ' · Local Sync'}</span>
+        <div class="inline-controls">
+          <button type="button" class="btn btn-xs ${bgMode === 'transparent' ? 'btn-primary' : ''}" data-ov-bg="transparent">Transparent</button>
+          <button type="button" class="btn btn-xs ${bgMode === 'chroma' ? 'btn-primary' : ''}" data-ov-bg="chroma">Chroma Green</button>
+          <button type="button" class="btn btn-xs ${bgMode === 'dark' ? 'btn-primary' : ''}" data-ov-bg="dark">Dark Studio</button>
+          <button type="button" class="btn btn-xs btn-danger" id="btnObsExitOverlay">✕ Exit Overlay</button>
+        </div>
+      </div>
+      <div class="obs-hud-bar">
+        <div class="obs-team-block obs-team-a faction-border-${state.p1.faction.toLowerCase()}">
+          <div class="obs-team-meta">
+            <strong>${esc(sideALabel)}</strong>
+            <span class="obs-sub">📦 ${supA}/${poolLabel} Sup · ⏱️ ${formatClock(state.p1.clockSec)}</span>
+          </div>
+          <div class="obs-vp-pill">${state.p1.vp}</div>
+        </div>
+        <div class="obs-center-block">
+          <div class="obs-round-line">ROUND <strong>${state.round}/${state.maxRounds}</strong> · ${esc(PHASES[state.phaseIdx] || PHASES[0])}</div>
+          <div class="obs-mission-line">${esc(state.missionName)}</div>
+          <div class="obs-markers-strip">
+            ${state.markers.map((mk) => `
+              <span class="obs-mk obs-mk-${mk.owner === 'P1' ? 'a' : (mk.owner === 'P2' ? 'b' : 'n')}">${esc(mk.id)}</span>
+            `).join('')}
+          </div>
+        </div>
+        <div class="obs-team-block obs-team-b faction-border-${state.p2.faction.toLowerCase()}">
+          <div class="obs-vp-pill">${state.p2.vp}</div>
+          <div class="obs-team-meta" style="text-align:right;">
+            <strong>${esc(sideBLabel)}</strong>
+            <span class="obs-sub">📦 ${supB}/${poolLabel} Sup · ⏱️ ${formatClock(state.p2.clockSec)}</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    targetEl.querySelectorAll('[data-ov-bg]').forEach((b) => b.addEventListener('click', () => {
+      if (onChangeBg) onChangeBg(b.dataset.ovBg);
+    }));
+    const ex = targetEl.querySelector('#btnObsExitOverlay');
+    if (ex) ex.addEventListener('click', () => { if (onExit) onExit(); });
+  }
+
   function openSubTab(tabName) {
     if (['match', 'tournament', 'roller', 'community', 'history'].includes(tabName)) {
       subTab = tabName;
@@ -1116,5 +1193,9 @@
     }
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab };
+  function getStateSnapshot() {
+    return { ...state, roomCode: syncSession ? syncSession.roomCode : '' };
+  }
+
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot };
 }));
