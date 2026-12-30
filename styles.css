@@ -1958,8 +1958,128 @@ html[data-theme="light"] .kc-key-wipe { color: #e11d48; }
   gap: 8px;
 }
 
+/* ==================== v3.3.0: LIVE ADVISOR, TARGET-PRICE ALERTS & TOURNAMENT PACKET ==================== */
+.advisor-strip {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.advisor-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.advisor-spend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  font-size: 11.5px;
+}
+.advisor-spend-pill em { font-style: normal; font-weight: 700; color: var(--good); }
+html[data-theme="light"] .advisor-spend-pill { background: rgba(245, 158, 11, 0.14); border-color: #d97706; color: #78350f; }
+
+.target-hit-banner {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1.5px solid rgba(34, 197, 94, 0.55);
+}
+.target-hit-chip { border-color: rgba(34, 197, 94, 0.65) !important; background: rgba(34, 197, 94, 0.12) !important; }
+.target-hit-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: #16a34a;
+  color: #ffffff;
+}
+.price-card-target-hit { border-color: #22c55e !important; box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.35); }
+.th-target-inp { width: 76px !important; }
+
+.shop-checklist-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.shop-store-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+}
+.shop-store-group {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.shop-store-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.shop-chk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+}
+.shop-chk-row.shop-done { opacity: 0.55; text-decoration: line-through; }
+
+.tcs-top-grid {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.tcs-meta-fields { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 8px; }
+.tcs-meta-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.tcs-print-meta { font-size: 12.5px; line-height: 1.45; }
+.tcs-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+.tcs-stat {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tcs-stat strong { font-size: 13px; color: var(--text); }
+.tcs-slots-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.tcs-qr-col { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; }
+
 @media print {
-  body.print-tokens-only .printable-datacards { display: none !important; }
+  body.print-tokens-only .printable-datacards,
+  body.print-tokens-only .tournament-cover-sheet { display: none !important; }
+  body.print-full-packet .tournament-cover-sheet { page-break-after: always; break-after: page; }
+  body.print-full-packet .printable-datacards { page-break-after: always; break-after: page; }
+  .tournament-cover-sheet { background: #ffffff !important; color: #111111 !important; border: 1.5px solid #334155 !important; }
+  .tcs-stat { background: #f8fafc !important; color: #111111 !important; border: 1px solid #94a3b8 !important; }
   .cutout-token { background: #ffffff !important; color: #111111 !important; border: 1.5px dashed #334155 !important; break-inside: avoid; }
   .cheat-box { background: #ffffff !important; color: #111111 !important; border: 1px solid #475569 !important; break-inside: avoid; }
 }

@@ -2349,6 +2349,195 @@
     };
   }
 
+  /**
+   * "Best Play Right Now" Live Tactical Combat Advisor
+   * Evaluates Shoot Now vs Advance & Shoot vs Charge+Melee vs Shoot+Charge and ranks
+   * the #1 highest-impact CP/BM/PE Ability or Faction/Tactical Card spend using real Monte Carlo rolls!
+   */
+  function computeBestPlayAdvisor(attacker, defender, opts, trials) {
+    if (!attacker || !defender) return null;
+    const o = opts || {};
+    const N = Math.max(200, Math.min(1200, Number(trials) || 400));
+    const aO = o.attackerOpts || {};
+    const dO = o.defenderOpts || {};
+    const dist = Math.max(1, Number(o.distance) || 10);
+    const modelsA = aO.modelsAlive != null ? aO.modelsAlive : (attacker.small ? attacker.small.models : 1);
+    const isSolo = modelsA === 1 && attacker.stats && attacker.stats.speedSingle && attacker.stats.speedSingle !== attacker.stats.speed;
+    const speed = isSolo ? Number(attacker.stats.speedSingle) : (Number(attacker.stats && attacker.stats.speed) || 4);
+    const canMove = attacker.stats && attacker.stats.speedRaw !== '-' && !aO.siegeMode;
+    const atkFlying = isFlyingUnit(attacker);
+    const defFlying = isFlyingUnit(defender);
+
+    const rangedWeps = getEffectiveWeapons(attacker, aO.upgrades, 'assault', aO);
+    const meleeWeps = getEffectiveWeapons(attacker, aO.upgrades, 'combat', aO);
+    const actions = [];
+
+    // 1. Hold & Shoot at current distance
+    let shootNowSim = null;
+    if (rangedWeps.length) {
+      shootNowSim = runMonteCarlo(attacker, defender, 'shooting', { ...o, distance: dist }, N);
+      if (shootNowSim.avgDamage > 0) {
+        actions.push({
+          id: 'shoot_now',
+          kind: 'shooting',
+          applyDist: dist,
+          applyMode: 'shooting',
+          label: `🎯 Hold & Shoot (${dist}")`,
+          effectiveDmg: shootNowSim.avgDamage,
+          rawDmg: shootNowSim.avgDamage,
+          avgKills: shootNowSim.avgKills,
+          wipePct: Math.round(shootNowSim.wipeProb * 100),
+          note: shootNowSim.funnel.avgSurgeBypass > 0
+            ? `Avg ${shootNowSim.avgDamage} DMG (${shootNowSim.funnel.avgSurgeBypass} Surge bypass)`
+            : `Avg ${shootNowSim.avgDamage} DMG · ${Math.round(shootNowSim.wipeProb * 100)}% wipe`,
+        });
+      }
+    }
+
+    // 2. Advance & Shoot (close distance by unit Speed to clear Long Range or unlock Burst Fire / Short Range!)
+    const closerDist = Math.max(2, Math.round(dist - speed));
+    if (rangedWeps.length && canMove && closerDist < dist) {
+      const advSim = runMonteCarlo(attacker, defender, 'shooting', { ...o, distance: closerDist }, N);
+      const baseDmg = shootNowSim ? shootNowSim.avgDamage : 0;
+      if (advSim.avgDamage >= baseDmg + 0.35) {
+        const gain = +(advSim.avgDamage - baseDmg).toFixed(2);
+        actions.push({
+          id: 'advance_shoot',
+          kind: 'shooting',
+          applyDist: closerDist,
+          applyMode: 'shooting',
+          label: `🏃 Advance to ${closerDist}" & Shoot`,
+          effectiveDmg: advSim.avgDamage,
+          rawDmg: advSim.avgDamage,
+          avgKills: advSim.avgKills,
+          wipePct: Math.round(advSim.wipeProb * 100),
+          note: `+${gain} DMG vs holding at ${dist}" (unlocks closer range / Burst Fire)`,
+        });
+      }
+    }
+
+    // 3. Charge + Melee (+IMPACT) — strictly prohibited if either unit is FLYING!
+    if (meleeWeps.length && !atkFlying && !defFlying) {
+      const uNameL = String(attacker.name || '').toLowerCase();
+      const chMode = uNameL.includes('zealot') ? '2d6-high' : (uNameL.includes('raptor') ? 'leap' : 'd6');
+      const chOdds = dist <= 1 ? { prob: 1, neededRoll: 0 } : computeChargeOdds(speed, dist, chMode);
+      if (chOdds.prob > 0) {
+        const meleeSim = runMonteCarlo(attacker, defender, 'fighting', { ...o, distance: 1 }, N);
+        const effMeleeDmg = +(meleeSim.avgDamage * chOdds.prob).toFixed(2);
+        const effWipePct = Math.round(meleeSim.wipeProb * chOdds.prob * 100);
+        if (meleeSim.avgDamage > 0) {
+          actions.push({
+            id: 'charge_melee',
+            kind: 'fighting',
+            applyDist: 1,
+            applyMode: 'fighting',
+            label: dist <= 1 ? '🗡️ Fight in Melee (Engaged)' : `⚡ Charge (${Math.round(chOdds.prob * 100)}% odds) + Melee`,
+            effectiveDmg: effMeleeDmg,
+            rawDmg: meleeSim.avgDamage,
+            avgKills: +(meleeSim.avgKills * chOdds.prob).toFixed(2),
+            wipePct: effWipePct,
+            chargeProbPct: Math.round(chOdds.prob * 100),
+            note: dist <= 1
+              ? `Avg ${meleeSim.avgDamage} melee DMG · ${Math.round(meleeSim.wipeProb * 100)}% wipe`
+              : `${Math.round(chOdds.prob * 100)}% charge (need ${Math.max(1, chOdds.neededRoll)}+) → ${meleeSim.avgDamage} DMG on impact`,
+          });
+
+          // 4. Combined Shoot + Charge if unit has BOTH ranged & melee
+          if (shootNowSim && shootNowSim.avgDamage > 0 && dist > 1) {
+            const bothSim = runMonteCarlo(attacker, defender, 'both', { ...o, distance: dist }, N);
+            const expectedCombo = +(shootNowSim.avgDamage + Math.max(0, bothSim.avgDamage - shootNowSim.avgDamage) * chOdds.prob).toFixed(2);
+            actions.push({
+              id: 'shoot_charge',
+              kind: 'both',
+              applyDist: dist,
+              applyMode: 'both',
+              label: `🎯→🗡️ Shoot then Charge (${Math.round(chOdds.prob * 100)}%)`,
+              effectiveDmg: expectedCombo,
+              rawDmg: bothSim.avgDamage,
+              avgKills: bothSim.avgKills,
+              wipePct: Math.round(bothSim.wipeProb * chOdds.prob * 100),
+              chargeProbPct: Math.round(chOdds.prob * 100),
+              note: `Expected ${expectedCombo} DMG (${bothSim.avgDamage} if charge lands)`,
+            });
+          }
+        }
+      }
+    }
+
+    actions.sort((a, b) => (b.effectiveDmg - a.effectiveDmg) || (b.wipePct - a.wipePct));
+    const topAction = actions[0] || {
+      id: 'reposition',
+      kind: 'move',
+      applyDist: closerDist,
+      applyMode: rangedWeps.length ? 'shooting' : 'fighting',
+      label: canMove ? `🏃 Move / Run closer (${dist}" → ${closerDist}")` : '🛡️ Hold Position / Contest Objective',
+      effectiveDmg: 0,
+      rawDmg: 0,
+      avgKills: 0,
+      wipePct: 0,
+      note: 'Out of effective weapon & charge range right now — advance toward cover or Mission Marker.',
+    };
+
+    // Evaluate #1 Highest-ROI Offensive Resource Spend (Unit Active Ability or Faction/Tactical Card Boost)
+    const baseMode = topAction.applyMode === 'fighting' ? 'fighting' : (topAction.applyMode === 'both' ? 'both' : 'shooting');
+    const baseDist = topAction.applyDist || dist;
+    const baseEval = runMonteCarlo(attacker, defender, baseMode, { ...o, distance: baseDist }, Math.min(350, N));
+    const candidates = [];
+
+    const unitActives = getUnitCombatActiveAbilities(attacker, aO.upgrades || []);
+    const activeSet = new Set((aO.activeAbilities || []).map((s) => String(s).toLowerCase()));
+    for (const ab of unitActives) {
+      if (ab.side === 'defense' || activeSet.has(ab.name.toLowerCase())) continue;
+      const nextAct = [...(aO.activeAbilities || []), ab.name];
+      const sim = runMonteCarlo(attacker, defender, baseMode, {
+        ...o, distance: baseDist, attackerOpts: { ...aO, activeAbilities: nextAct },
+      }, Math.min(300, N));
+      const dDmg = +(sim.avgDamage - baseEval.avgDamage).toFixed(2);
+      const dWipe = Math.round((sim.wipeProb - baseEval.wipeProb) * 100);
+      if (dDmg >= 0.25 || dWipe >= 3) {
+        candidates.push({
+          kind: 'ability',
+          key: ab.name,
+          label: `${ab.name}${ab.energy ? ` (${ab.energy})` : ''}`,
+          deltaDmg: dDmg,
+          deltaWipe: dWipe,
+        });
+      }
+    }
+
+    const cardBoosts = getCombatCardBoosts(attacker.faction);
+    const cardSet = new Set(aO.cardBoosts || []);
+    for (const cb of cardBoosts) {
+      if (cb.side === 'defense' || cardSet.has(cb.id)) continue;
+      const nextCards = [...(aO.cardBoosts || []), cb.id];
+      const sim = runMonteCarlo(attacker, defender, baseMode, {
+        ...o, distance: baseDist, attackerOpts: { ...aO, cardBoosts: nextCards },
+      }, Math.min(300, N));
+      const dDmg = +(sim.avgDamage - baseEval.avgDamage).toFixed(2);
+      const dWipe = Math.round((sim.wipeProb - baseEval.wipeProb) * 100);
+      if (dDmg >= 0.35 || dWipe >= 4) {
+        candidates.push({
+          kind: 'card',
+          key: cb.id,
+          label: `${cb.cardName}: ${cb.boostName}`,
+          deltaDmg: dDmg,
+          deltaWipe: dWipe,
+        });
+      }
+    }
+
+    candidates.sort((a, b) => (b.deltaDmg - a.deltaDmg) || (b.deltaWipe - a.deltaWipe));
+    const bestSpend = candidates[0] || null;
+
+    return {
+      distance: dist,
+      speed,
+      topAction,
+      actions: actions.slice(0, 3),
+      bestSpend,
+    };
+  }
+
   return {
     DEFAULT_OVERRIDES,
     CANONICAL_TARGETS,
@@ -2391,5 +2580,6 @@
     computeChargeOdds,
     findBestCounters,
     runArmyClash,
+    computeBestPlayAdvisor,
   };
 }));

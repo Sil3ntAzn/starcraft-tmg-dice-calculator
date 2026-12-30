@@ -15,6 +15,9 @@
   const PAINT_KEY = 'sctmg_paint_progress_v1';
   const OWNED_KEY = 'sctmg_owned_boxes_v1';
   const WISHLIST_KEY = 'sctmg_wishlist_v1';
+  const TARGET_PRICES_KEY = 'sctmg_target_prices_v1';
+  const SHOP_CHECKED_KEY = 'sctmg_shop_checked_v1';
+  const PLAYER_META_KEY = 'sctmg_player_meta_v1';
   const PAINT_STAGES = ['Unbuilt', 'Built', 'Primed', 'Battle Ready'];
 
   let container = null;
@@ -30,12 +33,16 @@
   let hobbyRecipeFilter = 'All';
   let priceWishlistOnly = false;
   let showTokenPack = false;
+  let showCoverSheet = true;
   let showSeedImportBar = false;
   let searchQuery = '';
   let savedArmies = [];
   let paintProgress = {};
   let ownedBoxes = {};
   let wishlistSlugs = {};
+  let targetPrices = {};
+  let shopChecked = {};
+  let playerMeta = { playerName: '', eventName: '' };
   let activeArmy = null;
 
   const PAINT_RECIPES = [
@@ -353,6 +360,18 @@
       const wl = localStorage.getItem(WISHLIST_KEY);
       if (wl) wishlistSlugs = JSON.parse(wl);
     } catch { wishlistSlugs = {}; }
+    try {
+      const tp = localStorage.getItem(TARGET_PRICES_KEY);
+      if (tp) targetPrices = JSON.parse(tp);
+    } catch { targetPrices = {}; }
+    try {
+      const sc = localStorage.getItem(SHOP_CHECKED_KEY);
+      if (sc) shopChecked = JSON.parse(sc);
+    } catch { shopChecked = {}; }
+    try {
+      const pm = localStorage.getItem(PLAYER_META_KEY);
+      if (pm) playerMeta = { playerName: '', eventName: '', ...JSON.parse(pm) };
+    } catch { playerMeta = { playerName: '', eventName: '' }; }
 
     if (!Array.isArray(savedArmies) || !savedArmies.length) {
       const starter = buildFromStarter(getStarterLists()[0]);
@@ -377,6 +396,9 @@
       localStorage.setItem(PAINT_KEY, JSON.stringify(paintProgress));
       localStorage.setItem(OWNED_KEY, JSON.stringify(ownedBoxes));
       localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlistSlugs));
+      localStorage.setItem(TARGET_PRICES_KEY, JSON.stringify(targetPrices));
+      localStorage.setItem(SHOP_CHECKED_KEY, JSON.stringify(shopChecked));
+      localStorage.setItem(PLAYER_META_KEY, JSON.stringify(playerMeta));
     } catch { /* ignore */ }
     if (callbacks.onArmyUpdated) callbacks.onArmyUpdated(activeArmy, validateArmy(activeArmy));
   }
@@ -924,19 +946,60 @@
     return { threats, rows, byFaction };
   }
 
+  function evaluateTargetPriceAlerts(catalog, targetsMap) {
+    const cat = Array.isArray(catalog) ? catalog : ((root.SCTMG_PRICES && root.SCTMG_PRICES.CATALOG) || []);
+    const tMap = targetsMap || targetPrices || {};
+    const alerts = [];
+    for (const [slug, rawTarget] of Object.entries(tMap)) {
+      const target = Number(rawTarget);
+      if (!Number.isFinite(target) || target <= 0) continue;
+      const item = cat.find((c) => c.slug === slug);
+      if (!item) continue;
+      const current = Number(item.price) || 0;
+      const hit = current > 0 && current <= target;
+      alerts.push({
+        slug: item.slug,
+        name: item.name,
+        faction: item.faction,
+        currentPrice: current,
+        targetPrice: target,
+        savingsBelowTarget: hit ? +(target - current).toFixed(2) : 0,
+        deltaAboveTarget: hit ? 0 : +(current - target).toFixed(2),
+        bestRetailer: item.bestRetailer || 'ThriftHammer',
+        url: item.url,
+        hit,
+      });
+    }
+    alerts.sort((a, b) => (Number(b.hit) - Number(a.hit)) || (a.deltaAboveTarget - b.deltaAboveTarget));
+    return {
+      trackedCount: alerts.length,
+      hitCount: alerts.filter((a) => a.hit).length,
+      alerts,
+    };
+  }
+
   function renderPriceExplorer() {
     const P = root.SCTMG_PRICES;
     if (!P) return '<div class="card"><p>ThriftHammer pricing data not loaded.</p></div>';
     const q = searchQuery.toLowerCase();
     const list = (P.CATALOG || []).filter((c) => {
-      if (priceWishlistOnly && !wishlistSlugs[c.slug]) return false;
+      if (priceWishlistOnly && !wishlistSlugs[c.slug] && !(Number(targetPrices[c.slug]) > 0)) return false;
       return !q || c.name.toLowerCase().includes(q) || c.faction.toLowerCase().includes(q) || (c.sku || '').toLowerCase().includes(q);
     });
     const wishlistCount = Object.values(wishlistSlugs || {}).filter(Boolean).length;
+    const alertEval = evaluateTargetPriceAlerts(P.CATALOG || [], targetPrices);
     const activeVal = validateArmy(activeArmy);
     const cartComp = (P.calculateStoreCartComparison && activeVal && activeVal.costSummary)
       ? P.calculateStoreCartComparison(activeVal.costSummary.boxBreakdown)
       : null;
+    const unownedBoxes = ((activeVal && activeVal.costSummary && activeVal.costSummary.boxBreakdown) || [])
+      .filter((b) => (Number(b.remainingBoxes) || 0) > 0);
+    const byCheapestStore = new Map();
+    for (const bx of unownedBoxes) {
+      const storeName = bx.bestRetailer || 'ThriftHammer';
+      if (!byCheapestStore.has(storeName)) byCheapestStore.set(storeName, []);
+      byCheapestStore.get(storeName).push(bx);
+    }
     let ownedCount = 0;
     let ownedValue = 0;
     for (const item of (P.CATALOG || [])) {
@@ -945,6 +1008,24 @@
     }
     const plan = buildBudgetShoppingPlan(budgetFaction, budgetAmount);
     return `
+      ${alertEval.hitCount > 0 ? `
+        <div class="target-hit-banner" id="thTargetHitBanner">
+          <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div>
+              <strong>🎯 TARGET PRICE ALERT! ${alertEval.hitCount} tracked box${alertEval.hitCount === 1 ? '' : 'es'} hit your buy target:</strong>
+              <div class="th-box-chips" style="margin-top:6px;">
+                ${alertEval.alerts.filter((a) => a.hit).map((a) => `
+                  <a class="th-box-chip target-hit-chip" href="${esc(a.url)}" target="_blank" rel="noopener">
+                    <span>🎯 ${esc(a.name.replace(/^StarCraft\s+/i, ''))}</span>
+                    <strong>$${a.currentPrice.toFixed(2)}</strong>
+                    <em>≤ $${a.targetPrice.toFixed(0)} at ${esc(a.bestRetailer)} ↗</em>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>` : ''}
+
       ${cartComp && cartComp.boxesNeeded > 0 && cartComp.stores.length ? `
         <!-- CHEAPEST-STORE CART SPLITTER (SAVE ON SHIPPING VS SPLIT LOWEST) -->
         <div class="card" style="margin-bottom:14px;">
@@ -969,6 +1050,29 @@
                 `).join('')}
               </tbody>
             </table>
+            ${unownedBoxes.length ? `
+              <div class="shop-checklist-box" style="margin-top:12px;">
+                <div class="inline-controls" style="justify-content:space-between;margin-bottom:6px;">
+                  <strong>🛒 Missing Boxes Shopping Checklist (${unownedBoxes.filter((b) => shopChecked[b.slug]).length}/${unownedBoxes.length} Checked Off)</strong>
+                  <span class="muted" style="font-size:11.5px;">Grouped by cheapest US retailer · Click any deal to open ThriftHammer</span>
+                </div>
+                <div class="shop-store-groups">
+                  ${[...byCheapestStore.entries()].map(([store, items]) => `
+                    <div class="shop-store-group">
+                      <div class="shop-store-head"><strong>🏪 ${esc(store)}</strong> <span class="tag-pill">$${items.reduce((s, x) => s + x.price * x.remainingBoxes, 0).toFixed(2)}</span></div>
+                      ${items.map((bx) => `
+                        <div class="shop-chk-row ${shopChecked[bx.slug] ? 'shop-done' : ''}">
+                          <label class="inline-controls" style="cursor:pointer;flex:1;">
+                            <input type="checkbox" data-shop-chk="${esc(bx.slug)}" ${shopChecked[bx.slug] ? 'checked' : ''} />
+                            <span><strong>${bx.remainingBoxes}×</strong> ${esc(bx.boxName.replace(/^StarCraft\s+/i, ''))} — <b>$${(bx.price * bx.remainingBoxes).toFixed(2)}</b></span>
+                          </label>
+                          <a href="${esc(bx.url)}" target="_blank" rel="noopener" class="btn btn-xs">Deal ↗</a>
+                        </div>
+                      `).join('')}
+                    </div>
+                  `).join('')}
+                </div>
+              </div>` : ''}
           </div>
         </div>` : ''}
 
@@ -1088,13 +1192,16 @@
               const qtyOwned = Number(ownedBoxes[item.slug]) || 0;
               const isWish = Boolean(wishlistSlugs[item.slug]);
               const isHotDeal = Number(item.pctOff) >= 20;
+              const tgtPrice = Number(targetPrices[item.slug]) || 0;
+              const hitTarget = tgtPrice > 0 && item.price <= tgtPrice;
               return `
-              <div class="price-card ${qtyOwned > 0 ? 'price-card-owned' : ''}">
+              <div class="price-card ${qtyOwned > 0 ? 'price-card-owned' : ''} ${hitTarget ? 'price-card-target-hit' : ''}">
                 <div class="price-card-top">
                   <div>
                     <span class="faction-pill faction-${item.faction.toLowerCase()}">${esc(item.faction)}</span>
                     ${item.sku ? `<span class="sku-pill">${esc(item.sku)}</span>` : ''}
                     ${qtyOwned > 0 ? `<span class="discount-badge">✓ OWNED ×${qtyOwned}</span>` : ''}
+                    ${hitTarget ? `<span class="target-hit-pill">🎯 TARGET HIT!</span>` : ''}
                   </div>
                   <div class="inline-controls" style="gap:4px;">
                     ${isHotDeal ? `<span class="hot-deal-badge">🔥 HOT -${item.pctOff}%</span>` : (item.pctOff > 0 ? `<span class="discount-badge">-${item.pctOff}% vs MSRP</span>` : '')}
@@ -1128,6 +1235,9 @@
                     <strong style="min-width:18px;text-align:center;">${qtyOwned}</strong>
                     <button type="button" class="btn btn-xs btn-primary" data-own-delta="${esc(item.slug)}|1">+</button>
                   </div>
+                  <label class="inline-controls" style="font-size:11.5px;" title="Set a Target Price alert — highlights when ThriftHammer drops at or below your price!">
+                    🎯 <input type="number" class="input-xs th-target-inp" min="0" max="500" step="1" placeholder="Target $" data-th-target="${esc(item.slug)}" value="${tgtPrice > 0 ? tgtPrice : ''}" />
+                  </label>
                   <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">View Deal ↗</a>
                 </div>
               </div>
@@ -1416,6 +1526,78 @@
     `;
   }
 
+  function renderTournamentCoverSheet(army, val, meta) {
+    const a = army || activeArmy;
+    const v = val || validateArmy(a);
+    const m = meta || playerMeta || {};
+    const facMeta = (root.SCTMG_UNITS && root.SCTMG_UNITS.FACTION_META[a.faction]) || { resource: 'Resource', resourceShort: 'RES' };
+    const seedCode = encodeSeed(a);
+    const shareUrl = (typeof window !== 'undefined' && window.location)
+      ? `${window.location.origin}${window.location.pathname}?v=army&seed=${encodeURIComponent(seedCode)}`
+      : seedCode;
+    const qrSvg = (root.SCTMG_QR && root.SCTMG_QR.renderSvg) ? root.SCTMG_QR.renderSvg(shareUrl, 110) : '';
+    const formatName = a.mineralLimit === 1000 ? 'Skirmish (1,000 Min / 100 Gas)'
+      : (a.mineralLimit === 2000 ? 'Standard (2,000 Min / 200 Gas)'
+        : (a.mineralLimit === 3000 ? 'Grand Offensive (3,000 Min / 300 Gas)' : 'Unlimited Sandbox'));
+    const mag = calculateBaseAndMagnetList(a);
+
+    return `
+      <div class="card tournament-cover-sheet" id="tournamentCoverSheetCard">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">🏆 Official StarCraft TMG Tournament Roster Cover Sheet</h3>
+            <div class="muted" style="font-size:11.5px;">Organised Play Legality Check, Priority Tiebreaker Values &amp; Scannable Army Seed QR</div>
+          </div>
+          <span class="ab-validation-badge ${v.valid ? 'valid-ok' : 'valid-err'}">${v.valid ? '✅ LEGAL TOURNAMENT ROSTER' : `⚠️ ${v.errors.length} LEGALITY ISSUE${v.errors.length > 1 ? 'S' : ''}`}</span>
+        </div>
+        <div class="card-body">
+          <div class="tcs-top-grid">
+            <div class="tcs-meta-fields">
+              <div class="tcs-meta-row no-print">
+                <label class="tiny-lbl" style="flex:1;">Player Name <input type="text" id="abPlayerNameInp" class="input-sm" style="flex:1;" placeholder="Commander Name..." value="${esc(m.playerName || '')}" /></label>
+                <label class="tiny-lbl" style="flex:1;">Event / Club <input type="text" id="abEventNameInp" class="input-sm" style="flex:1;" placeholder="e.g. Koprulu GT / Local League..." value="${esc(m.eventName || '')}" /></label>
+              </div>
+              <div class="tcs-print-meta">
+                <div><strong>Commander:</strong> ${esc(m.playerName || '____________________')} &nbsp;·&nbsp; <strong>Event:</strong> ${esc(m.eventName || 'StarCraft TMG Organised Play')} &nbsp;·&nbsp; <strong>Date:</strong> ${new Date().toISOString().slice(0, 10)}</div>
+                <div style="margin-top:4px;"><strong>Force:</strong> ${esc(a.name)} (${esc(a.faction)} · ${v.factionCard ? esc(v.factionCard.name) : 'No Faction Card'}) &nbsp;·&nbsp; <strong>Format:</strong> ${formatName}</div>
+              </div>
+              <div class="tcs-stats-strip">
+                <div class="tcs-stat"><span>💎 Minerals</span><strong>${v.mineralsSpent} / ${v.mineralLimit || '∞'}</strong></div>
+                <div class="tcs-stat"><span>🧪 Vespene Gas (Priority #1)</span><strong>${v.gasSpent} / ${v.gasLimit || '∞'}</strong></div>
+                <div class="tcs-stat"><span>📦 Total Supply</span><strong>${v.totalSupply} Sup</strong></div>
+                <div class="tcs-stat"><span>⚡ ${facMeta.resourceShort} / Rd</span><strong>+${v.resourceIncome}</strong></div>
+                <div class="tcs-stat"><span>♟️ Models</span><strong>${v.totalModels}m (${mag.totalMagnets} magnets)</strong></div>
+              </div>
+              <div class="tcs-slots-line">
+                <strong>Army Slots Used:</strong>
+                ${['Hero', 'Core', 'Elite', 'Support', 'Air'].map((k) => `<span class="slot-pill ${v.slotsUsed[k] > v.slotsMax[k] ? 'slot-over' : ''}">${k}: ${v.slotsUsed[k]}/${v.slotsMax[k]}</span>`).join('')}
+              </div>
+            </div>
+            ${qrSvg ? `<div class="tcs-qr-col"><div class="print-qr-box">${qrSvg}</div><div class="muted" style="font-size:10px;text-align:center;margin-top:4px;">Scan Seed QR</div></div>` : ''}
+          </div>
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="audit-table">
+              <thead><tr><th>Squad</th><th>Role</th><th>Models &amp; Base</th><th>Supply</th><th>Upgrades</th><th>Minerals</th></tr></thead>
+              <tbody>
+                ${(a.units || []).map((row) => {
+                  const u = findUnit(row.unitId);
+                  if (!u) return '';
+                  const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+                  const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+                  let uCost = Number(tier.cost) || 0;
+                  const eqSet = new Set((row.upgrades || []).map((s) => s.toLowerCase()));
+                  for (const w of (u.weaponUpgrades || [])) if (eqSet.has(w.name.toLowerCase())) uCost += (row.size === 'large' && w.costL > 0) ? w.costL : w.costS;
+                  for (const ab of (u.abilityUpgrades || [])) if (eqSet.has(ab.name.toLowerCase())) uCost += (row.size === 'large' && ab.costL > 0) ? ab.costL : ab.costS;
+                  return `<tr><td><strong>${esc(u.name)}</strong></td><td>${esc(u.unitType)}</td><td>${tier.models}m · ⭕ ${esc(baseStr)}</td><td>${tier.supply}</td><td>${row.upgrades && row.upgrades.length ? esc(row.upgrades.join(', ')) : '<span class="muted">—</span>'}</td><td><strong>${uCost}</strong></td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderRosterPrintView(val) {
     const facMeta = (root.SCTMG_UNITS && root.SCTMG_UNITS.FACTION_META[activeArmy.faction]) || { resource: 'Resource', resourceShort: 'RES' };
     const seedCode = encodeSeed(activeArmy);
@@ -1424,7 +1606,8 @@
       : seedCode;
     const qrSvg = (root.SCTMG_QR && root.SCTMG_QR.renderSvg) ? root.SCTMG_QR.renderSvg(shareUrl, 86) : '';
     return `
-      <div class="card roster-sheet printable-datacards">
+      ${showCoverSheet ? renderTournamentCoverSheet(activeArmy, val, playerMeta) : ''}
+      <div class="card roster-sheet printable-datacards" style="margin-top:${showCoverSheet ? '14px' : '0'};">
         <div class="card-head">
           <div class="inline-controls" style="align-items:flex-start;">
             ${qrSvg ? `<div class="print-qr-box" title="Scan to import this StarCraft TMG army list on phone">${qrSvg}</div>` : ''}
@@ -1434,11 +1617,13 @@
               <div class="muted" style="font-size:11px;margin-top:2px;">Seed: <code>${esc(seedCode.slice(0, 42))}${seedCode.length > 42 ? '…' : ''}</code></div>
             </div>
           </div>
-          <div class="inline-controls no-print">
-            <button type="button" class="btn btn-sm ${showTokenPack ? 'btn-primary' : ''}" id="btnAbToggleTokenPack">✂️ ${showTokenPack ? 'Hide' : 'Show'} Token &amp; Cheat Sheet</button>
-            <button type="button" class="btn btn-sm" id="btnAbCopyTextList">📋 Copy Text List</button>
+          <div class="inline-controls no-print" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm ${showCoverSheet ? 'btn-primary' : ''}" id="btnAbToggleCover">📄 ${showCoverSheet ? 'Hide' : 'Show'} Cover Sheet</button>
+            <button type="button" class="btn btn-sm ${showTokenPack ? 'btn-primary' : ''}" id="btnAbToggleTokenPack">✂️ ${showTokenPack ? 'Hide' : 'Show'} Tokens &amp; Cheat Sheet</button>
+            <button type="button" class="btn btn-sm" id="btnAbCopyTextList">📋 Copy Text</button>
             <button type="button" class="btn btn-sm" id="btnAbCopySeed">🔑 Copy Seed</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btnAbPrintRoster">🖨️ Print Datacards / Save PDF</button>
+            <button type="button" class="btn btn-sm" id="btnAbPrintRoster">🖨️ Print Datacards</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnAbPrintFullPacket" title="Print Cover Sheet + Datacards + 28 Cut-Out Tokens + 1-Page Pocket Cheat Sheet as a complete PDF tournament packet!">🏆 Print Full Packet</button>
           </div>
         </div>
         <div class="card-body">
@@ -2218,14 +2403,46 @@
       if (navigator.clipboard) navigator.clipboard.writeText(seed).catch(() => {});
       if (callbacks.onToast) callbacks.onToast('🔑 Army Seed Code copied to clipboard!');
     });
+    on('btnAbToggleCover', 'click', () => { showCoverSheet = !showCoverSheet; render(); });
     on('btnAbToggleTokenPack', 'click', () => { showTokenPack = !showTokenPack; render(); });
+    on('abPlayerNameInp', 'change', (e) => { playerMeta.playerName = e.target.value; persist(); render(); });
+    on('abEventNameInp', 'change', (e) => { playerMeta.eventName = e.target.value; persist(); render(); });
     on('btnPrintTokenPackOnly', 'click', () => {
       if (typeof document !== 'undefined') document.body.classList.add('print-tokens-only');
       window.print();
       setTimeout(() => { if (typeof document !== 'undefined') document.body.classList.remove('print-tokens-only'); }, 500);
     });
     on('btnAbPrintRoster', 'click', () => { window.print(); });
+    on('btnAbPrintFullPacket', 'click', () => {
+      showCoverSheet = true;
+      showTokenPack = true;
+      render();
+      if (typeof document !== 'undefined') document.body.classList.add('print-full-packet');
+      setTimeout(() => {
+        window.print();
+        setTimeout(() => { if (typeof document !== 'undefined') document.body.classList.remove('print-full-packet'); }, 500);
+      }, 120);
+    });
     on('btnAbWishlistFilter', 'click', () => { priceWishlistOnly = !priceWishlistOnly; render(); });
+    container.querySelectorAll('[data-th-target]').forEach((inp) => inp.addEventListener('change', () => {
+      const slug = inp.dataset.thTarget;
+      const val = Number(inp.value);
+      if (Number.isFinite(val) && val > 0) {
+        targetPrices[slug] = val;
+        wishlistSlugs[slug] = true;
+      } else {
+        delete targetPrices[slug];
+      }
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast(val > 0 ? `🎯 Target Price set to $${val.toFixed(0)} — we’ll flag this box whenever ThriftHammer hits it!` : '🎯 Cleared Target Price');
+    }));
+    container.querySelectorAll('[data-shop-chk]').forEach((cb) => cb.addEventListener('change', () => {
+      const slug = cb.dataset.shopChk;
+      if (cb.checked) shopChecked[slug] = true; else delete shopChecked[slug];
+      persist();
+      render();
+    }));
     container.querySelectorAll('[data-wish-toggle]').forEach((b) => b.addEventListener('click', () => {
       const slug = b.dataset.wishToggle;
       if (wishlistSlugs[slug]) delete wishlistSlugs[slug]; else wishlistSlugs[slug] = true;
@@ -2457,6 +2674,8 @@
     optimizeSpareMinerals,
     computeMetaMatchupMatrix,
     renderTokenCheatSheetPack,
+    renderTournamentCoverSheet,
+    evaluateTargetPriceAlerts,
     calculateBaseAndMagnetList,
     PAINT_RECIPES,
     buildBudgetShoppingPlan,

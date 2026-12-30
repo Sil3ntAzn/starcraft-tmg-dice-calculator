@@ -321,6 +321,18 @@
     const surgeHint = lastSim.funnel.avgSurgeBypass > 0
       ? `⚡ Surge/Crit bypasses <strong>${lastSim.funnel.avgSurgeBypass}</strong> Armour saves on average.`
       : `ℹ️ No Surge Tag trigger against ${uB.name} (${(uB.tags || []).join(', ')}).`;
+
+    const E = root.SCTMG_ENGINE;
+    const adv = (E && E.computeBestPlayAdvisor)
+      ? E.computeBestPlayAdvisor(uA, uB, {
+          attackerOpts: aO,
+          defenderOpts: bO,
+          distance: appState.distance,
+          templateHits: appState.templateHits,
+          overrides: appState.overrides,
+        }, 320)
+      : null;
+
     el.innerHTML = `
       <div class="insight-row-flex">
         <div>
@@ -329,9 +341,51 @@
         </div>
         <button type="button" class="btn btn-sm" id="btnInsightFindCounters" title="Find the best Terran, Zerg &amp; Protoss counters against ${esc(uB.name)}!">🎯 Best Counters vs ${esc(uB.name)}</button>
       </div>
+      ${adv ? `
+        <div class="advisor-strip" id="liveCombatAdvisor">
+          <div class="advisor-left">
+            <span class="adjutant-tag">🧠 BEST PLAY RIGHT NOW</span>
+            <strong>${esc(adv.topAction.label)}</strong>
+            <span class="muted">(${esc(adv.topAction.note)})</span>
+            ${adv.bestSpend ? `<span class="advisor-spend-pill">⚡ Top Spend: <b>${esc(adv.bestSpend.label)}</b> <em>+${adv.bestSpend.deltaDmg} DMG${adv.bestSpend.deltaWipe > 0 ? ` / +${adv.bestSpend.deltaWipe}% wipe` : ''}</em></span>` : ''}
+          </div>
+          <div class="inline-controls">
+            ${adv.topAction.applyDist && adv.topAction.applyDist !== appState.distance ? `<button type="button" class="btn btn-xs btn-primary" id="btnAdvisorApplyPlay" data-adv-dist="${adv.topAction.applyDist}" data-adv-mode="${esc(adv.topAction.applyMode)}">⚡ Apply (${adv.topAction.applyDist}")</button>` : ''}
+            ${adv.bestSpend ? `<button type="button" class="btn btn-xs" id="btnAdvisorEquipSpend" data-spend-kind="${esc(adv.bestSpend.kind)}" data-spend-key="${esc(adv.bestSpend.key)}">+ Activate Buff</button>` : ''}
+          </div>
+        </div>` : ''}
     `;
     const cBtn = el.querySelector('#btnInsightFindCounters');
     if (cBtn) cBtn.addEventListener('click', () => openCounterFinderModal());
+    const apBtn = el.querySelector('#btnAdvisorApplyPlay');
+    if (apBtn) apBtn.addEventListener('click', () => {
+      const nextDist = Number(apBtn.dataset.advDist) || appState.distance;
+      const nextMode = apBtn.dataset.advMode || appState.combatMode;
+      appState.distance = Math.max(1, Math.min(24, nextDist));
+      const sl = document.getElementById('rngCombatDist');
+      const lbl = document.getElementById('lblCombatDist');
+      if (sl) sl.value = String(appState.distance);
+      if (lbl) lbl.textContent = `${appState.distance}"`;
+      if (['shooting', 'fighting', 'both'].includes(nextMode)) {
+        if (nextMode === 'both' && appState.uiMode === 'beginner') setUiMode('full', true);
+        appState.combatMode = nextMode;
+        document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === nextMode));
+      }
+      recomputeAndRender(true);
+      toast(`🧠 Applied recommended play (${appState.distance}" · ${appState.combatMode})!`);
+    });
+    const spBtn = el.querySelector('#btnAdvisorEquipSpend');
+    if (spBtn) spBtn.addEventListener('click', () => {
+      const kind = spBtn.dataset.spendKind;
+      const key = spBtn.dataset.spendKey;
+      if (kind === 'ability') {
+        appState.aOpts.activeAbilities = [...new Set([...(appState.aOpts.activeAbilities || []), key])];
+      } else if (kind === 'card') {
+        appState.aOpts.cardBoosts = [...new Set([...(appState.aOpts.cardBoosts || []), key])];
+      }
+      recomputeAndRender(true);
+      toast(`⚡ Activated recommended combat buff!`);
+    });
   }
 
   function renderKpiStrip(uA, uB, aO, bO) {

@@ -1093,4 +1093,53 @@ test('v3.2.1 Regression: Solo Skirmish prevents Flying units from Charging & Arm
   assert.ok(!abSrc.includes('window.prompt('), 'Army Builder must use inline UI instead of window.prompt() for PWA compatibility');
 });
 
+// 12. v3.3.0 Verification (Live Combat Advisor, Target-Price Alerts & Complete Tournament Packet Cover Sheet)
+test('v3.3.0 Live Combat Advisor compares Shoot vs Advance vs Charge (+IMPACT) and respects Flying restrictions', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
+  const raven = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'raven');
+
+  const adv = ENGINE.computeBestPlayAdvisor(marine, zergling, {
+    attackerOpts: { size: 'small', modelsAlive: 6, upgrades: [] },
+    defenderOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
+    distance: 10,
+  }, 300);
+  assert.ok(adv && adv.topAction && adv.topAction.effectiveDmg > 0, 'Advisor must rank a positive-damage action for Marines vs Zerglings');
+  assert.ok(adv.actions.length >= 1);
+
+  const flyAdv = ENGINE.computeBestPlayAdvisor(zergling, raven, {
+    attackerOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
+    defenderOpts: { size: 'small', modelsAlive: 1, upgrades: [] },
+    distance: 6,
+  }, 200);
+  assert.ok(!flyAdv.actions.some((a) => a.id === 'charge_melee'), 'Advisor must never recommend Charging a FLYING target');
+});
+
+test('v3.3.0 ThriftHammer Target-Price Alerts & Official Tournament Cover Sheet render accurately', () => {
+  const alertRes = ARMY.evaluateTargetPriceAlerts(PRICES_MOD.CATALOG, {
+    'starcraft-terran-starter-set': 105, // current ~$99.95 -> HIT!
+    'starcraft-siege-tank-terran-expansion-set': 40, // current ~$66.99 -> not hit yet
+  });
+  assert.equal(alertRes.trackedCount, 2);
+  assert.equal(alertRes.hitCount, 1, 'Terran Starter Set under $105 target must trigger HIT');
+  assert.equal(alertRes.alerts[0].hit, true, 'Hit alerts must sort first');
+
+  const army = {
+    name: 'Koprulu GT Force',
+    faction: 'Terran',
+    mineralLimit: 1000,
+    gasLimit: 100,
+    factionCardId: CARDS_MOD.FACTION_CARDS.find((c) => c.faction === 'Terran').id,
+    tacticalCardIds: [],
+    units: [
+      { uid: 't1', unitId: 'jim_raynor', size: 'small', upgrades: [] },
+      { uid: 't2', unitId: 'marine', size: 'large', upgrades: [] },
+    ],
+  };
+  const val = ARMY.validateArmy(army);
+  const coverHtml = ARMY.renderTournamentCoverSheet(army, val, { playerName: 'Commander Raynor', eventName: 'Koprulu GT' });
+  assert.ok(coverHtml.includes('Tournament Roster Cover Sheet') && coverHtml.includes('Commander Raynor') && coverHtml.includes('Koprulu GT'));
+  assert.ok(coverHtml.includes('Vespene Gas (Priority #1)'), 'Cover sheet must highlight Organised Play Priority tiebreaker');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
