@@ -1281,7 +1281,7 @@ html[data-theme="light"] .base-svg-wrap code { background: rgba(255, 255, 255, 0
 }
 
 @media (max-width: 720px) {
-  .app-shell { padding: 8px 8px calc(78px + env(safe-area-inset-bottom, 0px)); }
+  .app-shell { padding: 8px 8px calc(92px + env(safe-area-inset-bottom, 0px)); }
   .app-view-tabs { display: none; }
   .top-bar { padding: 8px 10px; }
   .top-utility-actions { gap: 4px; }

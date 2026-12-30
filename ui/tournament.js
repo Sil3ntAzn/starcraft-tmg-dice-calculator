@@ -134,7 +134,8 @@
    * and assigning odd-player Bye to the lowest-ranked player who has not received a Bye yet.
    */
   function generateSwissPairings(players, pastRounds) {
-    const standings = computeStandings(players, pastRounds);
+    const droppedIds = new Set((players || []).filter((p) => p && p.dropped).map((p) => p.id));
+    const standings = computeStandings(players, pastRounds).filter((s) => !droppedIds.has(s.id));
     if (standings.length < 2) return [];
 
     const playedPairs = new Set();

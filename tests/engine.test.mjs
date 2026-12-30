@@ -1445,4 +1445,38 @@ test('v4.0.2 Commander Puzzles match exact official sc-units.js stats & engine c
   assert.equal(byId('zergling').small.models, 12);
 });
 
+test('v4.0.4 Part 7.1.1 Elevation Dead Zone & Close Quarters, Swiss dropped-player exclusion & Beginner Academy stats', () => {
+  const TMAP = require('../ui/tactical-map.js');
+  const TOURN = require('../ui/tournament.js');
+  const HTP = require('../ui/how-to-play.js');
+
+  // 1. Elevation Dead Zone (High Ground S3 -> Ground model within 1" of cliff base, >3" away => BLOCKED)
+  const cliff = { id: 'hg1', kind: 'highground', label: 'Cliff', x: 10, y: 10, w: 8, h: 8, rot: 0, size: 3 };
+  const dzBlocked = TMAP.evaluate2dLos({ x: 8, y: 10, size: 2, flying: false }, { x: 14.5, y: 10, size: 1, flying: false }, [cliff]);
+  assert.equal(dzBlocked.blocked, true, 'Ground model within 1" of cliff base (>3" away) must be blocked by Elevation Dead Zone');
+  assert.equal(dzBlocked.reason, 'ELEVATION_DEAD_ZONE');
+
+  // 2. Close Quarters override (High Ground S3 -> Ground model within 1" of cliff base AND <=3" away => VISIBLE)
+  const cqVisible = TMAP.evaluate2dLos({ x: 13.0, y: 10, size: 2, flying: false }, { x: 14.5, y: 10, size: 1, flying: false }, [cliff]);
+  assert.equal(cqVisible.visible, true, 'Close Quarters (<=3" apart) must override Elevation Dead Zone');
+  assert.equal(cqVisible.closeQuarters, true);
+
+  // 3. Swiss Tournament excludes dropped players from new pairings
+  const pList = [
+    { id: 'p1', name: 'Raynor', faction: 'Terran', dropped: false },
+    { id: 'p2', name: 'DroppedPlayer', faction: 'Zerg', dropped: true },
+    { id: 'p3', name: 'Artanis', faction: 'Protoss', dropped: false },
+  ];
+  const r1 = TOURN.generateSwissPairings(pList, []);
+  assert.equal(r1.length, 1, 'With 2 active + 1 dropped player, only 1 match should be generated (no BYE for dropped player)');
+  assert.ok(!r1.some((m) => m.p1Id === 'p2' || m.p2Id === 'p2'), 'Dropped player must never be paired');
+
+  // 4. Beginner Academy official Zealot/Marauder/Immortal stat alignment
+  const q6 = HTP.JUDGE_QUIZ[5];
+  assert.ok(q6.q.includes('HP 4, SHLD 3'), 'Judge Quiz Q6 must cite official Zealot HP 4, SHLD 3');
+  const stubEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  HTP.renderInto(stubEl, 'combat', {});
+  assert.ok(stubEl.innerHTML.includes('8 HP + 6 SHLD'), 'Chapter 3 Protoss Shields quickie must cite Immortal 8 HP + 6 SHLD');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

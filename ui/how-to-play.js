@@ -88,16 +88,16 @@
       explain: 'Objectives in StarCraft TMG are Sticky! An opponent must have strictly MORE Supply within 3" to steal control from you.',
     },
     {
-      q: 'A fresh Protoss Zealot squad (HP 2, SHLD 2) suffers 3 total unsaved Damage from one attack. What is the result?',
+      q: 'A fresh Protoss Zealot squad (HP 4, SHLD 3) suffers 5 total unsaved Damage from one attack. What is the result?',
       options: [
         '1 Zealot dies and 1 damage carries over to the next model',
-        'First Zealot absorbs 2 Shield + 1 HP (stays alive with 1 HP left) and the unit loses Shielded Status',
-        'The 2 Shield blocks the entire attack and resets next round',
+        'First Zealot absorbs 3 Shield + 2 HP (stays alive with 2 HP left) and the unit loses Shielded Status',
+        'The 3 Shield blocks the entire attack and resets next round',
         'Shields only work against Ranged attacks, so 1 Zealot dies',
       ],
       answerIdx: 1,
       ruleRef: 'Part 5.1 (Shields & Shielded Status)',
-      explain: 'Shields add directly onto the 1st model’s HP pool (2+2 = 4 effective HP). Once cumulative damage exceeds SHLD (3 > 2), the squad loses its Shielded Status (cannot be restored by HEAL).',
+      explain: 'Shields add directly onto the 1st model’s HP pool (4+3 = 7 effective HP). Once cumulative damage exceeds SHLD (5 > 3), the squad loses its Shielded Status (cannot be restored by HEAL).',
     },
     {
       q: 'Your 9-Marine squad (2 Supply) loses 3 models mid-round, dropping to 6 models (1 Supply). When does your Available Supply Pool update?',
@@ -343,7 +343,7 @@
       const surge = Math.floor(Math.random() * 3) + 1;
       const matches = targetKind === 'light';
       const bypassed = matches ? Math.min(hits, surge) : 0;
-      const armTN = targetKind === 'light' ? 6 : 3;
+      const armTN = targetKind === 'light' ? 6 : 4;
       const armCount = Math.max(0, hits - bypassed);
       const armRolls = Array.from({ length: armCount }, () => Math.floor(Math.random() * 6) + 1);
       const saved = armRolls.filter((r) => r >= armTN).length;
@@ -667,7 +667,7 @@
                 <button type="button" class="btn btn-xs ${diceDemo.targetKind === 'armoured' ? 'btn-primary' : ''}" id="btnDemoArmoured">🛡️ Shoot Armoured Marauders (No Match)</button>
               </div>
             </div>
-            <p style="font-size:12.5px;margin:0 0 8px;">6 Terran Marines fire C-14 Rifles (<strong>12D6 hitting on 3+</strong> · <code>Surge: Light (D3)</code>) into <strong>${diceDemo.targetKind === 'light' ? 'Light Zerglings (ARM 6+)' : 'Armoured Marauders (ARM 3+)'}</strong>:</p>
+            <p style="font-size:12.5px;margin:0 0 8px;">6 Terran Marines fire C-14 Rifles (<strong>12D6 hitting on 3+</strong> · <code>Surge: Light (D3)</code>) into <strong>${diceDemo.targetKind === 'light' ? 'Light Zerglings (ARM 6+)' : 'Armoured Marauders (ARM 4+)'}</strong>:</p>
             <div class="htp-demo-pools">
               <div>
                 <div class="pool-title">1. Attack (${diceDemo.hits}/12 Hits · Surge D3 = ${diceDemo.surge})</div>
@@ -692,7 +692,7 @@
           <div class="guide-step">
             <h4>💠 Special Case Quickies: Protoss Shields &amp; Templates</h4>
             <ul class="guide-list">
-              <li><strong>Protoss Plasma Shields (<code>SHLD</code>):</strong> Add <code>SHLD</code> onto the 1st model's HP (e.g., an Immortal with 6 HP + 4 SHLD takes 10 damage to kill!). The moment cumulative damage exceeds <code>SHLD</code> (5+ dmg), its <strong>Shielded</strong> status breaks.</li>
+              <li><strong>Protoss Plasma Shields (<code>SHLD</code>):</strong> Add <code>SHLD</code> onto the 1st model's HP (e.g., an Immortal with 8 HP + 6 SHLD takes 14 damage to kill!). The moment cumulative damage exceeds <code>SHLD</code> (7+ dmg), its <strong>Shielded</strong> status breaks.</li>
               <li><strong>Blast (<code>BT</code>) &amp; Flamer (<code>FT</code>) Templates:</strong> Never roll a Surge Die — the Surge bypass equals the number of models covered under the template in the Main Target unit!</li>
             </ul>
           </div>
@@ -1034,7 +1034,7 @@
       bodyEl.querySelectorAll('[data-htp-chk]').forEach((inp) => inp.addEventListener('change', () => {
         if (inp.checked) checklistDone.add(inp.dataset.htpChk);
         else checklistDone.delete(inp.dataset.htpChk);
-        render(activeTab);
+        render(activeTab, true);
       }));
 
       // Judge Quiz answers & reset

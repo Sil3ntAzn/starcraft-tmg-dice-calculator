@@ -213,36 +213,54 @@
     let flyingIgnoredTerrain = false;
     const hitPieces = [];
 
-    for (const p of terrain) {
-      if (p === standA && p === standB) continue;
-      if (!segmentIntersectsPiece(modelA, modelB, p)) continue;
-      const tSize = getTerrainSize(p);
-      hitPieces.push({ id: p.id, label: p.label || p.kind, size: tSize });
-
-      if (flyA || flyB) {
-        if (tSize >= Math.max(effSizeA, effSizeB)) flyingIgnoredTerrain = true;
-        continue;
-      }
-
-      // Full Cover check (neither model standing on top of this obstacle)
-      if (p !== standA && p !== standB && tSize >= Math.max(effSizeA, effSizeB)) {
-        blocked = true;
-        reason = 'FULL_COVER';
-        break;
-      }
-
-      // Direct Cover check (within 1" of terrain whose Size >= that model's Effective Size)
-      if (p !== standA && p !== standB) {
-        const dA = distPointToPiece(modelA, p);
-        const dB = distPointToPiece(modelB, p);
-        if (dA <= 1.0 && dB <= 1.0 && dist <= 3.0) {
+    // Official Part 7.1.1 Elevation Dead Zone: High Ground (Size 3+) <-> Ground-Level model within 1" of same cliff base
+    if (!flyA && !flyB) {
+      const dz = (standA && elevA >= 3 && elevB === 0)
+        ? { hg: standA, low: modelB }
+        : ((standB && elevB >= 3 && elevA === 0) ? { hg: standB, low: modelA } : null);
+      if (dz && distPointToPiece(dz.low, dz.hg) <= 1.0) {
+        if (dist <= 3.0) {
           closeQuarters = true;
+        } else {
+          blocked = true;
+          reason = 'ELEVATION_DEAD_ZONE';
+          hitPieces.push({ id: dz.hg.id, label: dz.hg.label || dz.hg.kind, size: getTerrainSize(dz.hg) });
+        }
+      }
+    }
+
+    if (!blocked) {
+      for (const p of terrain) {
+        if (p === standA && p === standB) continue;
+        if (!segmentIntersectsPiece(modelA, modelB, p)) continue;
+        const tSize = getTerrainSize(p);
+        hitPieces.push({ id: p.id, label: p.label || p.kind, size: tSize });
+
+        if (flyA || flyB) {
+          if (tSize >= Math.max(effSizeA, effSizeB)) flyingIgnoredTerrain = true;
           continue;
         }
-        if ((dA <= 1.0 && tSize >= effSizeA) || (dB <= 1.0 && tSize >= effSizeB)) {
+
+        // Full Cover check (neither model standing on top of this obstacle)
+        if (p !== standA && p !== standB && tSize >= Math.max(effSizeA, effSizeB)) {
           blocked = true;
-          reason = 'DIRECT_COVER';
+          reason = 'FULL_COVER';
           break;
+        }
+
+        // Direct Cover check (within 1" of terrain whose Size >= that model's Effective Size)
+        if (p !== standA && p !== standB) {
+          const dA = distPointToPiece(modelA, p);
+          const dB = distPointToPiece(modelB, p);
+          if (dA <= 1.0 && dB <= 1.0 && dist <= 3.0) {
+            closeQuarters = true;
+            continue;
+          }
+          if ((dA <= 1.0 && tSize >= effSizeA) || (dB <= 1.0 && tSize >= effSizeB)) {
+            blocked = true;
+            reason = 'DIRECT_COVER';
+            break;
+          }
         }
       }
     }
@@ -252,12 +270,14 @@
       summary = `✖ BLOCKED (Full Cover · ${dist}") — Terrain Size ≥ max Eff. Size (${Math.max(effSizeA, effSizeB)}) blocks LoS!`;
     } else if (blocked && reason === 'DIRECT_COVER') {
       summary = `✖ BLOCKED (Direct Cover · ${dist}") — Model within 1" behind terrain of Size ≥ Effective Size!`;
+    } else if (blocked && reason === 'ELEVATION_DEAD_ZONE') {
+      summary = `✖ BLOCKED (Elevation Dead Zone · ${dist}") — Ground model within 1" of High Ground cliff base (>3" away)!`;
     } else if (targetHighGroundEvade) {
       summary = `⛰️ VISIBLE + HIGH GROUND EVADE (${dist}") — Target on Size 3+ cliff gets EVADE vs lower ranged attacks!`;
     } else if (flyingIgnoredTerrain) {
       summary = `✈️ VISIBLE (${dist}") — Flying unit ignores Full & Direct Cover terrain!`;
     } else if (closeQuarters) {
-      summary = `⚔️ VISIBLE (Close Quarters · ${dist}") — Both units within 1" of terrain & 3" of each other (ignores Direct Cover)!`;
+      summary = `⚔️ VISIBLE (Close Quarters · ${dist}") — Both units within 1" of terrain & 3" of each other (ignores Direct Cover & Dead Zone)!`;
     }
 
     return {
@@ -672,6 +692,16 @@
     const measuredDist = (placedA && placedB)
       ? Math.max(1, Math.round(Math.hypot(placedB.x - placedA.x, placedB.y - placedA.y) - (placedA.radiusIn || 0.63) - (placedB.radiusIn || 0.63)))
       : null;
+    const losEval = mapState.tool === 'los' ? evaluate2dLos(mapState.losA, mapState.losB, mapState.pieces) : null;
+    const rulerDist = (mapState.tool === 'ruler' && mapState.rulerA && mapState.rulerB)
+      ? Math.max(1, Math.min(24, Math.round(Math.hypot(mapState.rulerB.x - mapState.rulerA.x, mapState.rulerB.y - mapState.rulerA.y))))
+      : null;
+    const quickArenaDist = (placedA && placedB)
+      ? measuredDist
+      : (losEval ? Math.max(1, Math.min(24, Math.round(losEval.distanceInches))) : rulerDist);
+    const quickArenaLabel = (placedA && placedB)
+      ? `⚔️ Send to Arena (${measuredDist}"${tplSum.maxHits > 0 ? ` · ${tplSum.maxHits} hits` : ''})`
+      : (quickArenaDist != null ? `⚔️ Send Measured Shot (${quickArenaDist}"${losEval && losEval.targetHighGroundEvade ? ' · High Ground' : ''})` : '');
     return `
       <div class="card">
         <div class="card-head">
@@ -687,7 +717,7 @@
             <select id="mapModeSel" class="input-sm">
               ${Object.entries(BOARD_SIZES).map(([k, v]) => `<option value="${k}" ${mapState.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}
             </select>
-            ${(placedA && placedB) ? `<button type="button" id="btnMapSendArena" class="btn btn-sm btn-primary" title="Launch Dice Arena with ${esc(placedA.label)} vs ${esc(placedB.label)} at ${measuredDist}&quot;${tplSum.maxHits > 0 ? ` (${tplSum.maxHits} template hits)` : ''}!">⚔️ Send to Arena (${measuredDist}"${tplSum.maxHits > 0 ? ` · ${tplSum.maxHits} hits` : ''})</button>` : ''}
+            ${quickArenaLabel ? `<button type="button" id="btnMapSendArena" class="btn btn-sm btn-primary" title="Send measured tabletop shot to the HD-2D Dice Arena!">${quickArenaLabel}</button>` : ''}
             <button type="button" id="btnMapPng" class="btn btn-sm">📸 PNG</button>
           </div>
         </div>
@@ -747,6 +777,7 @@
                   </div>
                   <div class="inline-controls">
                     <button type="button" class="btn btn-xs" id="btnLosDemoHg">⛰️ Test High Ground</button>
+                    <button type="button" class="btn btn-xs" id="btnLosDemoDeadZone">📐 Test Dead Zone</button>
                     <button type="button" class="btn btn-xs" id="btnLosDemoBlock">🧱 Test Full Cover</button>
                   </div>
                 </div>
@@ -1055,6 +1086,14 @@
       mapState.losB = { x: wall ? Math.min(50, wall.x + 7) : 25, y: wall ? wall.y : 18, size: 2, flying: false, label: 'Target B' };
       render();
     });
+    const btnDemoDz = container.querySelector('#btnLosDemoDeadZone');
+    if (btnDemoDz) btnDemoDz.addEventListener('click', () => {
+      const hg = mapState.pieces.find((p) => p.kind === 'highground');
+      const hw = ((hg && hg.w) || 8) * 0.5;
+      mapState.losA = { x: hg ? Math.max(2, hg.x - Math.min(2.5, hw * 0.6)) : 12, y: hg ? hg.y : 10, size: 2, flying: false, label: 'Shooter A' };
+      mapState.losB = { x: hg ? Math.min(BOARD_SIZES[mapState.mode].w - 1, hg.x + hw + 0.6) : 17.6, y: hg ? hg.y : 10, size: 1, flying: false, label: 'Target B' };
+      render();
+    });
 
     const dropUnitSel = container.querySelector('#mapDropUnitSel');
     if (dropUnitSel) dropUnitSel.addEventListener('change', (e) => { mapState.dropUnitId = e.target.value; });
@@ -1066,16 +1105,38 @@
     if (btnSendArena) btnSendArena.addEventListener('click', () => {
       const placedA = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'A');
       const placedB = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'B');
-      if (!placedA || !placedB) return;
-      const dist = Math.max(1, Math.min(24, Math.round(Math.hypot(placedB.x - placedA.x, placedB.y - placedA.y) - (placedA.radiusIn || 0.63) - (placedB.radiusIn || 0.63))));
       const tplSum = getTemplateHitSummary(mapState.pieces);
-      if (callbacks.onSendMeasuredToArena) {
-        callbacks.onSendMeasuredToArena({
-          unitAId: placedA.unitId,
-          unitBId: placedB.unitId,
-          distance: dist,
-          templateHits: tplSum.maxHits > 0 ? tplSum.maxHits : null,
-        });
+      if (placedA && placedB) {
+        const dist = Math.max(1, Math.min(24, Math.round(Math.hypot(placedB.x - placedA.x, placedB.y - placedA.y) - (placedA.radiusIn || 0.63) - (placedB.radiusIn || 0.63))));
+        if (callbacks.onSendMeasuredToArena) {
+          callbacks.onSendMeasuredToArena({
+            unitAId: placedA.unitId,
+            unitBId: placedB.unitId,
+            distance: dist,
+            templateHits: tplSum.maxHits > 0 ? tplSum.maxHits : null,
+          });
+        }
+        return;
+      }
+      if (mapState.tool === 'los') {
+        const los = evaluate2dLos(mapState.losA, mapState.losB, mapState.pieces);
+        if (callbacks.onSendMeasuredToArena) {
+          callbacks.onSendMeasuredToArena({
+            distance: Math.max(1, Math.min(24, Math.round(los.distanceInches))),
+            templateHits: tplSum.maxHits > 0 ? tplSum.maxHits : null,
+            bHighGround: Boolean(los.targetHighGroundEvade),
+          });
+        }
+        return;
+      }
+      if (mapState.tool === 'ruler' && mapState.rulerA && mapState.rulerB) {
+        const dist = Math.max(1, Math.min(24, Math.round(Math.hypot(mapState.rulerB.x - mapState.rulerA.x, mapState.rulerB.y - mapState.rulerA.y))));
+        if (callbacks.onSendMeasuredToArena) {
+          callbacks.onSendMeasuredToArena({
+            distance: dist,
+            templateHits: tplSum.maxHits > 0 ? tplSum.maxHits : null,
+          });
+        }
       }
     });
 
@@ -1217,7 +1278,11 @@
     loadCustom();
     if (!globalPointerBound && typeof window !== 'undefined') {
       globalPointerBound = true;
-      window.addEventListener('pointerup', () => { dragId = null; });
+      window.addEventListener('pointerup', () => {
+        if (!dragId) return;
+        dragId = null;
+        if (subTab === 'editor') render();
+      });
     }
     render();
   }

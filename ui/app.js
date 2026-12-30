@@ -105,7 +105,7 @@
     const btn = document.getElementById('btnThemeToggle');
     if (!btn) return;
     const th = document.documentElement.getAttribute('data-theme') || appState.theme || 'dark';
-    const icon = th === 'light' ? '☀️' : (th === 'oled' ? '🖤' : '🌙');
+    const icon = th === 'light' ? '☀️' : (th === 'oled' ? '✨' : '🌙');
     const lbl = th === 'light' ? 'Light' : (th === 'oled' ? 'OLED' : 'Dark');
     btn.textContent = icon;
     btn.title = `Theme: ${lbl} (click to cycle Dark / OLED / Light)`;
@@ -115,18 +115,27 @@
   function loadPersistedSettings() {
     try {
       const ph = localStorage.getItem(PHOTOS_KEY);
-      if (ph) appState.customPhotos = JSON.parse(ph);
+      if (ph) {
+        const parsedPh = JSON.parse(ph);
+        if (parsedPh && typeof parsedPh === 'object' && !Array.isArray(parsedPh)) appState.customPhotos = parsedPh;
+      }
     } catch { /* ignore */ }
     try {
       const ov = localStorage.getItem(OVERRIDES_KEY);
-      if (ov) appState.overrides = { ...appState.overrides, ...JSON.parse(ov) };
+      if (ov) {
+        const parsedOv = JSON.parse(ov);
+        if (parsedOv && typeof parsedOv === 'object' && !Array.isArray(parsedOv)) appState.overrides = { ...appState.overrides, ...parsedOv };
+      }
     } catch { /* ignore */ }
     try {
       const um = localStorage.getItem(UI_MODE_KEY);
       if (um === 'beginner' || um === 'full') appState.uiMode = um;
       appState.welcomeDismissed = localStorage.getItem(WELCOME_KEY) === '1';
       const sm = localStorage.getItem(SAVED_MATCHUPS_KEY);
-      if (sm) appState.savedMatchups = JSON.parse(sm);
+      if (sm) {
+        const parsedSm = JSON.parse(sm);
+        if (Array.isArray(parsedSm)) appState.savedMatchups = parsedSm;
+      }
       const savedTheme = localStorage.getItem(THEME_KEY);
       if (savedTheme === 'dark' || savedTheme === 'oled' || savedTheme === 'light') {
         appState.theme = savedTheme;
@@ -2920,18 +2929,19 @@
           switchView('scoreboard');
           toast(`🏆 Loaded mission "${m.name}" into Live Scoreboard!`);
         },
-        onSendMeasuredToArena: ({ unitAId, unitBId, distance, templateHits }) => {
-          appState.unitAId = unitAId;
-          appState.unitBId = unitBId;
+        onSendMeasuredToArena: ({ unitAId, unitBId, distance, templateHits, bHighGround }) => {
+          if (unitAId && getUnits().some((u) => u.id === unitAId)) appState.unitAId = unitAId;
+          if (unitBId && getUnits().some((u) => u.id === unitBId)) appState.unitBId = unitBId;
           appState.distance = Math.max(1, Math.min(24, Number(distance) || 10));
           if (templateHits != null && templateHits > 0) appState.templateHits = templateHits;
+          if (typeof bHighGround === 'boolean') appState.bOpts.highGround = bHighGround;
           const sl = document.getElementById('rngCombatDist');
           const lbl = document.getElementById('lblCombatDist');
           if (sl) sl.value = String(appState.distance);
           if (lbl) lbl.textContent = `${appState.distance}"`;
           switchView('arena');
           recomputeAndRender(true);
-          toast(`📐 Sent measured tabletop shot (${appState.distance}"${templateHits ? ` · ${templateHits} template hits` : ''}) to Dice Arena!`);
+          toast(`📐 Sent measured tabletop shot (${appState.distance}"${templateHits ? ` · ${templateHits} template hits` : ''}${bHighGround ? ' · High Ground Evade' : ''}) to Dice Arena!`);
         },
       });
     }

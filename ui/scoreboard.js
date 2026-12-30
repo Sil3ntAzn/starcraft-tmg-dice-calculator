@@ -998,9 +998,14 @@
     on('btnSbRollMatch', rollRandomMatch);
     on('btnSbUndo', () => {
       if (!undoStack.length) return;
-      state = JSON.parse(undoStack.pop());
-      saveState(true);
-      render();
+      try {
+        const prev = JSON.parse(undoStack.pop());
+        if (prev && typeof prev === 'object') {
+          state = prev;
+          saveState(true);
+          render();
+        }
+      } catch { /* ignore corrupted undo entry */ }
     });
     on('btnSbReset', () => {
       pushUndo();
