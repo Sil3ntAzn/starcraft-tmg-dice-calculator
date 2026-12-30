@@ -264,7 +264,18 @@ html[data-theme="light"] .die-miss { background: #f1f5f9; color: #475569; border
 html[data-theme="light"] .die-save, html[data-theme="light"] .face-save { background: rgba(2, 132, 199, 0.15); color: #0369a1; border-color: #0284c7; }
 html[data-theme="light"] .die-tough { background: rgba(13, 148, 136, 0.16); color: #0f766e; border-color: #0d9488; }
 html[data-theme="light"] .die-evade, html[data-theme="light"] .face-evade { background: rgba(147, 51, 234, 0.15); color: #6b21a8; border-color: #9333ea; }
-html[data-theme="light"] .die-fail { background: rgba(220, 38, 38, 0.14); color: #b91c1c; border-color: #dc2626; }
+html[data-theme="light"] .die-fail, html[data-theme="light"] .face-fail { background: rgba(220, 38, 38, 0.14); color: #b91c1c; border-color: #dc2626; }
+html[data-theme="light"] .valid-ok,
+html[data-theme="light"] .discount-badge,
+html[data-theme="light"] .model-dot.alive { background: rgba(21, 128, 61, 0.12); color: #15803d; border-color: #16a34a; }
+html[data-theme="light"] .valid-err { background: rgba(220, 38, 38, 0.12); color: #b91c1c; border-color: #dc2626; }
+html[data-theme="light"] .price-best,
+html[data-theme="light"] .stock-in,
+html[data-theme="light"] .pct-off,
+html[data-theme="light"] .th-kpi strong { color: #15803d; }
+html[data-theme="light"] .th-kpi-starter strong { color: #b45309; }
+html[data-theme="light"] .shield-badge { color: #0369a1; }
+html[data-theme="light"] .saved-preset-del:hover { background: rgba(220, 38, 38, 0.16); color: #b91c1c; }
 .surge-pill { display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
 .surge-active { background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid #eab308; }
 .surge-inactive { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
