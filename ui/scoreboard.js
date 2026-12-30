@@ -1,0 +1,549 @@
+/**
+ * StarCraft TMG — Live Game-Day Tabletop Scoreboard, Phone-to-Phone QR Sync,
+ * Hidden Simultaneous Roster Reveal (Priority Check), 4-Phase Alternating-Activation Tracker,
+ * Dynamic Supply Pool Meter, Sticky Mission Markers, Chess Clocks, Career Match History,
+ * Live Fast Roller, Global Ranking Leaderboard & UNN Official Patch Changelogs!
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(typeof globalThis !== 'undefined' ? globalThis : root);
+  } else {
+    root.SCTMG_SCOREBOARD = factory(root);
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
+  'use strict';
+
+  const STATE_KEY = 'sctmg_scoreboard_v1';
+  const HISTORY_KEY = 'sctmg_match_history_v1';
+  const PHASES = ['1. Movement', '2. Assault', '3. Combat', '4. Scoring & Cleanup'];
+  const RES_LABELS = { Terran: 'Command Points (CP)', Zerg: 'Biomass (BM)', Protoss: 'Psionic Energy (PE)' };
+
+  let container = null;
+  let callbacks = {};
+  let subTab = 'match'; // match | roller | community | history
+  let syncSession = null;
+  let syncStatus = { status: 'disconnected', roomCode: '', message: 'Offline / Local' };
+  let clockTimer = null;
+  let undoStack = [];
+  let history = [];
+
+  let state = {
+    round: 1,
+    maxRounds: 5,
+    phaseIdx: 0,
+    firstPlayer: 'P1',
+    missionId: '',
+    missionName: 'Standard Skirmish',
+    deploymentName: 'GAUNTLET',
+    startingSupply: 6,
+    extraSupplyPerRound: 2,
+    markers: [
+      { id: 1, label: 'M1 (Red)', owner: 'P1', activated: true },
+      { id: 2, label: 'M2 (Blue)', owner: 'P2', activated: true },
+      { id: 3, label: 'M3 (Red)', owner: 'P1', activated: true },
+      { id: 4, label: 'M4 (Blue)', owner: 'P2', activated: true },
+      { id: 5, label: 'M5 (Center)', owner: 'Neutral', activated: true },
+    ],
+    p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false },
+    p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false },
+    activeClock: null, // 'P1' | 'P2' | null
+    priorityResult: null,
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function loadStorage() {
+    try {
+      const raw = localStorage.getItem(STATE_KEY);
+      if (raw) state = { ...state, ...JSON.parse(raw) };
+    } catch { /* ignore */ }
+    try {
+      const h = localStorage.getItem(HISTORY_KEY);
+      if (h) history = JSON.parse(h);
+    } catch { history = []; }
+  }
+
+  function saveState(broadcast) {
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+    if (broadcast !== false && syncSession) {
+      syncSession.publish({ kind: 'sb_state', state });
+    }
+    if (callbacks.onBadgeUpdate) {
+      callbacks.onBadgeUpdate(`Rd ${state.round} · ${state.p1.vp}–${state.p2.vp}`);
+    }
+  }
+
+  function pushUndo() {
+    undoStack.push(JSON.stringify(state));
+    if (undoStack.length > 15) undoStack.shift();
+  }
+
+  function getSupplyPoolForRound(roundNum) {
+    if (roundNum >= state.maxRounds) return Infinity; // Final Round: Unlimited Supply!
+    return state.startingSupply + (Math.max(1, roundNum) - 1) * state.extraSupplyPerRound;
+  }
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function startClockLoop() {
+    if (clockTimer) clearInterval(clockTimer);
+    clockTimer = setInterval(() => {
+      if (!state.activeClock) return;
+      const key = state.activeClock === 'P1' ? 'p1' : 'p2';
+      if (state[key].clockSec > 0) {
+        state[key].clockSec--;
+        const el = container && container.querySelector(`#sbClock${state.activeClock}`);
+        if (el) el.textContent = formatClock(state[key].clockSec);
+      }
+    }, 1000);
+  }
+
+  function loadMission(mission) {
+    if (!mission) return;
+    pushUndo();
+    state.missionId = mission.id || '';
+    state.missionName = mission.name || 'Mission';
+    state.maxRounds = Number(mission.gameLength) || 5;
+    state.startingSupply = Number(mission.startingSupply) || 6;
+    const exM = String(mission.extraSupply || '2').match(/(\d+)/);
+    state.extraSupplyPerRound = exM ? parseInt(exM[1], 10) : 2;
+    saveState(true);
+    render();
+  }
+
+  function rollRandomMatch() {
+    const ms = (root.SCTMG_MISSIONS_MAPS && root.SCTMG_MISSIONS_MAPS.OFFICIAL_MISSIONS) || [];
+    const ds = (root.SCTMG_MISSIONS_MAPS && root.SCTMG_MISSIONS_MAPS.OFFICIAL_DEPLOYMENTS) || [];
+    pushUndo();
+    if (ms.length) {
+      const m = ms[Math.floor(Math.random() * ms.length)];
+      loadMission(m);
+    }
+    if (ds.length) {
+      const d = ds[Math.floor(Math.random() * ds.length)];
+      state.deploymentName = d.name;
+    }
+    saveState(true);
+    render();
+    if (callbacks.onToast) callbacks.onToast(`🎲 Rolled Match: ${state.missionName} on ${state.deploymentName}!`);
+  }
+
+  function connectRoom(roomCode) {
+    if (!root.SCTMG_LIVE_SYNC) return;
+    if (syncSession) syncSession.disconnect();
+    const code = root.SCTMG_LIVE_SYNC.normalizeRoomCode(roomCode) || root.SCTMG_LIVE_SYNC.generateRoomCode();
+    syncSession = root.SCTMG_LIVE_SYNC.createSession(code, {
+      onStatus: (st) => {
+        syncStatus = st;
+        render();
+      },
+      onState: (msg) => {
+        if (msg && msg.kind === 'sb_state' && msg.state) {
+          state = { ...state, ...msg.state };
+          saveState(false);
+          render();
+        }
+      },
+    });
+    syncSession.publish({ kind: 'sb_state', state });
+    render();
+  }
+
+  function renderMatchTab() {
+    const pool = getSupplyPoolForRound(state.round);
+    const poolLabel = pool === Infinity ? '∞ (Final Round Unlimited)' : String(pool);
+    const p1Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p1.supplyOnBoard);
+    const p2Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p2.supplyOnBoard);
+
+    const renderPlayer = (key, tag) => {
+      const p = state[key];
+      const avail = tag === 'P1' ? p1Avail : p2Avail;
+      return `
+        <div class="sb-player-card faction-border-${p.faction.toLowerCase()}">
+          <div class="sb-player-head">
+            <input type="text" class="input-sm sb-name-inp" data-sb-field="${key}.name" value="${esc(p.name)}" />
+            <select class="input-sm" data-sb-field="${key}.faction">
+              ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${p.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
+            </select>
+            ${state.firstPlayer === tag ? '<span class="unique-pill">⭐ FIRST PLAYER</span>' : `<button type="button" class="btn btn-xs" data-sb-first="${tag}">Take 1st</button>`}
+          </div>
+
+          <div class="sb-big-counters">
+            <div class="sb-counter">
+              <span>🏆 Victory Points</span>
+              <div class="sb-step-row">
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.vp|-1">−</button>
+                <strong class="sb-val-big">${p.vp}</strong>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.vp|1">+</button>
+              </div>
+            </div>
+            <div class="sb-counter">
+              <span>⚡ ${RES_LABELS[p.faction] || 'Resource'}</span>
+              <div class="sb-step-row">
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.resource|-1">−</button>
+                <strong class="sb-val-big">${p.resource}</strong>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.resource|1">+</button>
+              </div>
+            </div>
+            <div class="sb-counter">
+              <span>📦 Supply On Board (Avail: <b>${avail}</b>)</span>
+              <div class="sb-step-row">
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1">−</button>
+                <strong class="sb-val-big">${p.supplyOnBoard}</strong>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.supplyOnBoard|1">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-clock-row">
+            <span class="sb-clock-readout ${state.activeClock === tag ? 'clock-running' : ''}" id="sbClock${tag}">⏱️ ${formatClock(p.clockSec)}</span>
+            <button type="button" class="btn btn-xs ${state.activeClock === tag ? 'btn-primary' : ''}" data-sb-clock="${tag}">${state.activeClock === tag ? '⏸ Pause' : '▶ Start Clock'}</button>
+          </div>
+        </div>
+      `;
+    };
+
+    const joinUrl = syncSession && typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?v=scoreboard&room=${encodeURIComponent(syncSession.roomCode)}`
+      : '';
+
+    return `
+      <div class="card sb-top-card">
+        <div class="sb-round-bar">
+          <div>
+            <strong>Round ${state.round} / ${state.maxRounds}</strong> · Supply Pool: <strong class="txt-accent">${poolLabel}</strong>
+            <div class="muted" style="font-size:12px;">Mission: <strong>${esc(state.missionName)}</strong> · Deployment: <strong>${esc(state.deploymentName)}</strong></div>
+          </div>
+          <div class="tab-strip">
+            ${PHASES.map((ph, idx) => `<button type="button" class="tab-btn ${state.phaseIdx === idx ? 'active' : ''}" data-sb-phase="${idx}">${ph}</button>`).join('')}
+          </div>
+          <div class="inline-controls">
+            <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
+            <button type="button" id="btnSbRollMatch" class="btn btn-sm">🎲 Roll Match</button>
+            <button type="button" id="btnSbUndo" class="btn btn-sm" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button>
+            <button type="button" id="btnSbFinishMatch" class="btn btn-sm">📝 Log Battle Report</button>
+            <button type="button" id="btnSbReset" class="btn btn-sm">↺ Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sb-players-grid">
+        ${renderPlayer('p1', 'P1')}
+        ${renderPlayer('p2', 'P2')}
+      </div>
+
+      <!-- STICKY MISSION MARKERS & HIDDEN SIMULTANEOUS ROSTER PRIORITY -->
+      <div class="ab-two-col" style="margin-top:14px;">
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">🎯 Sticky Mission Markers (Control within 3" by Supply)</h3></div>
+          <div class="card-body">
+            <div class="markers-row">
+              ${state.markers.map((mk) => `
+                <button type="button" class="marker-btn owner-${mk.owner.toLowerCase()}" data-sb-marker="${mk.id}">
+                  <strong>${esc(mk.label)}</strong>
+                  <span>${esc(mk.owner)}</span>
+                </button>
+              `).join('')}
+            </div>
+            <p class="muted" style="font-size:11.5px;margin-bottom:0;">Click any Mission Marker to cycle Sticky Control: <strong>Neutral → P1 → P2</strong> (ties never transfer control per Part 8.9.1).</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">📡 Live Phone-to-Phone Sync &amp; Organised Play Priority</h3>
+            <span class="tag-pill">${esc(syncStatus.status.toUpperCase())}</span>
+          </div>
+          <div class="card-body">
+            <div class="inline-controls" style="margin-bottom:10px;">
+              <button type="button" id="btnSbCreateRoom" class="btn btn-sm btn-primary">📡 Host Live Room</button>
+              <input type="text" id="sbJoinInput" class="input-sm" placeholder="Room code (e.g. ABCD-12)" value="${esc(syncSession ? syncSession.roomCode : '')}" />
+              <button type="button" id="btnSbJoinRoom" class="btn btn-sm">Join</button>
+              ${syncSession ? '<button type="button" id="btnSbLeaveRoom" class="btn btn-xs btn-danger">Disconnect</button>' : ''}
+            </div>
+            ${syncSession && root.SCTMG_QR ? `
+              <div class="sync-qr-box">
+                <div class="qr-thumb">${root.SCTMG_QR.renderSvg(joinUrl, 110)}</div>
+                <div>
+                  <div><strong>Room Code: <code>${esc(syncSession.roomCode)}</code></strong></div>
+                  <div class="muted" style="font-size:11.5px;">${esc(syncStatus.message)} — Opponent scans QR on their phone to sync live VP, Supply, Markers &amp; Chess Clocks!</div>
+                </div>
+              </div>` : ''}
+
+            <div class="priority-box" style="margin-top:10px;">
+              <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">🕵️ Organised Play Priority Tiebreaker (Lowest Gas → Lowest Minerals)</div>
+              <div class="inline-controls">
+                <label class="tiny-lbl">P1 Gas <input type="number" class="input-xs" data-sb-field="p1.secretGas" value="${state.p1.secretGas}" /></label>
+                <label class="tiny-lbl">P1 Min <input type="number" class="input-xs" data-sb-field="p1.secretMinerals" value="${state.p1.secretMinerals}" /></label>
+                <label class="tiny-lbl">P2 Gas <input type="number" class="input-xs" data-sb-field="p2.secretGas" value="${state.p2.secretGas}" /></label>
+                <label class="tiny-lbl">P2 Min <input type="number" class="input-xs" data-sb-field="p2.secretMinerals" value="${state.p2.secretMinerals}" /></label>
+                <button type="button" id="btnSbResolvePriority" class="btn btn-xs btn-primary">⚖️ Resolve Priority</button>
+              </div>
+              ${state.priorityResult ? `<div class="priority-result">⭐ <strong>${esc(state.priorityResult.winner)}</strong> — ${esc(state.priorityResult.reason)}</div>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCommunityTab() {
+    const comm = root.SCTMG_COMMUNITY || {};
+    const ranks = comm.GLOBAL_RANKING || [];
+    const logs = comm.UNN_CHANGELOGS || [];
+    const diffs = comm.ERRATA_DIFF || [];
+    return `
+      <div class="ab-two-col">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">🌍 Official Global Ranking (sc.starcraft-tmg.com)</h3>
+            <span class="muted">Synced ${esc(comm.LAST_UPDATED || '')}</span>
+          </div>
+          <div class="card-body table-scroll">
+            <table class="audit-table">
+              <thead><tr><th>#</th><th>Player</th><th>W-D-L</th><th>Skill</th><th>Season XP</th></tr></thead>
+              <tbody>
+                ${ranks.slice(0, 30).map((r, i) => `
+                  <tr>
+                    <td><strong>${i + 1}</strong></td>
+                    <td>${esc(r.name)}</td>
+                    <td>${r.wins}-${r.draws}-${r.losses}</td>
+                    <td><strong>${r.skill != null ? `${r.skill}P` : '—'}</strong></td>
+                    <td>${r.xp} XP</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" class="muted">No ranking data loaded</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">📡 Universal News Network (UNN) &amp; Live Errata Feed</h3>
+            <span class="tag-pill">Units v${comm.VERSIONS ? comm.VERSIONS.unitsVersion : '?'} · Cards v${comm.VERSIONS ? comm.VERSIONS.cardsVersion : '?'}</span>
+          </div>
+          <div class="card-body">
+            ${diffs.length ? `
+              <div class="errata-box">
+                <strong>⚡ Auto-Detected Unit Balance Changes (${diffs.length})</strong>
+                ${diffs.map((d) => `<div>• <strong>${esc(d.unitName)}</strong> (${esc(d.faction)}): ${esc(d.summary)}</div>`).join('')}
+              </div>` : ''}
+            <div class="unn-log-list">
+              ${logs.slice(0, 25).map((lg) => `
+                <div class="unn-item">
+                  <div class="unn-item-head">
+                    <strong>${esc(lg.targetName || lg.label || lg.action)}</strong>
+                    <span class="muted">${esc((lg.timestamp || '').slice(0, 10))}</span>
+                  </div>
+                  ${lg.description ? `<div class="muted" style="font-size:12px;">${esc(lg.description)}</div>` : ''}
+                </div>
+              `).join('') || '<p class="muted">No changelog entries loaded.</p>'}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHistoryTab() {
+    const wins = history.filter((h) => h.result === 'Victory').length;
+    const rate = history.length ? Math.round((wins / history.length) * 100) : 0;
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">📈 Extended Battle Reports &amp; Career Match History (${history.length} Games · ${rate}% Win Rate)</h3>
+          <button type="button" id="btnSbClearHistory" class="btn btn-xs">Clear History</button>
+        </div>
+        <div class="card-body table-scroll">
+          ${!history.length ? '<p class="muted">No matches logged yet. Click <strong>📝 Log Battle Report</strong> on the Live Match tab after finishing a game!</p>' : `
+            <table class="audit-table">
+              <thead><tr><th>Date</th><th>Mission</th><th>Matchup</th><th>Score (VP)</th><th>Result</th></tr></thead>
+              <tbody>
+                ${history.map((h) => `
+                  <tr>
+                    <td>${esc(h.date)}</td>
+                    <td>${esc(h.mission)}</td>
+                    <td><strong>${esc(h.p1Faction)}</strong> (${esc(h.p1Name)}) vs <strong>${esc(h.p2Faction)}</strong> (${esc(h.p2Name)})</td>
+                    <td><strong>${h.p1Vp} – ${h.p2Vp}</strong></td>
+                    <td><span class="tag-pill">${esc(h.result)}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    if (!container) return;
+    container.innerHTML = `
+      <div class="card ab-header-bar">
+        <div class="ab-subnav">
+          <div class="tab-strip">
+            <button type="button" class="tab-btn ${subTab === 'match' ? 'active' : ''}" data-sb-tab="match">🏆 Live Match Scoreboard</button>
+            <button type="button" class="tab-btn ${subTab === 'roller' ? 'active' : ''}" data-sb-tab="roller">🎲 Three-Pool Dice Tray</button>
+            <button type="button" class="tab-btn ${subTab === 'community' ? 'active' : ''}" data-sb-tab="community">🌍 Global Ranking &amp; UNN Feed</button>
+            <button type="button" class="tab-btn ${subTab === 'history' ? 'active' : ''}" data-sb-tab="history">📈 Battle Reports (${history.length})</button>
+          </div>
+          <span class="muted">StarCraft TMG Official 4-Phase Game Companion</span>
+        </div>
+      </div>
+      ${subTab === 'match' ? renderMatchTab() : (
+        subTab === 'roller' ? '<div id="scFastRollerHost"></div>' : (
+          subTab === 'community' ? renderCommunityTab() : renderHistoryTab()
+        ))}
+    `;
+
+    bindEvents();
+    if (subTab === 'roller' && root.SCTMG_FAST_ROLLER) {
+      root.SCTMG_FAST_ROLLER.init(container.querySelector('#scFastRollerHost'));
+    }
+  }
+
+  function bindEvents() {
+    if (!container) return;
+    container.querySelectorAll('[data-sb-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.sbTab; render(); }));
+    container.querySelectorAll('[data-sb-phase]').forEach((b) => b.addEventListener('click', () => {
+      pushUndo();
+      state.phaseIdx = Number(b.dataset.sbPhase);
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-first]').forEach((b) => b.addEventListener('click', () => {
+      pushUndo();
+      state.firstPlayer = b.dataset.sbFirst;
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-delta]').forEach((b) => b.addEventListener('click', () => {
+      const [path, deltaStr] = b.dataset.sbDelta.split('|');
+      const [pk, field] = path.split('.');
+      pushUndo();
+      state[pk][field] = Math.max(0, (Number(state[pk][field]) || 0) + Number(deltaStr));
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-field]').forEach((el) => el.addEventListener('change', () => {
+      const [pk, field] = el.dataset.sbField.split('.');
+      state[pk][field] = el.type === 'number' ? Number(el.value) || 0 : el.value;
+      saveState(true);
+      if (field === 'faction') render();
+    }));
+    container.querySelectorAll('[data-sb-clock]').forEach((b) => b.addEventListener('click', () => {
+      const tag = b.dataset.sbClock;
+      state.activeClock = state.activeClock === tag ? null : tag;
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-marker]').forEach((b) => b.addEventListener('click', () => {
+      const id = Number(b.dataset.sbMarker);
+      const mk = state.markers.find((m) => m.id === id);
+      if (!mk) return;
+      pushUndo();
+      const order = ['Neutral', 'P1', 'P2'];
+      mk.owner = order[(order.indexOf(mk.owner) + 1) % order.length];
+      saveState(true);
+      render();
+    }));
+
+    const on = (id, fn) => { const el = container.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+    on('btnSbNextRound', () => {
+      pushUndo();
+      state.round = Math.min(state.maxRounds, state.round + 1);
+      state.phaseIdx = 0;
+      // Part 8.9.6 Initiative: Fewer VP gets First Player Marker
+      if (state.p1.vp < state.p2.vp) state.firstPlayer = 'P1';
+      else if (state.p2.vp < state.p1.vp) state.firstPlayer = 'P2';
+      saveState(true);
+      render();
+    });
+    on('btnSbRollMatch', rollRandomMatch);
+    on('btnSbUndo', () => {
+      if (!undoStack.length) return;
+      state = JSON.parse(undoStack.pop());
+      saveState(true);
+      render();
+    });
+    on('btnSbReset', () => {
+      pushUndo();
+      state.round = 1;
+      state.phaseIdx = 0;
+      state.p1.vp = 0; state.p2.vp = 0;
+      state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
+      state.activeClock = null;
+      state.markers.forEach((m) => { m.owner = m.id === 5 ? 'Neutral' : (m.id % 2 === 1 ? 'P1' : 'P2'); });
+      saveState(true);
+      render();
+    });
+    on('btnSbFinishMatch', () => {
+      const res = state.p1.vp > state.p2.vp ? 'Victory' : (state.p1.vp < state.p2.vp ? 'Defeat' : 'Draw');
+      history.unshift({
+        id: 'm-' + Date.now(),
+        date: new Date().toISOString().slice(0, 10),
+        mission: state.missionName,
+        p1Name: state.p1.name,
+        p1Faction: state.p1.faction,
+        p1Vp: state.p1.vp,
+        p2Name: state.p2.name,
+        p2Faction: state.p2.faction,
+        p2Vp: state.p2.vp,
+        result: res,
+      });
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch { /* ignore */ }
+      if (callbacks.onToast) callbacks.onToast(`📝 Match logged (${state.p1.vp}–${state.p2.vp} · ${res})!`);
+      render();
+    });
+    on('btnSbClearHistory', () => {
+      history = [];
+      try { localStorage.setItem(HISTORY_KEY, '[]'); } catch { /* ignore */ }
+      render();
+    });
+    on('btnSbCreateRoom', () => connectRoom(''));
+    on('btnSbJoinRoom', () => {
+      const inp = container.querySelector('#sbJoinInput');
+      if (inp && inp.value.trim()) connectRoom(inp.value.trim());
+    });
+    on('btnSbLeaveRoom', () => {
+      if (syncSession) { syncSession.disconnect(); syncSession = null; }
+      render();
+    });
+    on('btnSbResolvePriority', () => {
+      if (!root.SCTMG_LIVE_SYNC) return;
+      state.priorityResult = root.SCTMG_LIVE_SYNC.resolvePriority(
+        { gas: state.p1.secretGas, minerals: state.p1.secretMinerals },
+        { gas: state.p2.secretGas, minerals: state.p2.secretMinerals }
+      );
+      if (state.priorityResult.winner === 'P1' || state.priorityResult.winner === 'P2') {
+        state.firstPlayer = state.priorityResult.winner;
+      }
+      saveState(true);
+      render();
+    });
+  }
+
+  function init(el, cbs) {
+    container = el;
+    callbacks = cbs || {};
+    loadStorage();
+    startClockLoop();
+    // Auto-join room from URL if present (?room=XXXX-XX)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const rm = params.get('room');
+      if (rm) connectRoom(rm);
+    }
+    saveState(false);
+    render();
+  }
+
+  return { init, render, loadMission, connectRoom };
+}));

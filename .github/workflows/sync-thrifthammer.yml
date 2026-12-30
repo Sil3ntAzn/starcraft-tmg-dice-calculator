@@ -1,0 +1,55 @@
+name: Auto-Sync ThriftHammer StarCraft Prices
+
+on:
+  schedule:
+    # Auto-sync live StarCraft TMG model prices from ThriftHammer daily at 09:00 UTC
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: sync-thrifthammer-sc
+  cancel-in-progress: false
+
+jobs:
+  sync-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch Live ThriftHammer StarCraft Prices
+        run: python3 tools/sync_thrifthammer_sc.py --force --bump-sw
+      - name: Detect Price Changes
+        id: diff
+        run: |
+          if git diff --quiet -- data/sc-prices-thrifthammer.js; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify Syntax & Automated Tests
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          node --check data/sc-prices-thrifthammer.js
+          node tests/engine.test.mjs
+      - name: Commit & Deploy
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sc-prices-thrifthammer.js sw.js
+          git commit -m "Auto-sync live ThriftHammer StarCraft TMG retail prices"
+          git push origin main
+          gh api --method POST "repos/${{ github.repository }}/pages/builds" || true

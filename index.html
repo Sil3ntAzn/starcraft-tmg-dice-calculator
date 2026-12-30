@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070c18" />
+  <meta name="description" content="StarCraft: Tabletop Miniatures Game HD-2D Visual Dice Arena, Three-Pool Surge Math Calculator, Command Center Army Builder, Tools of War Map Editor, Live Phone-to-Phone Scoreboard, Real-Time sc.starcraft-tmg.com Sync &amp; Live ThriftHammer Model Pricing." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SC TMG Arena" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="StarCraft TMG — HD-2D Visual Dice Arena &amp; Command Center" />
+  <meta property="og:description" content="Live HD-2D StarCraft: Tabletop Miniatures Game Three-Pool Surge Dice Calculator, Command Center Army Builder, Map Editor, Phone-to-Phone Scoreboard, Real-Time sc.starcraft-tmg.com Sync &amp; Live ThriftHammer Model Pricing." />
+  <meta property="og:image" content="https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/assets/icons/share-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="StarCraft TMG — HD-2D Visual Dice Arena &amp; Command Center" />
+  <meta name="twitter:description" content="PC &amp; Phone PWA: StarCraft TMG Three-Pool Dice Arena, Command Center Army Builder, Real-Time Sync &amp; Live ThriftHammer Costs." />
+  <meta name="twitter:image" content="https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/assets/icons/share-preview.png" />
+  <title>StarCraft TMG — HD-2D Visual Dice Arena, Command Center &amp; ThriftHammer Cost Tracker</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css?v=1.0.0" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== KOPRULU COMMAND TOP BAR ==================== -->
+    <header class="top-bar">
+      <div class="top-bar-primary">
+        <div class="brand-group">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+              <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.8"/>
+              <circle cx="16" cy="16" r="5" fill="rgba(250,204,21,0.28)" stroke="#facc15" stroke-width="1.5"/>
+              <path d="M16 6V10M16 22V26M6 16H10M22 16H26" stroke="#c084fc" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">
+              <span>StarCraft TMG Dice Arena</span>
+              <span class="edition-pill">LIVE SYNC</span>
+            </h1>
+            <div class="brand-sub"><span id="catalogCountPill">59 Official Units · 3 Races · 25 ThriftHammer SKUs</span></div>
+          </div>
+        </div>
+
+        <nav class="app-view-tabs" role="tablist" aria-label="Main Workspace">
+          <button type="button" class="app-view-tab active" data-app-view="arena" role="tab" aria-selected="true">
+            ⚔️ Dice Arena
+          </button>
+          <button type="button" class="app-view-tab" data-app-view="army" role="tab" aria-selected="false">
+            <span>🛡️ Army Builder &amp; Prices</span>
+            <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span>
+          </button>
+          <button type="button" class="app-view-tab" data-app-view="map" role="tab" aria-selected="false">
+            <span>🗺️ Tools of War</span>
+            <span class="view-tab-pts">Maps &amp; Missions</span>
+          </button>
+          <button type="button" class="app-view-tab" data-app-view="scoreboard" role="tab" aria-selected="false">
+            <span>🏆 Scoreboard &amp; Live</span>
+            <span id="scoreTabBadge" class="view-tab-pts">Rd 1 · 0–0</span>
+          </button>
+        </nav>
+
+        <div class="top-utility-actions">
+          <button type="button" id="btnLiveSyncNow" class="btn btn-live-sync" title="Pull real-time updates directly from sc.starcraft-tmg.com">
+            <span id="liveFeedBadge">🟢 Live</span> Sync
+          </button>
+          <label class="chk-watch" title="Automatically check sc.starcraft-tmg.com every 60 seconds for balance/card updates">
+            <input type="checkbox" id="chkLiveWatch" /> 60s
+          </label>
+          <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Quick guide to StarCraft TMG Three-Pool Dice &amp; Command Center">🧭 Guide</button>
+          <button type="button" id="btnRulesGlossary" class="btn" title="Searchable 15-part Official Rulebook, 76 Keywords &amp; Day-0 Overrides">📖 Rules</button>
+          <button type="button" id="btnShareApp" class="btn" title="Offline QR Share &amp; Full Profile Backup">🔗 Share</button>
+          <button type="button" id="btnInstallPwa" class="btn btn-primary" style="display:none;" title="Install StarCraft TMG Arena onto your Phone or PC Home Screen">📲 Install</button>
+          <button type="button" id="btnWakeLock" class="btn btn-icon" title="Keep Phone Screen Awake during Tabletop Games" aria-label="Toggle Screen Wake Lock" aria-pressed="false">💡</button>
+          <button type="button" id="btnColorblindToggle" class="btn btn-icon" title="Toggle Colorblind-Safe Palette" aria-label="Colorblind Palette">👁️</button>
+          <button type="button" id="btnThemeToggle" class="btn btn-icon" title="Cycle Dark / OLED / Light Theme" aria-label="Cycle Theme">☀️</button>
+        </div>
+      </div>
+
+      <!-- Arena Sub-Toolbar -->
+      <div id="arenaCommandRow" class="top-bar-arena">
+        <div id="arenaPhaseSwitcher" class="phase-switcher" role="tablist">
+          <button type="button" class="phase-btn active" data-mode="duel">⚔️ Full Duel</button>
+          <button type="button" class="phase-btn" data-mode="shoot-duel">🎯⚔️ Assault Duel</button>
+          <button type="button" class="phase-btn" data-mode="melee-duel">🗡️⚔️ Combat Duel</button>
+          <button type="button" class="phase-btn" data-mode="both">🎯→🗡️ Assault+Charge</button>
+          <button type="button" class="phase-btn" data-mode="shoot-wipe">🎯☠️ Shoot to Wipe</button>
+          <button type="button" class="phase-btn" data-mode="shooting">🎯 Ranged</button>
+          <button type="button" class="phase-btn" data-mode="fighting">🗡️ Melee</button>
+        </div>
+
+        <div class="top-actions">
+          <label class="dist-slider" title="Engagement Distance for Burst Fire, Long Range &amp; Hidden (4&quot;) checks">
+            Dist: <strong id="lblCombatDist">10"</strong>
+            <input type="range" id="rngCombatDist" min="1" max="24" value="10" />
+          </label>
+          <div class="view-mode-switcher">
+            <button type="button" class="vm-btn active" data-ui-mode="beginner">✨ Clean</button>
+            <button type="button" class="vm-btn" data-ui-mode="full">⚙️ Full</button>
+          </div>
+          <button type="button" id="btnRollDice" class="btn btn-primary btn-cta-glow">▶ Watch Battle</button>
+          <button type="button" id="btnSwapUnits" class="btn">⇄ Swap</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== WORKSPACE 1: HD-2D DICE ARENA ==================== -->
+    <div id="arenaWorkspace" class="workspace-pane active">
+      <section class="card arena-card">
+        <div class="arena-topbar">
+          <div class="preset-strip" id="quickDuelPills"></div>
+          <div class="arena-controls">
+            <button type="button" id="btnArenaPlay" class="btn btn-primary btn-sm">▶ Play</button>
+            <button type="button" id="btnArenaStep" class="btn btn-sm">⏭ Step</button>
+            <button type="button" id="btnArenaReplay" class="btn btn-sm">↺ Replay</button>
+            <button type="button" id="btnArenaSkip" class="btn btn-sm">⏩ Result</button>
+            <button type="button" id="btnReverseFirst" class="btn btn-sm">⚡ First: Unit A</button>
+            <div class="tab-strip" id="arenaSpeedTabs">
+              <button type="button" class="tab-btn active" data-speed="1">1×</button>
+              <button type="button" class="tab-btn" data-speed="2">2×</button>
+              <button type="button" class="tab-btn" data-speed="4">4×</button>
+            </div>
+            <button type="button" id="btnArenaSfxToggle" class="btn btn-sm">🔊 SFX</button>
+            <input type="range" id="rngArenaSfxVol" min="0" max="100" value="55" style="width:62px;" aria-label="SFX Volume" />
+            <select id="selArenaBiome" class="input-sm" aria-label="Koprulu Battlefield Biome">
+              <option value="marsara">🏜️ Mar Sara</option>
+              <option value="char">🌋 Char Wastes</option>
+              <option value="aiur">💠 Aiur Ruins</option>
+              <option value="korhal">🛰️ Korhal Deck</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="arena-canvas-wrap">
+          <canvas id="arenaCanvas"></canvas>
+        </div>
+
+        <div id="arenaWoundsHud" class="arena-wounds-hud"></div>
+        <div id="arenaDiceConsole" class="arena-dice-console"></div>
+      </section>
+
+      <section id="beginnerMatchupBanner" class="beginner-insight-bar"></section>
+      <section id="kpiStrip" class="kpi-strip"></section>
+
+      <section class="matchup-grid">
+        <article class="card unit-card-a">
+          <div class="card-head">
+            <h2 class="card-title"><span class="sigil-a">◆</span> Unit A · Attacker Card, Upgrades &amp; ThriftHammer Cost</h2>
+          </div>
+          <div class="card-body" id="attackerPanel"></div>
+        </article>
+        <article class="card unit-card-b">
+          <div class="card-head">
+            <h2 class="card-title"><span class="sigil-b">◆</span> Unit B · Defender Card, Statuses &amp; ThriftHammer Cost</h2>
+          </div>
+          <div class="card-body" id="defenderPanel"></div>
+        </article>
+      </section>
+
+      <!-- DEEP-DIVE STARCRAFT MATH ANALYTICS DECK -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">📊 Deep-Dive Three-Pool Dice Probabilities &amp; StarCraft Math</h2>
+          <div class="tab-strip" id="analyticsDeckTabs">
+            <button type="button" class="tab-btn active" data-deck="d6">🎲 D6 &amp; Surge</button>
+            <button type="button" class="tab-btn" data-deck="chart">📈 8K Chart</button>
+            <button type="button" class="tab-btn" data-deck="funnel">🛡️ Funnel &amp; Supply</button>
+            <button type="button" class="tab-btn" data-deck="benchmark">🎯 Benchmark</button>
+            <button type="button" class="tab-btn" data-deck="focusfire">🔥 Focus Fire</button>
+            <button type="button" class="tab-btn" data-deck="compare">⚖️ Compare</button>
+            <button type="button" class="tab-btn" data-deck="attrition">🔁 Attrition</button>
+            <button type="button" class="tab-btn" data-deck="roi">⚡ Resource ROI</button>
+            <button type="button" class="tab-btn" data-deck="charge">⚡ Charge Odds</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="deck-d6" class="deck-pane active"><div id="d6ProbStrips"></div></div>
+          <div id="deck-chart" class="deck-pane">
+            <div class="inline-controls" style="justify-content:space-between;margin-bottom:8px;">
+              <strong>8,000-Trial Outcome Distribution</strong>
+              <div class="tab-strip" id="chartMetricTabs">
+                <button type="button" class="tab-btn active" data-metric="slain">Models Slain</button>
+                <button type="button" class="tab-btn" data-metric="damage">Total Damage</button>
+              </div>
+            </div>
+            <canvas id="probChartCanvas" style="width:100%;height:220px;"></canvas>
+            <div id="thresholdPills" class="inline-controls" style="margin-top:8px;"></div>
+          </div>
+          <div id="deck-funnel" class="deck-pane">
+            <div id="attackFunnel"></div>
+            <div id="targetSquadGrid" style="margin-top:12px;"></div>
+          </div>
+          <div id="deck-benchmark" class="deck-pane"><div id="targetBenchmarkRoot"></div></div>
+          <div id="deck-focusfire" class="deck-pane"><div id="focusFireRoot"></div></div>
+          <div id="deck-compare" class="deck-pane"><div id="buildCompareRoot"></div></div>
+          <div id="deck-attrition" class="deck-pane"><div id="attritionRoot"></div></div>
+          <div id="deck-roi" class="deck-pane"><div id="roiRoot"></div></div>
+          <div id="deck-charge" class="deck-pane"><div id="chargeRoot"></div></div>
+        </div>
+      </section>
+
+      <footer class="koprulu-footer">
+        <div class="kbd-hints">
+          <span><kbd>Space</kbd> Play/Pause</span>
+          <span><kbd>→</kbd> Step</span>
+          <span><kbd>R</kbd> Fresh Battle</span>
+          <span><kbd>S</kbd> Reverse 1st</span>
+        </div>
+        <div>KOPRULU TACTICAL COMMAND · LIVE SYNCED WITH SC.STARCRAFT-TMG.COM &amp; THRIFTHAMMER.COM</div>
+      </footer>
+    </div>
+
+    <!-- ==================== WORKSPACE 2: ARMY BUILDER & THRIFTHAMMER PRICES ==================== -->
+    <div id="armyWorkspace" class="workspace-pane">
+      <div id="armyBuilderRoot"></div>
+    </div>
+
+    <!-- ==================== WORKSPACE 3: TOOLS OF WAR (MISSIONS, DEPLOYMENTS, MAPS) ==================== -->
+    <div id="mapWorkspace" class="workspace-pane">
+      <div id="tacticalMapRoot"></div>
+    </div>
+
+    <!-- ==================== WORKSPACE 4: LIVE SCOREBOARD, PHONE SYNC & COMMUNITY ==================== -->
+    <div id="scoreboardWorkspace" class="workspace-pane">
+      <div id="scoreboardRoot"></div>
+    </div>
+  </div>
+
+  <!-- MOBILE PHONE BOTTOM NAVIGATION BAR (Shown automatically on phones <= 720px!) -->
+  <nav class="mobile-bottom-nav no-print" aria-label="Mobile Navigation">
+    <button type="button" class="mob-nav-btn active" data-app-view="arena"><span>⚔️</span><small>Arena</small></button>
+    <button type="button" class="mob-nav-btn" data-app-view="army"><span>🛡️</span><small>Army &amp; $</small></button>
+    <button type="button" class="mob-nav-btn" data-app-view="map"><span>🗺️</span><small>Maps</small></button>
+    <button type="button" class="mob-nav-btn" data-app-view="scoreboard"><span>🏆</span><small>Live</small></button>
+  </nav>
+
+  <!-- MODALS -->
+  <div id="rulesModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h3>📖 StarCraft TMG Official Rulebook, 76 Keywords &amp; Day-0 Overrides</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="rulesModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="rulesModalBody"></div>
+    </div>
+  </div>
+
+  <div id="retailerModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 id="retailerModalTitle">💰 ThriftHammer Retailer Breakdown</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="retailerModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="retailerModalBody"></div>
+    </div>
+  </div>
+
+  <div id="shareModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 id="shareModalTitle">📱 Tabletop QR Share &amp; Profile Backup</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="shareModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="shareModalBody"></div>
+    </div>
+  </div>
+
+  <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3>🧭 Quick Guide to StarCraft: Tabletop Miniatures Game</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="guideModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="guideModalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Classic zero-bundler script loading (runs offline, file://, Windows launcher, & GitHub Pages!) -->
+  <script src="data/sc-units.js?v=1.0.0"></script>
+  <script src="data/sc-cards.js?v=1.0.0"></script>
+  <script src="data/sc-rules.js?v=1.0.0"></script>
+  <script src="data/sc-missions-maps.js?v=1.0.0"></script>
+  <script src="data/sc-community.js?v=1.0.0"></script>
+  <script src="data/sc-prices-thrifthammer.js?v=1.0.0"></script>
+  <script src="engine/sc-dice-engine.js?v=1.0.0"></script>
+  <script src="ui/live-feed.js?v=1.0.0"></script>
+  <script src="ui/sfx.js?v=1.0.0"></script>
+  <script src="ui/qr.js?v=1.0.0"></script>
+  <script src="ui/arena.js?v=1.0.0"></script>
+  <script src="ui/army-builder.js?v=1.0.0"></script>
+  <script src="ui/tactical-map.js?v=1.0.0"></script>
+  <script src="ui/fast-roller.js?v=1.0.0"></script>
+  <script src="ui/live-sync.js?v=1.0.0"></script>
+  <script src="ui/scoreboard.js?v=1.0.0"></script>
+  <script src="ui/app.js?v=1.0.0"></script>
+</body>
+</html>

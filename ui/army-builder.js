@@ -1,0 +1,956 @@
+/**
+ * StarCraft TMG — Command Center Army Builder, Live ThriftHammer Cost Calculator,
+ * Smart Starter-Set Optimizer, Seed Code/QR Share, Roster View & Whole-Army Auditor.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(typeof globalThis !== 'undefined' ? globalThis : root);
+  } else {
+    root.SCTMG_ARMY_BUILDER = factory(root);
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
+  'use strict';
+
+  const STORAGE_KEY = 'sctmg_saved_armies_v1';
+  const PAINT_KEY = 'sctmg_paint_progress_v1';
+  const PAINT_STAGES = ['Unbuilt', 'Built', 'Primed', 'Battle Ready'];
+
+  let container = null;
+  let callbacks = {};
+  let subTab = 'builder'; // builder | roster | catalog | audit | prices
+  let roleFilter = 'All';
+  let searchQuery = '';
+  let savedArmies = [];
+  let paintProgress = {};
+  let activeArmy = null;
+
+  function uid() {
+    return 'arm-' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function getAllUnits() {
+    return (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+  }
+
+  function getFactionCards() {
+    return (root.SCTMG_CARDS && root.SCTMG_CARDS.FACTION_CARDS) || [];
+  }
+
+  function getTacticalCards() {
+    return (root.SCTMG_CARDS && root.SCTMG_CARDS.TACTICAL_CARDS) || [];
+  }
+
+  function getStarterLists() {
+    return (root.SCTMG_CARDS && root.SCTMG_CARDS.STARTER_LISTS) || [];
+  }
+
+  function findUnit(idOrName) {
+    const q = String(idOrName || '').toLowerCase();
+    return getAllUnits().find((u) => u.id.toLowerCase() === q || u.name.toLowerCase() === q) || null;
+  }
+
+  function createDefaultArmy(faction) {
+    const fac = faction || 'Terran';
+    const fCards = getFactionCards().filter((c) => c.faction === fac);
+    const defaultFc = fCards[0] || null;
+    return {
+      id: uid(),
+      name: `${fac} Strike Force`,
+      faction: fac,
+      mineralLimit: 1000,
+      gasLimit: 100,
+      factionCardId: defaultFc ? defaultFc.id : '',
+      tacticalCardIds: [],
+      units: [], // [{ uid, unitId, size: 'small'|'large', upgrades: [] }]
+      missions: [],
+      deployments: [],
+    };
+  }
+
+  function loadStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) savedArmies = JSON.parse(raw);
+    } catch { savedArmies = []; }
+    try {
+      const pr = localStorage.getItem(PAINT_KEY);
+      if (pr) paintProgress = JSON.parse(pr);
+    } catch { paintProgress = {}; }
+
+    if (!Array.isArray(savedArmies) || !savedArmies.length) {
+      const starter = buildFromStarter(getStarterLists()[0]);
+      savedArmies = [starter || createDefaultArmy('Terran')];
+    }
+    activeArmy = savedArmies[0];
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedArmies));
+      localStorage.setItem(PAINT_KEY, JSON.stringify(paintProgress));
+    } catch { /* ignore */ }
+    if (callbacks.onArmyUpdated) callbacks.onArmyUpdated(activeArmy, validateArmy(activeArmy));
+  }
+
+  function buildFromStarter(starter) {
+    if (!starter) return createDefaultArmy('Terran');
+    const fc = getFactionCards().find((c) => c.faction === starter.faction && c.name.toLowerCase() === starter.factionCardName.toLowerCase())
+      || getFactionCards().find((c) => c.faction === starter.faction);
+    const tIds = [];
+    for (const tn of (starter.tacticalCards || [])) {
+      const tc = getTacticalCards().find((c) => c.faction === starter.faction && c.name.toLowerCase() === tn.toLowerCase());
+      if (tc) tIds.push(tc.id);
+    }
+    const entries = [];
+    for (const uSpec of (starter.units || [])) {
+      const u = findUnit(uSpec.name);
+      if (u) {
+        entries.push({
+          uid: uid(),
+          unitId: u.id,
+          size: (uSpec.size === 'large' && u.large) ? 'large' : 'small',
+          upgrades: [],
+        });
+      }
+    }
+    return {
+      id: uid(),
+      name: starter.name,
+      faction: starter.faction,
+      mineralLimit: starter.mineralLimit || 1000,
+      gasLimit: starter.gasLimit || 100,
+      factionCardId: fc ? fc.id : '',
+      tacticalCardIds: tIds,
+      units: entries,
+      missions: [],
+      deployments: [],
+    };
+  }
+
+  /**
+   * Compute full StarCraft TMG legal mustering summary (Minerals, Vespene Gas, Resource Income,
+   * 5 Army Slots used vs available, Unique checks, Faction Tag checks, and ThriftHammer Cost!)
+   */
+  function validateArmy(army) {
+    const a = army || createDefaultArmy('Terran');
+    const fc = getFactionCards().find((c) => c.id === a.factionCardId) || null;
+    const tCards = (a.tacticalCardIds || []).map((id) => getTacticalCards().find((c) => c.id === id)).filter(Boolean);
+
+    const slotsMax = { Hero: 0, Core: 0, Elite: 0, Support: 0, Air: 0 };
+    const slotsUsed = { Hero: 0, Core: 0, Elite: 0, Support: 0, Air: 0 };
+    let resourceIncome = 0;
+    let gasSpent = 0;
+    let mineralsSpent = 0;
+    let totalSupply = 0;
+    let totalModels = 0;
+    const errors = [];
+    const warnings = [];
+    const costEntries = [];
+
+    if (fc) {
+      resourceIncome += Number(fc.resource) || 0;
+      for (const k of Object.keys(slotsMax)) slotsMax[k] += Number((fc.slots && fc.slots[k]) || 0);
+    } else {
+      warnings.push('Select a Faction Card to unlock base Army Slots & Resource income.');
+    }
+
+    const tcCounts = new Map();
+    for (const tc of tCards) {
+      gasSpent += Number(tc.cost) || 0;
+      resourceIncome += Number(tc.resource) || 0;
+      for (const k of Object.keys(slotsMax)) slotsMax[k] += Number((tc.slots && tc.slots[k]) || 0);
+      tcCounts.set(tc.id, (tcCounts.get(tc.id) || 0) + 1);
+      if (tc.isUnique && tcCounts.get(tc.id) > 1) {
+        errors.push(`Unique Tactical Card "${tc.name}" included more than once.`);
+      }
+    }
+
+    const unitCounts = new Map();
+    for (const row of (a.units || [])) {
+      const u = findUnit(row.unitId);
+      if (!u) continue;
+      const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+      const baseCost = Number(tier.cost) || 0;
+      const models = Number(tier.models) || 1;
+      const supply = Number(tier.supply) || 0;
+
+      // Upgrade costs
+      let upgCost = 0;
+      const selSet = new Set((row.upgrades || []).map((s) => String(s).toLowerCase()));
+      for (const w of (u.weaponUpgrades || [])) {
+        if (selSet.has(w.name.toLowerCase())) {
+          upgCost += (row.size === 'large' && w.costL > 0) ? w.costL : w.costS;
+        }
+      }
+      for (const ab of (u.abilityUpgrades || [])) {
+        if (selSet.has(ab.name.toLowerCase())) {
+          upgCost += (row.size === 'large' && ab.costL > 0) ? ab.costL : ab.costS;
+        }
+      }
+
+      mineralsSpent += baseCost + upgCost;
+      totalSupply += supply;
+      totalModels += models;
+      if (slotsUsed[u.unitType] != null) slotsUsed[u.unitType] += supply;
+
+      unitCounts.set(u.id, (unitCounts.get(u.id) || 0) + 1);
+      if (u.unique && unitCounts.get(u.id) > 1) {
+        errors.push(`UNIQUE unit "${u.name}" can only be taken once.`);
+      }
+
+      costEntries.push({
+        unitId: u.id,
+        faction: u.faction,
+        models,
+        minerals: baseCost + upgCost,
+      });
+    }
+
+    if (a.mineralLimit > 0 && mineralsSpent > a.mineralLimit) {
+      errors.push(`Minerals exceeded: ${mineralsSpent} / ${a.mineralLimit}`);
+    }
+    if (a.gasLimit > 0 && gasSpent > a.gasLimit) {
+      errors.push(`Vespene Gas exceeded: ${gasSpent} / ${a.gasLimit}`);
+    }
+    for (const k of Object.keys(slotsMax)) {
+      if (slotsUsed[k] > slotsMax[k]) {
+        errors.push(`${k} Slots exceeded: ${slotsUsed[k]} / ${slotsMax[k]} (add a Tactical Card!)`);
+      }
+    }
+
+    const totalSlotsMax = Object.values(slotsMax).reduce((x, y) => x + y, 0);
+    const totalSlotsUsed = Object.values(slotsUsed).reduce((x, y) => x + y, 0);
+    const costSummary = root.SCTMG_PRICES ? root.SCTMG_PRICES.calculateArmyCost(costEntries) : null;
+
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings,
+      factionCard: fc,
+      tacticalCards: tCards,
+      mineralsSpent,
+      mineralLimit: a.mineralLimit,
+      gasSpent,
+      gasLimit: a.gasLimit,
+      resourceIncome,
+      totalSupply,
+      totalModels,
+      slotsMax,
+      slotsUsed,
+      totalSlotsMax,
+      totalSlotsUsed,
+      costSummary,
+    };
+  }
+
+  function encodeSeed(army) {
+    const compact = {
+      n: army.name,
+      f: army.faction,
+      ml: army.mineralLimit,
+      gl: army.gasLimit,
+      fc: army.factionCardId,
+      tc: army.tacticalCardIds,
+      u: army.units.map((x) => [x.unitId, x.size === 'large' ? 1 : 0, x.upgrades || []]),
+    };
+    const json = JSON.stringify(compact);
+    try {
+      return 'SC1-' + btoa(unescape(encodeURIComponent(json))).replace(/=+$/, '');
+    } catch {
+      return json;
+    }
+  }
+
+  function decodeSeed(seedStr) {
+    const s = String(seedStr || '').trim();
+    if (!s) return null;
+    try {
+      const payload = s.startsWith('SC1-') ? decodeURIComponent(escape(atob(s.slice(4)))) : s;
+      const obj = JSON.parse(payload);
+      if (!obj || !obj.f) return null;
+      return {
+        id: uid(),
+        name: obj.n || `${obj.f} Imported Force`,
+        faction: obj.f,
+        mineralLimit: Number(obj.ml) || 1000,
+        gasLimit: Number(obj.gl) || 100,
+        factionCardId: obj.fc || '',
+        tacticalCardIds: Array.isArray(obj.tc) ? obj.tc : [],
+        units: (obj.u || []).map((row) => ({
+          uid: uid(),
+          unitId: row[0],
+          size: row[1] ? 'large' : 'small',
+          upgrades: Array.isArray(row[2]) ? row[2] : [],
+        })),
+        missions: [],
+        deployments: [],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function renderCostBanner(val) {
+    const cs = val.costSummary;
+    if (!cs) return '';
+    const st = cs.starterRecommendation;
+    return `
+      <div class="th-cost-banner">
+        <div class="th-cost-head">
+          <div>
+            <strong>💰 Live ThriftHammer Army Buy Cost</strong>
+            <span class="muted"> (Synced ${root.SCTMG_PRICES ? root.SCTMG_PRICES.LAST_UPDATED_DATE : ''} · 25 StarCraft TMG SKUs)</span>
+          </div>
+          <a href="https://thrifthammer.com/products/?category=starcraft" target="_blank" rel="noopener" class="btn btn-xs">🛒 Browse ThriftHammer</a>
+        </div>
+        <div class="th-cost-kpis">
+          <div class="th-kpi">
+            <span>Single-Box Street</span>
+            <strong>$${cs.totalPrice.toFixed(2)}</strong>
+            <small>MSRP $${cs.totalMsrp.toFixed(2)} (${cs.pctOffMsrp}% off)</small>
+          </div>
+          <div class="th-kpi th-kpi-save">
+            <span>You Save vs MSRP</span>
+            <strong>$${cs.savingsVsMsrp.toFixed(2)}</strong>
+            <small>${cs.totalBoxes} box${cs.totalBoxes === 1 ? '' : 'es'}${cs.unpricedCount ? ` · ${cs.unpricedCount} upcoming Wave 3/4` : ''}</small>
+          </div>
+          <div class="th-kpi">
+            <span>Value Efficiency</span>
+            <strong>${cs.mineralsPerDollar} Min/$</strong>
+            <small>Minerals per USD spent</small>
+          </div>
+          ${st ? `
+          <div class="th-kpi th-kpi-starter">
+            <span>🌟 Starter Set Optimizer</span>
+            <strong>$${st.optimizedPrice.toFixed(2)}</strong>
+            <small>Save an extra <strong>$${st.extraSavingsVsSingleBoxes.toFixed(2)}</strong> with <a href="${esc(st.starterUrl)}" target="_blank" rel="noopener">${esc(st.starterName)}</a>!</small>
+          </div>` : ''}
+        </div>
+        ${cs.boxBreakdown.length ? `
+          <div class="th-box-chips">
+            ${cs.boxBreakdown.map((b) => `
+              <a class="th-box-chip" href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.bestRetailer)} · MSRP $${b.msrp.toFixed(2)}">
+                <span>${b.boxes}× ${esc(b.boxName)}</span>
+                <strong>$${b.subPrice.toFixed(2)}</strong>
+                ${b.pctOff > 0 ? `<em class="pct-off">-${b.pctOff}%</em>` : ''}
+              </a>
+            `).join('')}
+          </div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderPriceExplorer() {
+    const P = root.SCTMG_PRICES;
+    if (!P) return '<div class="card"><p>ThriftHammer pricing data not loaded.</p></div>';
+    const q = searchQuery.toLowerCase();
+    const list = (P.CATALOG || []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.faction.toLowerCase().includes(q) || (c.sku || '').toLowerCase().includes(q));
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">💰 ThriftHammer Live StarCraft TMG Retail Price Tracker (${list.length} SKUs)</h3>
+          <div class="inline-controls">
+            <input type="search" id="abPriceSearch" class="input-sm" placeholder="Filter StarCraft SKU, unit, faction..." value="${esc(searchQuery)}" />
+            <a href="${esc(P.SOURCE_URL)}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Open ThriftHammer ↗</a>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="muted" style="margin-top:0">Live US street prices vs official Archon Studio MSRP across eBay, Warpfire Minis, Miniature Market, Frontline Gaming, Noble Knight Games, and Archon Studio. Last synced: <strong>${esc(P.LAST_UPDATED)}</strong>.</p>
+          <div class="price-grid">
+            ${list.map((item) => `
+              <div class="price-card">
+                <div class="price-card-top">
+                  <div>
+                    <span class="faction-pill faction-${item.faction.toLowerCase()}">${esc(item.faction)}</span>
+                    ${item.sku ? `<span class="sku-pill">${esc(item.sku)}</span>` : ''}
+                  </div>
+                  ${item.pctOff > 0 ? `<span class="discount-badge">-${item.pctOff}% vs MSRP</span>` : ''}
+                </div>
+                <h4 class="price-card-title">${esc(item.name)}</h4>
+                <div class="price-hero-row">
+                  <span class="price-best">$${item.price.toFixed(2)}</span>
+                  <span class="price-msrp">MSRP $${item.msrp.toFixed(2)}</span>
+                  <span class="price-retailer">Best: ${esc(item.bestRetailer)}</span>
+                </div>
+                ${(item.retailers && item.retailers.length) ? `
+                  <table class="mini-retailer-table">
+                    <thead><tr><th>Retailer</th><th>Price</th><th>Off</th><th>Stock</th></tr></thead>
+                    <tbody>
+                      ${item.retailers.slice(0, 5).map((r) => `
+                        <tr>
+                          <td>${esc(r.retailer)}</td>
+                          <td><strong>$${r.price.toFixed(2)}</strong></td>
+                          <td>${esc(r.discount)}</td>
+                          <td class="${r.inStock ? 'stock-in' : 'stock-out'}">${esc(r.stockLabel)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>` : ''}
+                <div style="margin-top:8px;display:flex;justify-content:flex-end;">
+                  <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">View Deal on ThriftHammer ↗</a>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWholeArmyAudit() {
+    if (!root.SCTMG_ENGINE || !activeArmy || !activeArmy.units.length) {
+      return '<div class="card"><div class="card-body"><p class="muted">Add units to your army list first to run the Whole-Army Lethality Auditor against all 7 canonical StarCraft TMG target profiles.</p></div></div>';
+    }
+    const rows = activeArmy.units.map((entry) => {
+      const u = findUnit(entry.unitId);
+      if (!u) return null;
+      const tier = (entry.size === 'large' && u.large) ? u.large : u.small;
+      const mode = (u.weapons || []).some((w) => w.phase === 'assault') ? 'shooting' : 'fighting';
+      const bench = root.SCTMG_ENGINE.runTargetBenchmark(u, mode, {
+        attackerOpts: { size: entry.size, modelsAlive: tier.models, upgrades: entry.upgrades || [] },
+      });
+      return { u, entry, tier, mode, bench };
+    }).filter(Boolean);
+
+    const targets = root.SCTMG_ENGINE.CANONICAL_TARGETS;
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">📊 Whole-Army Lethality Auditor (${esc(activeArmy.name)})</h3>
+          <span class="muted">Average Damage (Wipe %) per Activation across all 7 StarCraft TMG target classes</span>
+        </div>
+        <div class="card-body table-scroll">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Unit</th>
+                <th>Mode</th>
+                ${targets.map((t) => `<th>${esc(t.label.split('(')[0].trim())}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r) => `
+                <tr>
+                  <td><strong>${esc(r.u.name)}</strong> <small class="muted">(${r.tier.models}m · ${r.tier.cost} Min)</small></td>
+                  <td><span class="tag-pill">${r.mode === 'shooting' ? '🎯 Assault' : '🗡️ Combat'}</span></td>
+                  ${r.bench.map((b) => {
+                    const wp = Math.round(b.wipeProb * 100);
+                    const cls = wp >= 70 ? 'heat-high' : (wp >= 35 ? 'heat-mid' : 'heat-low');
+                    return `<td class="${cls}"><strong>${b.avgDamage}</strong> dmg<br/><small>${wp}% wipe</small></td>`;
+                  }).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRosterPrintView(val) {
+    const facMeta = (root.SCTMG_UNITS && root.SCTMG_UNITS.FACTION_META[activeArmy.faction]) || { resource: 'Resource', resourceShort: 'RES' };
+    return `
+      <div class="card roster-sheet">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">📋 ${esc(activeArmy.name)} — Tabletop Roster Sheet</h3>
+            <div class="muted">${esc(activeArmy.faction)} · ${val.factionCard ? esc(val.factionCard.name) : 'No Faction Card'} · ${val.mineralsSpent}/${val.mineralLimit} Minerals · ${val.gasSpent}/${val.gasLimit} Gas · +${val.resourceIncome} ${facMeta.resourceShort}/Rd · ${val.totalSupply} Total Supply</div>
+          </div>
+          <div class="inline-controls no-print">
+            <button type="button" class="btn btn-sm" id="btnAbCopySeed">🔑 Copy Seed Code</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnAbPrintRoster">🖨️ Print / Save PDF</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${val.tacticalCards.length ? `
+            <div class="roster-sec-title">Tactical Cards (${val.tacticalCards.length} · ${val.gasSpent} Gas)</div>
+            <div class="roster-card-grid">
+              ${val.tacticalCards.map((tc) => `
+                <div class="roster-mini-card">
+                  <div class="roster-mini-head"><strong>${esc(tc.name)}</strong><span>${tc.cost} Gas · +${tc.resource} ${facMeta.resourceShort}</span></div>
+                  ${(tc.boosts || []).map((b) => `<div class="roster-ability"><strong>${esc(b.name)}:</strong> ${esc(b.description)}</div>`).join('')}
+                </div>
+              `).join('')}
+            </div>` : ''}
+
+          <div class="roster-sec-title" style="margin-top:14px;">Units (${activeArmy.units.length} Squads · ${val.totalModels} Models)</div>
+          <div class="roster-card-grid">
+            ${activeArmy.units.map((row) => {
+              const u = findUnit(row.unitId);
+              if (!u) return '';
+              const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+              const stage = paintProgress[row.uid] || 'Unbuilt';
+              const price = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, tier.models) : null;
+              return `
+                <div class="roster-unit-card">
+                  <div class="roster-mini-head">
+                    <strong>${esc(u.name)} <span class="tag-pill">${esc(u.unitType)}</span></strong>
+                    <span>${tier.models}m · ${tier.supply} Sup · ${tier.cost} Min</span>
+                  </div>
+                  <div class="stat-strip-6">
+                    <span>SHLD <b>${esc(u.stats.shieldRaw)}</b></span>
+                    <span>SPD <b>${esc(u.stats.speedRaw)}</b></span>
+                    <span>EVA <b>${esc(u.stats.evadeRaw)}</b></span>
+                    <span>ARM <b>${esc(u.stats.armorRaw)}</b></span>
+                    <span>HP <b>${u.stats.hp}</b></span>
+                    <span>SIZ <b>${esc(u.stats.sizeRaw)}</b></span>
+                  </div>
+                  <div class="muted" style="font-size:11.5px;margin:4px 0;">Tags: ${esc((u.tags || []).join(', '))} · Hobby: <strong>${esc(stage)}</strong>${price ? ` · ThriftHammer: <strong>$${price.totalPrice.toFixed(2)}</strong>` : ''}</div>
+                  ${(u.weapons || []).map((w) => `
+                    <div class="roster-weapon-line">
+                      <strong>${esc(w.name)}</strong> (${esc(w.range)} / ${esc(w.target)}) · RoA ${esc(w.roa)} · Hit ${esc(w.hitRaw)} · Surge ${esc(w.surgeRaw)} (${esc(w.surgeDice)}) · DMG ${w.dmg}${w.effectsRaw !== '-' ? ` · <em>${esc(w.effectsRaw)}</em>` : ''}
+                    </div>
+                  `).join('')}
+                  ${(row.upgrades && row.upgrades.length) ? `<div class="roster-upg-line">Upgrades: <strong>${esc(row.upgrades.join(', '))}</strong></div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFactionsCatalog() {
+    const q = searchQuery.toLowerCase();
+    const units = getAllUnits().filter((u) => {
+      if (roleFilter !== 'All' && u.faction !== roleFilter && u.unitType !== roleFilter) return false;
+      if (!q) return true;
+      return u.name.toLowerCase().includes(q)
+        || (u.tags || []).some((t) => t.toLowerCase().includes(q))
+        || (u.weapons || []).some((w) => w.name.toLowerCase().includes(q) || w.effectsRaw.toLowerCase().includes(q))
+        || (u.abilities || []).some((a) => a.name.toLowerCase().includes(q) || a.text.toLowerCase().includes(q));
+    });
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">🗂️ Official StarCraft TMG Factions &amp; Unit Cards (${units.length} / ${getAllUnits().length})</h3>
+          <div class="inline-controls">
+            <div class="tab-strip">
+              ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${roleFilter === f ? 'active' : ''}" data-ab-cat-filter="${f}">${f}</button>`).join('')}
+            </div>
+            <input type="search" id="abCatSearch" class="input-sm" placeholder="Search unit, weapon, keyword..." value="${esc(searchQuery)}" />
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="catalog-grid">
+            ${units.map((u) => {
+              const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
+              return `
+                <div class="catalog-card">
+                  <div class="catalog-card-head">
+                    <div>
+                      <span class="faction-pill faction-${u.faction.toLowerCase()}">${esc(u.faction)}</span>
+                      <span class="tag-pill">${esc(u.unitType)}</span>
+                      ${u.unique ? '<span class="unique-pill">UNIQUE</span>' : ''}
+                    </div>
+                    <strong class="mineral-cost">${u.small.cost}${u.large ? ` / ${u.large.cost}` : ''} Min</strong>
+                  </div>
+                  <h4 style="margin:6px 0 4px;">${esc(u.name)}</h4>
+                  <div class="stat-strip-6">
+                    <span>SHLD <b>${esc(u.stats.shieldRaw)}</b></span>
+                    <span>SPD <b>${esc(u.stats.speedRaw)}</b></span>
+                    <span>EVA <b>${esc(u.stats.evadeRaw)}</b></span>
+                    <span>ARM <b>${esc(u.stats.armorRaw)}</b></span>
+                    <span>HP <b>${u.stats.hp}</b></span>
+                    <span>SIZ <b>${esc(u.stats.sizeRaw)}</b></span>
+                  </div>
+                  <div class="muted" style="font-size:11.5px;margin:4px 0;">${esc((u.tags || []).join(' · '))}</div>
+                  ${pr ? `<div class="th-inline-pill">💰 $${pr.price.toFixed(2)} <span class="muted">(MSRP $${pr.msrp.toFixed(2)}${pr.pctOff ? `, -${pr.pctOff}%` : ''})</span></div>` : '<div class="th-inline-pill muted">📦 Wave 3/4 Upcoming / Summon</div>'}
+                  <div class="catalog-actions">
+                    <button type="button" class="btn btn-xs" data-send-arena-a="${esc(u.id)}">⚔️ Load Unit A</button>
+                    <button type="button" class="btn btn-xs" data-send-arena-b="${esc(u.id)}">🛡️ Load Unit B</button>
+                    ${u.faction === activeArmy.faction ? `<button type="button" class="btn btn-xs btn-primary" data-ab-add-unit="${esc(u.id)}">+ Add to Army</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    if (!container || !activeArmy) return;
+    const val = validateArmy(activeArmy);
+    const facMeta = (root.SCTMG_UNITS && root.SCTMG_UNITS.FACTION_META[activeArmy.faction]) || { resource: 'Resource', resourceShort: 'RES', icon: '⚡' };
+    const fCards = getFactionCards().filter((c) => c.faction === activeArmy.faction);
+    const tCards = getTacticalCards().filter((c) => c.faction === activeArmy.faction);
+    const facUnits = getAllUnits().filter((u) => u.faction === activeArmy.faction && (roleFilter === 'All' || u.unitType === roleFilter) && (!searchQuery || u.name.toLowerCase().includes(searchQuery.toLowerCase())));
+
+    const paintReadyCount = activeArmy.units.filter((r) => (paintProgress[r.uid] || 'Unbuilt') === 'Battle Ready').length;
+
+    container.innerHTML = `
+      <div class="ab-header-bar card">
+        <div class="ab-header-row">
+          <div class="inline-controls">
+            <select id="abSavedSelect" class="input-sm" aria-label="Saved Armies">
+              ${savedArmies.map((a) => `<option value="${esc(a.id)}" ${a.id === activeArmy.id ? 'selected' : ''}>${esc(a.name)} (${esc(a.faction)})</option>`).join('')}
+            </select>
+            <input type="text" id="abArmyName" class="input-sm" value="${esc(activeArmy.name)}" aria-label="Army Name" />
+            <select id="abFactionSelect" class="input-sm" aria-label="Race">
+              ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${activeArmy.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
+            </select>
+            <select id="abFormatSelect" class="input-sm" aria-label="Format Limit">
+              <option value="1000|100" ${activeArmy.mineralLimit === 1000 ? 'selected' : ''}>Skirmish (1,000 Min / 100 Gas)</option>
+              <option value="2000|200" ${activeArmy.mineralLimit === 2000 ? 'selected' : ''}>Standard (2,000 Min / 200 Gas)</option>
+              <option value="3000|300" ${activeArmy.mineralLimit === 3000 ? 'selected' : ''}>Grand Offensive (3,000 Min / 300 Gas)</option>
+              <option value="0|0" ${activeArmy.mineralLimit === 0 ? 'selected' : ''}>Unlimited Sandbox</option>
+            </select>
+          </div>
+          <div class="inline-controls">
+            <button type="button" id="btnAbNewArmy" class="btn btn-sm">+ New List</button>
+            <select id="abStarterSelect" class="input-sm" aria-label="Load Official Starter">
+              <option value="">⚡ Load Starter List...</option>
+              ${getStarterLists().map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
+            </select>
+            <button type="button" id="btnAbImportSeed" class="btn btn-sm">🔑 Open Seed</button>
+            <button type="button" id="btnAbShareSeed" class="btn btn-sm btn-primary">📱 Share / QR</button>
+          </div>
+        </div>
+
+        <div class="ab-subnav">
+          <div class="tab-strip">
+            <button type="button" class="tab-btn ${subTab === 'builder' ? 'active' : ''}" data-ab-tab="builder">🛡️ Army Builder</button>
+            <button type="button" class="tab-btn ${subTab === 'roster' ? 'active' : ''}" data-ab-tab="roster">📋 Roster &amp; Print</button>
+            <button type="button" class="tab-btn ${subTab === 'prices' ? 'active' : ''}" data-ab-tab="prices">💰 ThriftHammer Prices (${root.SCTMG_PRICES ? root.SCTMG_PRICES.TOTAL_KITS_SCANNED : 25})</button>
+            <button type="button" class="tab-btn ${subTab === 'catalog' ? 'active' : ''}" data-ab-tab="catalog">🗂️ Factions &amp; Cards (${getAllUnits().length})</button>
+            <button type="button" class="tab-btn ${subTab === 'audit' ? 'active' : ''}" data-ab-tab="audit">📊 Whole-Army Auditor</button>
+          </div>
+          <div class="ab-validation-badge ${val.valid ? 'valid-ok' : 'valid-err'}">
+            ${val.valid ? '✅ Valid StarCraft TMG List' : `⚠️ ${val.errors.length} Issue${val.errors.length > 1 ? 's' : ''}`}
+          </div>
+        </div>
+      </div>
+
+      ${subTab === 'prices' ? renderPriceExplorer() : (
+        subTab === 'catalog' ? renderFactionsCatalog() : (
+          subTab === 'roster' ? renderRosterPrintView(val) : (
+            subTab === 'audit' ? renderWholeArmyAudit() : `
+      <!-- RESOURCE & SLOT SUMMARY STRIP -->
+      <div class="ab-metrics-grid">
+        <div class="metric-tile">
+          <span>💎 Minerals</span>
+          <strong class="${val.mineralLimit && val.mineralsSpent > val.mineralLimit ? 'txt-danger' : ''}">${val.mineralsSpent}${val.mineralLimit ? ` / ${val.mineralLimit}` : ''}</strong>
+        </div>
+        <div class="metric-tile">
+          <span>🧪 Vespene Gas</span>
+          <strong class="${val.gasLimit && val.gasSpent > val.gasLimit ? 'txt-danger' : ''}">${val.gasSpent}${val.gasLimit ? ` / ${val.gasLimit}` : ''}</strong>
+        </div>
+        <div class="metric-tile">
+          <span>${facMeta.icon} ${facMeta.resource}</span>
+          <strong>+${val.resourceIncome} / Rd</strong>
+        </div>
+        <div class="metric-tile">
+          <span>📦 Army Slots (${val.totalSlotsUsed}/${val.totalSlotsMax})</span>
+          <div class="slot-pills">
+            ${['Hero', 'Core', 'Elite', 'Support', 'Air'].map((k) => `<span class="slot-pill ${val.slotsUsed[k] > val.slotsMax[k] ? 'slot-over' : ''}">${k}: ${val.slotsUsed[k]}/${val.slotsMax[k]}</span>`).join('')}
+          </div>
+        </div>
+        <div class="metric-tile">
+          <span>🎨 Battle Ready</span>
+          <strong>${paintReadyCount} / ${activeArmy.units.length}</strong>
+        </div>
+      </div>
+
+      ${val.errors.length ? `<div class="alert-danger-box">${val.errors.map((e) => `<div>⚠️ ${esc(e)}</div>`).join('')}</div>` : ''}
+
+      ${renderCostBanner(val)}
+
+      <div class="ab-two-col">
+        <!-- LEFT COLUMN: FACTION CARD, TACTICAL CARDS & UNIT CATALOG -->
+        <div class="ab-col-left">
+          <section class="card">
+            <div class="card-head"><h3 class="card-title">1. Faction Card &amp; Tactical Cards</h3></div>
+            <div class="card-body">
+              <label class="field-lbl">Faction Card (${esc(activeArmy.faction)})</label>
+              <select id="abFactionCardSel" class="input-full">
+                ${fCards.map((c) => `<option value="${esc(c.id)}" ${activeArmy.factionCardId === c.id ? 'selected' : ''}>${esc(c.name)} (+${c.resource} ${facMeta.resourceShort} · Slots H:${c.slots.Hero} C:${c.slots.Core} E:${c.slots.Elite} S:${c.slots.Support} A:${c.slots.Air})</option>`).join('')}
+              </select>
+              ${val.factionCard && val.factionCard.boosts.length ? `
+                <div class="fc-boosts">${val.factionCard.boosts.map((b) => `<div class="tiny-boost"><strong>${esc(b.name)}:</strong> ${esc(b.description)}</div>`).join('')}</div>` : ''}
+
+              <label class="field-lbl" style="margin-top:12px;">Tactical Cards (Vespene Gas · Unlocks Extra Army Slots)</label>
+              <div class="tactical-picker-list">
+                ${tCards.map((tc) => {
+                  const chosen = (activeArmy.tacticalCardIds || []).includes(tc.id);
+                  const slotBonus = Object.entries(tc.slots || {}).filter(([, v]) => v > 0).map(([k, v]) => `+${v} ${k}`).join(', ');
+                  return `
+                    <label class="tactical-item ${chosen ? 'chosen' : ''}">
+                      <input type="checkbox" data-ab-toggle-tc="${esc(tc.id)}" ${chosen ? 'checked' : ''} />
+                      <div class="tactical-item-body">
+                        <div class="tactical-item-top">
+                          <strong>${esc(tc.name)}</strong>
+                          <span>${tc.cost} Gas${tc.resource ? ` · +${tc.resource} ${facMeta.resourceShort}` : ''}${slotBonus ? ` · ${slotBonus}` : ''}</span>
+                        </div>
+                        ${(tc.boosts || []).slice(0, 1).map((b) => `<small class="muted">${esc(b.name)}: ${esc(b.description.slice(0, 120))}${b.description.length > 120 ? '…' : ''}</small>`).join('')}
+                      </div>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </section>
+
+          <section class="card" style="margin-top:14px;">
+            <div class="card-head">
+              <h3 class="card-title">2. Add ${esc(activeArmy.faction)} Units</h3>
+              <input type="search" id="abUnitSearch" class="input-sm" placeholder="Filter units..." value="${esc(searchQuery)}" />
+            </div>
+            <div class="card-body">
+              <div class="tab-strip" style="margin-bottom:10px;flex-wrap:wrap;">
+                ${['All', 'Hero', 'Core', 'Elite', 'Support', 'Air', 'Other'].map((r) => `<button type="button" class="tab-btn ${roleFilter === r ? 'active' : ''}" data-ab-role="${r}">${r}</button>`).join('')}
+              </div>
+              <div class="unit-picker-list">
+                ${facUnits.map((u) => {
+                  const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
+                  return `
+                    <div class="unit-picker-row">
+                      <div class="unit-picker-info">
+                        <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span>${u.unique ? ' <span class="unique-pill">UNIQUE</span>' : ''}
+                        <div class="muted" style="font-size:11.5px;">
+                          Small: ${u.small.models}m / ${u.small.supply} Sup / <strong>${u.small.cost} Min</strong>
+                          ${u.large ? ` · Large: ${u.large.models}m / ${u.large.supply} Sup / <strong>${u.large.cost} Min</strong>` : ''}
+                          ${pr ? ` · 💰 $${pr.price.toFixed(2)}` : ''}
+                        </div>
+                      </div>
+                      <button type="button" class="btn btn-xs btn-primary" data-ab-add-unit="${esc(u.id)}">+ Add</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- RIGHT COLUMN: ACTIVE ARMY ROSTER & UPGRADES -->
+        <div class="ab-col-right">
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">3. Your Mustered Army (${activeArmy.units.length} Units · ${val.totalModels} Models)</h3>
+              <button type="button" id="btnAbClearUnits" class="btn btn-xs">Clear Units</button>
+            </div>
+            <div class="card-body">
+              ${!activeArmy.units.length ? '<p class="muted">Click <strong>+ Add</strong> on any unit on the left or choose an Official Starter List above!</p>' : activeArmy.units.map((row) => {
+                const u = findUnit(row.unitId);
+                if (!u) return '';
+                const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+                const allUpgrades = [...(u.weaponUpgrades || []), ...(u.abilityUpgrades || [])];
+                const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, tier.models) : null;
+                const stage = paintProgress[row.uid] || 'Unbuilt';
+                return `
+                  <div class="roster-entry-card">
+                    <div class="roster-entry-top">
+                      <div>
+                        <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span>
+                        <span class="muted"> · ${tier.models}m · ${tier.supply} Sup · <strong>${tier.cost} Min</strong></span>
+                        ${pr ? ` · <a class="th-link-mini" href="${esc(pr.url)}" target="_blank" rel="noopener">💰 $${pr.totalPrice.toFixed(2)} (${pr.boxes} box${pr.boxes > 1 ? 'es' : ''})</a>` : ''}
+                      </div>
+                      <div class="inline-controls">
+                        ${u.large ? `
+                          <button type="button" class="btn btn-xs ${row.size === 'small' ? 'btn-primary' : ''}" data-ab-size="${esc(row.uid)}|small">S (${u.small.models})</button>
+                          <button type="button" class="btn btn-xs ${row.size === 'large' ? 'btn-primary' : ''}" data-ab-size="${esc(row.uid)}|large">L (${u.large.models})</button>
+                        ` : ''}
+                        <button type="button" class="btn btn-xs" data-ab-paint="${esc(row.uid)}" title="Cycle Hobby Painting Stage">🎨 ${esc(stage)}</button>
+                        <button type="button" class="btn btn-xs" data-ab-test-arena="${esc(row.uid)}" title="Send this configured squad straight to the Dice Arena!">⚔️ Test</button>
+                        <button type="button" class="btn btn-xs btn-danger" data-ab-remove="${esc(row.uid)}">✕</button>
+                      </div>
+                    </div>
+                    ${allUpgrades.length ? `
+                      <div class="roster-upgrades-strip">
+                        ${allUpgrades.map((up) => {
+                          const on = (row.upgrades || []).some((s) => s.toLowerCase() === up.name.toLowerCase());
+                          const c = (row.size === 'large' && up.costL > 0) ? up.costL : up.costS;
+                          return `<button type="button" class="upg-chip ${on ? 'active' : ''}" data-ab-upg="${esc(row.uid)}|${esc(up.name)}">${on ? '✓ ' : '+ '}${esc(up.name)} (${c})</button>`;
+                        }).join('')}
+                      </div>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        </div>
+      </div>
+    `))) }
+    `;
+
+    bindEvents();
+  }
+
+  function bindEvents() {
+    if (!container) return;
+    const on = (id, ev, fn) => { const el = container.querySelector('#' + id); if (el) el.addEventListener(ev, fn); };
+
+    on('abSavedSelect', 'change', (e) => {
+      const found = savedArmies.find((a) => a.id === e.target.value);
+      if (found) { activeArmy = found; persist(); render(); }
+    });
+    on('abArmyName', 'input', (e) => { activeArmy.name = e.target.value; persist(); });
+    on('abFactionSelect', 'change', (e) => {
+      const fac = e.target.value;
+      const fc = getFactionCards().find((c) => c.faction === fac);
+      activeArmy.faction = fac;
+      activeArmy.factionCardId = fc ? fc.id : '';
+      activeArmy.tacticalCardIds = [];
+      activeArmy.units = [];
+      persist();
+      render();
+    });
+    on('abFormatSelect', 'change', (e) => {
+      const [ml, gl] = e.target.value.split('|').map(Number);
+      activeArmy.mineralLimit = ml;
+      activeArmy.gasLimit = gl;
+      persist();
+      render();
+    });
+    on('abFactionCardSel', 'change', (e) => {
+      activeArmy.factionCardId = e.target.value;
+      persist();
+      render();
+    });
+    on('btnAbNewArmy', 'click', () => {
+      const na = createDefaultArmy(activeArmy.faction);
+      savedArmies.unshift(na);
+      activeArmy = na;
+      persist();
+      render();
+    });
+    on('abStarterSelect', 'change', (e) => {
+      const st = getStarterLists().find((s) => s.id === e.target.value);
+      if (!st) return;
+      const built = buildFromStarter(st);
+      savedArmies.unshift(built);
+      activeArmy = built;
+      persist();
+      render();
+    });
+    on('btnAbClearUnits', 'click', () => { activeArmy.units = []; persist(); render(); });
+    on('abUnitSearch', 'input', (e) => { searchQuery = e.target.value; render(); const el = container.querySelector('#abUnitSearch'); if (el) { el.focus(); el.setSelectionRange(searchQuery.length, searchQuery.length); } });
+    on('abCatSearch', 'input', (e) => { searchQuery = e.target.value; render(); const el = container.querySelector('#abCatSearch'); if (el) { el.focus(); el.setSelectionRange(searchQuery.length, searchQuery.length); } });
+    on('abPriceSearch', 'input', (e) => { searchQuery = e.target.value; render(); const el = container.querySelector('#abPriceSearch'); if (el) { el.focus(); el.setSelectionRange(searchQuery.length, searchQuery.length); } });
+
+    on('btnAbCopySeed', 'click', () => {
+      const seed = encodeSeed(activeArmy);
+      if (navigator.clipboard) navigator.clipboard.writeText(seed).catch(() => {});
+      if (callbacks.onToast) callbacks.onToast('🔑 Army Seed Code copied to clipboard!');
+    });
+    on('btnAbPrintRoster', 'click', () => { window.print(); });
+    on('btnAbShareSeed', 'click', () => {
+      if (callbacks.onShareArmy) callbacks.onShareArmy(activeArmy, encodeSeed(activeArmy));
+    });
+    on('btnAbImportSeed', 'click', () => {
+      const seed = window.prompt('Paste a StarCraft TMG Army Seed Code (SC1-...):');
+      if (!seed) return;
+      const imported = decodeSeed(seed);
+      if (!imported) {
+        if (callbacks.onToast) callbacks.onToast('⚠️ Invalid Army Seed Code.');
+        return;
+      }
+      savedArmies.unshift(imported);
+      activeArmy = imported;
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast(`✅ Imported "${imported.name}"!`);
+    });
+
+    container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.abTab; render(); }));
+    container.querySelectorAll('[data-ab-role]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abRole; render(); }));
+    container.querySelectorAll('[data-ab-cat-filter]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abCatFilter; render(); }));
+
+    container.querySelectorAll('[data-ab-toggle-tc]').forEach((cb) => cb.addEventListener('change', () => {
+      const id = cb.dataset.abToggleTc;
+      const list = new Set(activeArmy.tacticalCardIds || []);
+      if (cb.checked) list.add(id); else list.delete(id);
+      activeArmy.tacticalCardIds = Array.from(list);
+      persist();
+      render();
+    }));
+
+    container.querySelectorAll('[data-ab-add-unit]').forEach((b) => b.addEventListener('click', () => {
+      const u = findUnit(b.dataset.abAddUnit);
+      if (!u) return;
+      activeArmy.units.push({ uid: uid(), unitId: u.id, size: 'small', upgrades: [] });
+      persist();
+      render();
+    }));
+
+    container.querySelectorAll('[data-ab-remove]').forEach((b) => b.addEventListener('click', () => {
+      activeArmy.units = activeArmy.units.filter((r) => r.uid !== b.dataset.abRemove);
+      persist();
+      render();
+    }));
+
+    container.querySelectorAll('[data-ab-size]').forEach((b) => b.addEventListener('click', () => {
+      const [rowUid, sz] = b.dataset.abSize.split('|');
+      const row = activeArmy.units.find((r) => r.uid === rowUid);
+      if (row) { row.size = sz; persist(); render(); }
+    }));
+
+    container.querySelectorAll('[data-ab-paint]').forEach((b) => b.addEventListener('click', () => {
+      const rowUid = b.dataset.abPaint;
+      const cur = paintProgress[rowUid] || 'Unbuilt';
+      paintProgress[rowUid] = PAINT_STAGES[(PAINT_STAGES.indexOf(cur) + 1) % PAINT_STAGES.length];
+      persist();
+      render();
+    }));
+
+    container.querySelectorAll('[data-ab-upg]').forEach((b) => b.addEventListener('click', () => {
+      const [rowUid, upgName] = b.dataset.abUpg.split('|');
+      const row = activeArmy.units.find((r) => r.uid === rowUid);
+      if (!row) return;
+      row.upgrades = row.upgrades || [];
+      const idx = row.upgrades.findIndex((x) => x.toLowerCase() === upgName.toLowerCase());
+      if (idx >= 0) row.upgrades.splice(idx, 1);
+      else row.upgrades.push(upgName);
+      persist();
+      render();
+    }));
+
+    container.querySelectorAll('[data-ab-test-arena]').forEach((b) => b.addEventListener('click', () => {
+      const row = activeArmy.units.find((r) => r.uid === b.dataset.abTestArena);
+      if (row && callbacks.onSendToArena) callbacks.onSendToArena('A', row.unitId, row.size, row.upgrades || []);
+    }));
+
+    container.querySelectorAll('[data-send-arena-a]').forEach((b) => b.addEventListener('click', () => {
+      if (callbacks.onSendToArena) callbacks.onSendToArena('A', b.dataset.sendArenaA, 'small', []);
+    }));
+    container.querySelectorAll('[data-send-arena-b]').forEach((b) => b.addEventListener('click', () => {
+      if (callbacks.onSendToArena) callbacks.onSendToArena('B', b.dataset.sendArenaB, 'small', []);
+    }));
+  }
+
+  function init(el, cbs) {
+    container = el;
+    callbacks = cbs || {};
+    loadStorage();
+    render();
+    if (callbacks.onArmyUpdated) callbacks.onArmyUpdated(activeArmy, validateArmy(activeArmy));
+  }
+
+  function getActiveArmy() { return activeArmy; }
+  function getAllSavedArmies() { return savedArmies; }
+  function importArmyObject(armyObj) {
+    if (!armyObj || !armyObj.faction) return false;
+    savedArmies.unshift(armyObj);
+    activeArmy = armyObj;
+    persist();
+    render();
+    return true;
+  }
+
+  return {
+    init,
+    render,
+    validateArmy,
+    encodeSeed,
+    decodeSeed,
+    getActiveArmy,
+    getAllSavedArmies,
+    importArmyObject,
+  };
+}));

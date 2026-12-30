@@ -1,0 +1,85 @@
+/**
+ * StarCraft TMG — Offline-First Progressive Web App Service Worker
+ * Network-First for core app & data files so real-time updates apply immediately while staying 100% offline-capable.
+ */
+const CACHE_NAME = 'sctmg-arena-v1-202612300219';
+
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './styles.css',
+  './manifest.webmanifest',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/apple-touch-icon.png',
+  './data/sc-units.js',
+  './data/sc-cards.js',
+  './data/sc-rules.js',
+  './data/sc-missions-maps.js',
+  './data/sc-community.js',
+  './data/sc-prices-thrifthammer.js',
+  './engine/sc-dice-engine.js',
+  './ui/live-feed.js',
+  './ui/sfx.js',
+  './ui/qr.js',
+  './ui/arena.js',
+  './ui/army-builder.js',
+  './ui/tactical-map.js',
+  './ui/fast-roller.js',
+  './ui/live-sync.js',
+  './ui/scoreboard.js',
+  './ui/app.js'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  let url;
+  try { url = new URL(req.url); } catch { return; }
+  if (url.origin !== self.location.origin) return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req, { cache: 'no-cache' })
+        .then((resp) => {
+          if (resp && resp.ok) {
+            const cp = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put('./index.html', cp)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => caches.match('./index.html', { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  const key = url.origin + url.pathname;
+  event.respondWith(
+    fetch(req, { cache: 'no-cache' })
+      .then((resp) => {
+        if (resp && resp.ok) {
+          const cp = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(key, cp)).catch(() => {});
+        }
+        return resp;
+      })
+      .catch(() => caches.match(key).then((r) => r || caches.match(req, { ignoreSearch: true })))
+  );
+});

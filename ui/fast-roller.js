@@ -1,0 +1,226 @@
+/**
+ * StarCraft TMG — Live Tabletop Three-Pool Fast Dice Tray
+ * Supports up to 120 D6 for physical tabletop play:
+ *   - Roll Attack Pool (with Hit TN, Precision salvage, and Colored Surge Die D3/D3+1/D6)
+ *   - 1-click "→ Roll Armour Pool" (auto-carries remaining dice after Surge/Crit - Dodge + Tough)
+ *   - 1-click "→ Roll Evade Pool" (auto-carries Damage Pool + Anti-Evade)
+ *   - Instant D6 Charge, 2D6 Keep Highest (Zealot Charge), & 2D6 Roll-Off!
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(typeof globalThis !== 'undefined' ? globalThis : root);
+  } else {
+    root.SCTMG_FAST_ROLLER = factory(root);
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
+  'use strict';
+
+  let container = null;
+  let state = {
+    diceCount: 12,
+    hitTN: 3,
+    surgeDie: 'D3',
+    surgeMatches: true,
+    precision: 0,
+    crit: 0,
+    dodge: 0,
+    armorTN: 5,
+    tough: 0,
+    evadeTN: 5,
+    dmg: 1,
+    lastAttack: null,
+    lastArmor: null,
+    lastEvade: null,
+    quickMsg: '',
+  };
+
+  function rollD6() { return 1 + Math.floor(Math.random() * 6); }
+  function rollD3() { return Math.ceil(rollD6() / 2); }
+
+  function rollAttack() {
+    const n = Math.max(1, Math.min(120, Number(state.diceCount) || 1));
+    const rolls = [];
+    let hits = 0;
+    for (let i = 0; i < n; i++) {
+      const v = rollD6();
+      const ok = v === 6 || (v !== 1 && v >= state.hitTN);
+      rolls.push({ v, ok, salvaged: false });
+      if (ok) hits++;
+    }
+    let precUsed = 0;
+    for (const r of rolls) {
+      if (!r.ok && precUsed < state.precision) {
+        r.ok = true;
+        r.salvaged = true;
+        hits++;
+        precUsed++;
+      }
+    }
+    let surgeRolled = 0;
+    if (state.surgeDie !== '-') {
+      if (state.surgeDie === 'D3') surgeRolled = rollD3();
+      else if (state.surgeDie === 'D3+1') surgeRolled = rollD3() + 1;
+      else if (state.surgeDie === 'D6') surgeRolled = rollD6();
+    }
+    const rawBypass = (state.surgeMatches ? surgeRolled : 0) + state.crit;
+    const bypass = Math.min(hits, Math.max(0, rawBypass - state.dodge));
+    const armorPool = Math.max(0, hits - bypass);
+    state.lastAttack = { rolls, hits, precUsed, surgeRolled, bypass, armorPool };
+    state.lastArmor = null;
+    state.lastEvade = null;
+    if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+    render();
+  }
+
+  function rollArmor() {
+    const pool = state.lastAttack ? state.lastAttack.armorPool : Math.max(1, Math.min(120, Number(state.diceCount) || 1));
+    const bypass = state.lastAttack ? state.lastAttack.bypass : 0;
+    const rolls = [];
+    let fails = 0;
+    for (let i = 0; i < pool; i++) {
+      const v = rollD6();
+      const saved = v === 6 || (v !== 1 && v >= state.armorTN);
+      rolls.push({ v, saved, tough: false });
+      if (!saved) fails++;
+    }
+    let toughUsed = 0;
+    for (const r of rolls) {
+      if (!r.saved && toughUsed < state.tough) {
+        r.saved = true;
+        r.tough = true;
+        fails--;
+        toughUsed++;
+      }
+    }
+    const damagePool = bypass + fails;
+    state.lastArmor = { rolls, fails, toughUsed, bypass, damagePool, totalDmg: damagePool * state.dmg };
+    state.lastEvade = null;
+    if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+    render();
+  }
+
+  function rollEvade() {
+    const pool = state.lastArmor ? state.lastArmor.damagePool : (state.lastAttack ? state.lastAttack.hits : Math.max(1, Number(state.diceCount) || 1));
+    const rolls = [];
+    let remaining = 0;
+    for (let i = 0; i < pool; i++) {
+      const v = rollD6();
+      const saved = v === 6 || (v !== 1 && v >= state.evadeTN);
+      rolls.push({ v, saved });
+      if (!saved) remaining++;
+    }
+    state.lastEvade = { rolls, remaining, evaded: pool - remaining, totalDmg: remaining * state.dmg };
+    if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+    render();
+  }
+
+  function render() {
+    if (!container) return;
+    const a = state.lastAttack;
+    const ar = state.lastArmor;
+    const ev = state.lastEvade;
+
+    container.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">🎲 Tabletop Three-Pool Fast Dice Tray (Up to 120 D6 + Surge Die)</h3>
+          <div class="inline-controls">
+            <button type="button" class="btn btn-xs" id="frQuickCharge">⚡ Charge (D6)</button>
+            <button type="button" class="btn btn-xs" id="frQuickZealot">💠 Zealot Charge (2D6 High)</button>
+            <button type="button" class="btn btn-xs" id="frQuickRolloff">🎲 2D6 Roll-Off</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${state.quickMsg ? `<div class="quick-roll-banner">${state.quickMsg}</div>` : ''}
+          <div class="fr-controls-grid">
+            <label>Attack Dice (1–120)<input type="number" id="frDice" class="input-sm" min="1" max="120" value="${state.diceCount}" /></label>
+            <label>Hit Target<select id="frHit" class="input-sm">${[2, 3, 4, 5, 6].map((v) => `<option value="${v}" ${state.hitTN === v ? 'selected' : ''}>${v}+</option>`).join('')}</select></label>
+            <label>Surge Die<select id="frSurge" class="input-sm">${['-', 'D3', 'D3+1', 'D6'].map((v) => `<option value="${v}" ${state.surgeDie === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+            <label class="chk-inline"><input type="checkbox" id="frSurgeMatch" ${state.surgeMatches ? 'checked' : ''} /> Surge Tag Matches</label>
+            <label>Precision<input type="number" id="frPrec" class="input-sm" min="0" max="10" value="${state.precision}" /></label>
+            <label>Crit Hit<input type="number" id="frCrit" class="input-sm" min="0" max="10" value="${state.crit}" /></label>
+            <label>Def Dodge<input type="number" id="frDodge" class="input-sm" min="0" max="10" value="${state.dodge}" /></label>
+            <label>Def Armour<select id="frArm" class="input-sm">${[2, 3, 4, 5, 6].map((v) => `<option value="${v}" ${state.armorTN === v ? 'selected' : ''}>${v}+</option>`).join('')}</select></label>
+            <label>Def Tough<input type="number" id="frTough" class="input-sm" min="0" max="10" value="${state.tough}" /></label>
+            <label>Def Evade<select id="frEva" class="input-sm">${[2, 3, 4, 5, 6].map((v) => `<option value="${v}" ${state.evadeTN === v ? 'selected' : ''}>${v}+</option>`).join('')}</select></label>
+            <label>Weapon DMG<input type="number" id="frDmg" class="input-sm" min="1" max="12" value="${state.dmg}" /></label>
+          </div>
+          <div class="fr-action-row">
+            <button type="button" class="btn btn-primary" id="btnFrAttack">1️⃣ Roll Attack Pool (${state.diceCount}D6)</button>
+            <button type="button" class="btn" id="btnFrArmor">2️⃣ Roll Armour Pool (${a ? a.armorPool : state.diceCount}D6)</button>
+            <button type="button" class="btn" id="btnFrEvade">3️⃣ Roll Evade Pool (${ar ? ar.damagePool : (a ? a.hits : state.diceCount)}D6)</button>
+          </div>
+
+          <div class="three-pool-row" style="margin-top:12px;">
+            <div class="pool-box">
+              <div class="pool-title">1. Attack Pool ${a ? `— ${a.hits}/${a.rolls.length} Hits · ${a.bypass} Surge/Crit Bypass → ${a.armorPool} to Armour` : ''}</div>
+              <div class="dice-strip">
+                ${a ? a.rolls.map((r) => `<span class="die-pip ${r.salvaged ? 'die-prec' : (r.ok ? 'die-hit' : 'die-miss')}">${r.v}</span>`).join('') : '<span class="muted">Click Roll Attack Pool</span>'}
+              </div>
+              ${a && state.surgeDie !== '-' ? `<div class="surge-pill ${state.surgeMatches ? 'surge-active' : 'surge-inactive'}">⚡ Surge ${state.surgeDie}: Rolled <strong>${a.surgeRolled}</strong>${state.surgeMatches ? ` (${a.bypass} bypassed Armour)` : ' (Tag mismatch)'}</div>` : ''}
+            </div>
+            <div class="pool-box">
+              <div class="pool-title">2. Armour Pool ${ar ? `— ${ar.fails} Failed + ${ar.bypass} Bypass = ${ar.damagePool} Dice (${ar.totalDmg} DMG)` : ''}</div>
+              <div class="dice-strip">
+                ${ar ? ar.rolls.map((r) => `<span class="die-pip ${r.tough ? 'die-tough' : (r.saved ? 'die-save' : 'die-fail')}">${r.v}</span>`).join('') : '<span class="muted">Ready for Armour Save roll</span>'}
+              </div>
+            </div>
+            <div class="pool-box">
+              <div class="pool-title">3. Evade Pool ${ev ? `— ${ev.evaded} Evaded · Final: ${ev.remaining} Dice = ${ev.totalDmg} DMG` : ''}</div>
+              <div class="dice-strip">
+                ${ev ? ev.rolls.map((r) => `<span class="die-pip ${r.saved ? 'die-evade' : 'die-fail'}">${r.v}</span>`).join('') : '<span class="muted">Optional if Evade eligible</span>'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const bindNum = (id, key) => { const el = container.querySelector('#' + id); if (el) el.addEventListener('change', () => { state[key] = Number(el.value) || 0; render(); }); };
+    bindNum('frDice', 'diceCount');
+    bindNum('frHit', 'hitTN');
+    bindNum('frPrec', 'precision');
+    bindNum('frCrit', 'crit');
+    bindNum('frDodge', 'dodge');
+    bindNum('frArm', 'armorTN');
+    bindNum('frTough', 'tough');
+    bindNum('frEva', 'evadeTN');
+    bindNum('frDmg', 'dmg');
+
+    const sr = container.querySelector('#frSurge');
+    if (sr) sr.addEventListener('change', () => { state.surgeDie = sr.value; render(); });
+    const sm = container.querySelector('#frSurgeMatch');
+    if (sm) sm.addEventListener('change', () => { state.surgeMatches = sm.checked; render(); });
+
+    container.querySelector('#btnFrAttack').addEventListener('click', rollAttack);
+    container.querySelector('#btnFrArmor').addEventListener('click', rollArmor);
+    container.querySelector('#btnFrEvade').addEventListener('click', rollEvade);
+
+    container.querySelector('#frQuickCharge').addEventListener('click', () => {
+      const r = rollD6();
+      state.quickMsg = `⚡ Charge Roll: Rolled <strong>${r}</strong> (+ Speed + 1" ER)!`;
+      if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+      render();
+    });
+    container.querySelector('#frQuickZealot').addEventListener('click', () => {
+      const a1 = rollD6(), a2 = rollD6();
+      state.quickMsg = `💠 Zealot Charge (2D6 Keep Highest): Rolled [${a1}, ${a2}] → <strong>+${Math.max(a1, a2)}"</strong> to Speed!`;
+      if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+      render();
+    });
+    container.querySelector('#frQuickRolloff').addEventListener('click', () => {
+      const p1a = rollD6(), p1b = rollD6(), p2a = rollD6(), p2b = rollD6();
+      const s1 = p1a + p1b, s2 = p2a + p2b;
+      state.quickMsg = `🎲 2D6 Roll-Off: Player 1 rolled <strong>${s1}</strong> (${p1a}+${p1b}) vs Player 2 rolled <strong>${s2}</strong> (${p2a}+${p2b}) → <strong>${s1 > s2 ? 'Player 1 Wins!' : (s2 > s1 ? 'Player 2 Wins!' : 'Tie — Roll Again!')}</strong>`;
+      if (root.SCTMG_SFX) root.SCTMG_SFX.playDiceRoll();
+      render();
+    });
+  }
+
+  function init(el) {
+    container = el;
+    render();
+  }
+
+  return { init, render };
+}));

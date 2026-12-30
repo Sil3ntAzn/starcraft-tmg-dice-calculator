@@ -1,0 +1,39 @@
+name: CI Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax Check, SW Asset Audit & Automated Test Suite
+        run: |
+          node --check sw.js
+          for f in engine/*.js ui/*.js data/*.js; do
+            node --check "$f"
+          done
+          node -e "
+            const fs = require('fs');
+            const html = fs.readFileSync('index.html', 'utf8');
+            const sw = fs.readFileSync('sw.js', 'utf8');
+            const htmlAssets = [...new Set([...html.matchAll(/(?:src|href)=\"([^\"?#]+)(?:\\?[^\"]*)?\"/g)]
+              .map(m => m[1])
+              .filter(p => !p.startsWith('http') && !p.startsWith('data:') && !p.startsWith('#'))
+              .map(p => p.replace(/^\\.\\//, '')))];
+            const swMatch = sw.match(/const\\s+CORE_ASSETS\\s*=\\s*\\[([\\s\\S]*?)\\];/);
+            if (!swMatch) throw new Error('CORE_ASSETS not found');
+            const swAssets = [...swMatch[1].matchAll(/['\"]([^'\"]+)['\"]/g)].map(m => m[1].replace(/^\\.\\//, '').split('?')[0]);
+            const missingInSw = htmlAssets.filter(a => !swAssets.includes(a));
+            const missingOnDisk = swAssets.filter(a => a && a !== '/' && !fs.existsSync(a));
+            if (missingInSw.length) throw new Error('Missing in sw.js: ' + missingInSw.join(', '));
+            if (missingOnDisk.length) throw new Error('Missing on disk: ' + missingOnDisk.join(', '));
+            console.log('SW & HTML asset parity OK (' + htmlAssets.length + ' assets)');
+          "
+          node tests/engine.test.mjs

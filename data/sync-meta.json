@@ -1,0 +1,18 @@
+{
+  "source": "https://sc.starcraft-tmg.com/",
+  "syncedAt": "2026-12-30 02:19 UTC",
+  "syncedDate": "2026-12-30",
+  "unitsVersion": 100,
+  "cardsVersion": 88,
+  "rulesVersion": 50,
+  "remoteUpdateTime": "2026-12-15T15:01:25.894103Z",
+  "unitCount": 59,
+  "factionCardCount": 12,
+  "tacticalCardCount": 47,
+  "keywordCount": 76,
+  "missionCount": 14,
+  "deploymentCount": 14,
+  "mapCount": 59,
+  "rankingCount": 49,
+  "errataDiffCount": 0
+}
