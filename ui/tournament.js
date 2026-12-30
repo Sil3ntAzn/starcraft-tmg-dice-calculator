@@ -305,15 +305,15 @@
             <div>
               <div class="roster-sec-title" style="margin-top:0;">3. Live Organised Play Standings</div>
               <div class="table-scroll">
-                <table class="audit-table">
-                  <thead><tr><th>#</th><th>Commander</th><th>Race</th><th>W–D–L</th><th>Pts</th><th>VP</th><th>Diff</th><th>SoS</th></tr></thead>
+                <table class="audit-table tr-standings-table">
+                  <thead><tr><th>#</th><th>Commander</th><th class="col-hide-mob">Race</th><th class="tr-wdl-cell">W–D–L</th><th>Pts</th><th>VP</th><th>Diff</th><th>SoS</th></tr></thead>
                   <tbody>
                     ${standings.map((r, i) => `
                       <tr>
                         <td><strong>${i === 0 && tourney.rounds.length ? '🥇' : (i === 1 && tourney.rounds.length ? '🥈' : (i === 2 && tourney.rounds.length ? '🥉' : `#${i + 1}`))}</strong></td>
                         <td><strong>${esc(r.name)}</strong></td>
-                        <td><span class="faction-pill faction-${r.faction.toLowerCase()}">${esc(r.faction)}</span></td>
-                        <td>${r.wins}–${r.draws}–${r.losses}</td>
+                        <td class="col-hide-mob"><span class="faction-pill faction-${r.faction.toLowerCase()}">${esc(r.faction)}</span></td>
+                        <td class="tr-wdl-cell">${r.wins}–${r.draws}–${r.losses}</td>
                         <td><strong>${r.points}</strong></td>
                         <td>${r.vpFor}</td>
                         <td class="${r.vpDiff > 0 ? 'txt-good' : (r.vpDiff < 0 ? 'txt-danger' : '')}">${r.vpDiff >= 0 ? '+' : ''}${r.vpDiff}</td>

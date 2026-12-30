@@ -313,11 +313,14 @@
     const el = document.getElementById('beginnerMatchupBanner');
     if (!el || !lastSim) return;
     const wp = Math.round(lastSim.wipeProb * 100);
-    const verdict = wp >= 75
-      ? `🔥 Overwhelming Advantage — ${uA.name} wipes ${uB.name} ${wp}% of the time in 1 activation!`
-      : (wp >= 35
-        ? `⚔️ Deadly Trade — ${uA.name} averages ${lastSim.avgKills} kills (${lastSim.avgDamage} dmg) and wipes ${wp}% of the time.`
-        : `🛡️ Tough Target — ${uB.name} absorbs the volley; ${uA.name} averages ${lastSim.avgDamage} dmg (${lastSim.avgKills} slain).`);
+    const hasAnyWeps = (uA.weapons && uA.weapons.length > 0) || (uA.weaponUpgrades && uA.weaponUpgrades.length > 0);
+    const verdict = !hasAnyWeps
+      ? `🏗️ Support / Structure Unit — ${uA.name} has no weapons (provides warp-in, aura, or tactical utility).`
+      : (wp >= 75
+        ? `🔥 Overwhelming Advantage — ${uA.name} wipes ${uB.name} ${wp}% of the time in 1 activation!`
+        : (wp >= 35
+          ? `⚔️ Deadly Trade — ${uA.name} averages ${lastSim.avgKills} kills (${lastSim.avgDamage} dmg) and wipes ${wp}% of the time.`
+          : `🛡️ Tough Target — ${uB.name} absorbs the volley; ${uA.name} averages ${lastSim.avgDamage} dmg (${lastSim.avgKills} slain).`));
     const surgeHint = lastSim.funnel.avgSurgeBypass > 0
       ? `⚡ Surge/Crit bypasses <strong>${lastSim.funnel.avgSurgeBypass}</strong> Armour saves on average.`
       : `ℹ️ No Surge Tag trigger against ${uB.name} (${(uB.tags || []).join(', ')}).`;
@@ -442,8 +445,8 @@
     const combatActives = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getUnitCombatActiveAbilities
       ? root.SCTMG_ENGINE.getUnitCombatActiveAbilities(unit, opts.upgrades)
       : [];
-    const combatCards = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getCombatCardBoosts
-      ? root.SCTMG_ENGINE.getCombatCardBoosts(unit.faction)
+    const combatCards = (root.SCTMG_ENGINE && root.SCTMG_ENGINE.getCombatCardBoosts)
+      ? root.SCTMG_ENGINE.getCombatCardBoosts(unit.faction).filter((cb) => !root.SCTMG_ENGINE.unitMatchesCardBoost || root.SCTMG_ENGINE.unitMatchesCardBoost(unit, cb))
       : [];
     const hasSiege = (unit.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
     const isNova = unit.id === 'nova_assault_mode' || unit.id === 'nova_stealth_mode';
@@ -837,7 +840,9 @@
               </div>
             </div>`}
           </div>
-        `).join('') : '<p class="muted">No active weapons in this combat mode. Switch combat mode (e.g., Full Duel or Close Combat) to see D6 strips.</p>';
+        `).join('') : ((uA.weapons && uA.weapons.length)
+          ? '<p class="muted">No active weapons in this combat mode. Switch combat mode (e.g., Full Duel or Close Combat) to see D6 strips.</p>'
+          : `<p class="muted">🏗️ <strong>${esc(uA.name)}</strong> has no weapons (pure support / structure unit).</p>`);
       }
     } else if (appState.deckTab === 'chart') {
       drawProbChart(uA, uB, aO, bO);
@@ -1051,27 +1056,37 @@
       `;
     } else if (appState.deckTab === 'charge') {
       const rootEl = document.getElementById('chargeRoot');
-      const isSolo = aO.modelsAlive === 1 && uA.stats.speedSingle && uA.stats.speedSingle !== uA.stats.speed;
-      const spd = isSolo ? uA.stats.speedSingle : (uA.stats.speed || 4);
-      const res = E.computeChargeOdds(spd, appState.chargeDist, appState.chargeMode);
-      const table = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
-      rootEl.innerHTML = `
-        <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
-          <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed Active!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}</span>
-          <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
-          <select id="chgModeSel" class="input-sm">
-            <option value="d6" ${appState.chargeMode === 'd6' ? 'selected' : ''}>Standard Charge (Speed + 1D6 + 1" ER)</option>
-            <option value="2d6-high" ${appState.chargeMode === '2d6-high' ? 'selected' : ''}>Zealot Charge (Speed + 2D6 keep highest + 1" ER)</option>
-            <option value="leap" ${appState.chargeMode === 'leap' ? 'selected' : ''}>Raptor Leap (Speed + 1D6 + 2" + 1" ER)</option>
-          </select>
-          <span class="console-outcome-pill">${Math.round(res.prob * 100)}% Success (Need ${Math.max(1, res.neededRoll)}+ · Avg Reach ${res.avgReach}")</span>
-        </div>
-        <div class="charge-pills">
-          ${table.map((row) => `<div class="charge-pill ${row.d === appState.chargeDist ? 'active' : ''}"><span>${row.d}"</span><strong>${Math.round(row.r.prob * 100)}%</strong></div>`).join('')}
-        </div>
-      `;
-      rootEl.querySelector('#chgDistInp').addEventListener('change', (e) => { appState.chargeDist = Number(e.target.value) || 8; renderActiveDeck(uA, uB, aO, bO); });
-      rootEl.querySelector('#chgModeSel').addEventListener('change', (e) => { appState.chargeMode = e.target.value; renderActiveDeck(uA, uB, aO, bO); });
+      const isImmobile = String((uA.stats && uA.stats.speedRaw) || '').trim() === '-' || Number(uA.stats && uA.stats.speed) <= 0;
+      const isFly = E.isFlyingUnit && E.isFlyingUnit(uA);
+      if (isImmobile || isFly) {
+        rootEl.innerHTML = `
+          <div class="beginner-helper-strip" style="margin:0;">
+            <div>🚫 <strong>${esc(uA.name)} cannot declare a Charge</strong> — ${isFly ? 'FLYING units can never Charge, be Charged, or suffer IMPACT hits (Part 11).' : 'Immobile structure / unit (Speed: <code>-</code>) cannot move or Charge (Part 5.1).'}</div>
+          </div>
+        `;
+      } else {
+        const isSolo = aO.modelsAlive === 1 && uA.stats.speedSingle && uA.stats.speedSingle !== uA.stats.speed;
+        const spd = isSolo ? uA.stats.speedSingle : (uA.stats.speed || 4);
+        const res = E.computeChargeOdds(spd, appState.chargeDist, appState.chargeMode);
+        const table = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
+        rootEl.innerHTML = `
+          <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
+            <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed Active!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}</span>
+            <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
+            <select id="chgModeSel" class="input-sm">
+              <option value="d6" ${appState.chargeMode === 'd6' ? 'selected' : ''}>Standard Charge (Speed + 1D6 + 1" ER)</option>
+              <option value="2d6-high" ${appState.chargeMode === '2d6-high' ? 'selected' : ''}>Zealot Charge (Speed + 2D6 keep highest + 1" ER)</option>
+              <option value="leap" ${appState.chargeMode === 'leap' ? 'selected' : ''}>Raptor Leap (Speed + 1D6 + 2" + 1" ER)</option>
+            </select>
+            <span class="console-outcome-pill">${Math.round(res.prob * 100)}% Success (Need ${Math.max(1, res.neededRoll)}+ · Avg Reach ${res.avgReach}")</span>
+          </div>
+          <div class="charge-pills">
+            ${table.map((row) => `<div class="charge-pill ${row.d === appState.chargeDist ? 'active' : ''}"><span>${row.d}"</span><strong>${Math.round(row.r.prob * 100)}%</strong></div>`).join('')}
+          </div>
+        `;
+        rootEl.querySelector('#chgDistInp').addEventListener('change', (e) => { appState.chargeDist = Number(e.target.value) || 8; renderActiveDeck(uA, uB, aO, bO); });
+        rootEl.querySelector('#chgModeSel').addEventListener('change', (e) => { appState.chargeMode = e.target.value; renderActiveDeck(uA, uB, aO, bO); });
+      }
     }
   }
 
@@ -2627,7 +2642,9 @@
       const cur = document.documentElement.getAttribute('data-theme') || appState.theme || 'dark';
       const curIdx = order.indexOf(cur);
       appState.theme = order[(curIdx >= 0 ? curIdx + 1 : 1) % order.length];
+      document.documentElement.classList.add('theme-switching');
       document.documentElement.setAttribute('data-theme', appState.theme);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching')));
       try { localStorage.setItem(THEME_KEY, appState.theme); } catch { /* ignore */ }
       if (appState.deckTab === 'chart') drawProbChart();
       toast(`🎨 Theme: ${appState.theme.toUpperCase()}`);

@@ -1132,6 +1132,25 @@ test('v3.3.0 Live Combat Advisor compares Shoot vs Advance vs Charge (+IMPACT) a
   }, 200);
   assert.equal(tankAdv20.topAction.applyDist, 12, 'Siege Tank at 20" Apply distance should reach 12" Twin Cannon range');
 
+  // Immobile zero-weapon structure (Pylon) must NEVER suggest moving (applyDist === null) and must describe Support role
+  const pylon = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'pylon');
+  const pylonAdv = ENGINE.computeBestPlayAdvisor(pylon, marine, {
+    attackerOpts: { size: 'small', modelsAlive: 1, upgrades: [] },
+    defenderOpts: { size: 'small', modelsAlive: 6, upgrades: [] },
+    distance: 10,
+  }, 100);
+  assert.equal(pylonAdv.topAction.applyDist, null, 'Immobile Pylon must not offer an Apply distance move button');
+  assert.ok(pylonAdv.topAction.label.includes('Support'), `Expected Support role label, got: ${pylonAdv.topAction.label}`);
+
+  // Combat Tag card matcher cleanly separates Mechanical vs Biological boosts
+  const tCards = ENGINE.getCombatCardBoosts('Terran', CARDS_MOD);
+  const vehWep = tCards.find((c) => /Vehicle Weapons/i.test(c.name));
+  const infWep = tCards.find((c) => /Infantry Weapons/i.test(c.name));
+  assert.equal(ENGINE.unitMatchesCardBoost(marine, vehWep), false);
+  assert.equal(ENGINE.unitMatchesCardBoost(marine, infWep), true);
+  assert.equal(ENGINE.unitMatchesCardBoost(tank, vehWep), true);
+  assert.equal(ENGINE.unitMatchesCardBoost(tank, infWep), false);
+
   const flyAdv = ENGINE.computeBestPlayAdvisor(zergling, raven, {
     attackerOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
     defenderOpts: { size: 'small', modelsAlive: 1, upgrades: [] },

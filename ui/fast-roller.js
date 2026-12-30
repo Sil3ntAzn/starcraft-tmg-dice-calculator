@@ -128,6 +128,7 @@
             <button type="button" class="btn btn-xs" id="frQuickCharge">⚡ Charge (D6)</button>
             <button type="button" class="btn btn-xs" id="frQuickZealot">💠 Zealot Charge (2D6 High)</button>
             <button type="button" class="btn btn-xs" id="frQuickRolloff">🎲 2D6 Roll-Off</button>
+            ${(a || ar || ev || state.quickMsg) ? '<button type="button" class="btn btn-xs" id="frClearTray">↺ Clear</button>' : ''}
           </div>
         </div>
         <div class="card-body">
@@ -176,16 +177,30 @@
       </div>
     `;
 
-    const bindNum = (id, key) => { const el = container.querySelector('#' + id); if (el) el.addEventListener('change', () => { state[key] = Number(el.value) || 0; render(); }); };
-    bindNum('frDice', 'diceCount');
-    bindNum('frHit', 'hitTN');
-    bindNum('frPrec', 'precision');
-    bindNum('frCrit', 'crit');
-    bindNum('frDodge', 'dodge');
-    bindNum('frArm', 'armorTN');
-    bindNum('frTough', 'tough');
-    bindNum('frEva', 'evadeTN');
-    bindNum('frDmg', 'dmg');
+    const bindNum = (id, key, minV, maxV) => {
+      const el = container.querySelector('#' + id);
+      if (el) el.addEventListener('change', () => {
+        const raw = Number(el.value);
+        const val = Number.isFinite(raw) ? raw : minV;
+        state[key] = Math.max(minV, Math.min(maxV, Math.round(val)));
+        render();
+      });
+    };
+    bindNum('frDice', 'diceCount', 1, 120);
+    bindNum('frHit', 'hitTN', 2, 6);
+    bindNum('frPrec', 'precision', 0, 20);
+    bindNum('frCrit', 'crit', 0, 20);
+    bindNum('frDodge', 'dodge', 0, 20);
+    bindNum('frArm', 'armorTN', 2, 6);
+    bindNum('frTough', 'tough', 0, 20);
+    bindNum('frEva', 'evadeTN', 2, 6);
+    bindNum('frDmg', 'dmg', 1, 12);
+
+    const clr = container.querySelector('#frClearTray');
+    if (clr) clr.addEventListener('click', () => {
+      state.lastAttack = null; state.lastArmor = null; state.lastEvade = null; state.quickMsg = '';
+      render();
+    });
 
     const sr = container.querySelector('#frSurge');
     if (sr) sr.addEventListener('change', () => { state.surgeDie = sr.value; render(); });

@@ -2504,21 +2504,26 @@
     actions.sort((a, b) => (b.effectiveDmg - a.effectiveDmg) || (b.wipePct - a.wipePct));
     const maxRangedReach = rangedWeps.reduce((mx, w) => Math.max(mx, Number(w.rangeInches) || 0), 0);
     const targetReachDist = (maxRangedReach > 0 && maxRangedReach < dist) ? Math.min(closerDist, maxRangedReach) : closerDist;
+    const hasAnyWeapons = rangedWeps.length > 0 || meleeWeps.length > 0;
     const topAction = actions[0] || {
       id: 'reposition',
       kind: 'move',
-      applyDist: targetReachDist,
+      applyDist: canMove ? targetReachDist : null,
       applyMode: rangedWeps.length ? 'shooting' : 'fighting',
-      label: canMove
-        ? (maxRangedReach > 0 ? `🏃 Advance into ${maxRangedReach}" Range (${dist}" → ${targetReachDist}")` : `🏃 Move / Run closer (${dist}" → ${closerDist}")`)
-        : '🛡️ Hold Position / Contest Objective',
+      label: !hasAnyWeapons
+        ? '🏗️ Support / Utility Role (No Weapons)'
+        : (canMove
+          ? (maxRangedReach > 0 ? `🏃 Advance into ${maxRangedReach}" Range (${dist}" → ${targetReachDist}")` : `🏃 Move / Run closer (${dist}" → ${closerDist}")`)
+          : '🛡️ Hold Position / Contest Objective'),
       effectiveDmg: 0,
       rawDmg: 0,
       avgKills: 0,
       wipePct: 0,
-      note: maxRangedReach > 0
-        ? `Out of ${maxRangedReach}" weapon range — advance closer to engage.`
-        : 'Out of effective weapon & charge range right now — advance toward cover or Mission Marker.',
+      note: !hasAnyWeapons
+        ? 'Provides passive aura, warp-in, or tactical utility rather than direct attacks.'
+        : (maxRangedReach > 0
+          ? `Out of ${maxRangedReach}" weapon range — advance closer to engage.`
+          : 'Out of effective weapon & charge range right now — advance toward cover or Mission Marker.'),
     };
 
     // Evaluate #1 Highest-ROI Offensive Resource Spend (Unit Active Ability or TAG-MATCHED Faction/Tactical Card Boost!)
