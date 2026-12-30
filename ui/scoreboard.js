@@ -20,12 +20,24 @@
 
   let container = null;
   let callbacks = {};
-  let subTab = 'match'; // match | roller | community | history
+  let subTab = 'match'; // match | tournament | roller | community | history
   let syncSession = null;
   let syncStatus = { status: 'disconnected', roomCode: '', message: 'Offline / Local' };
   let clockTimer = null;
   let undoStack = [];
   let history = [];
+
+  const STATUS_DEFS = [
+    { key: 'stationary', icon: '⚓', label: 'Stationary', title: 'Did not move this round (resets ON each new Round)' },
+    { key: 'hidden', icon: '👁️', label: 'Hidden', title: 'Stealth / cannot be targeted beyond 4" & immune to Impact' },
+    { key: 'burrowed', icon: '🕳️', label: 'Burrowed', title: 'Underground Zerg ambush status (grants Evade)' },
+    { key: 'shieldBroken', icon: '💠', label: 'No Shield', title: 'Plasma Shield depleted (Shielded status broken)' },
+    { key: 'onCreep', icon: '🦠', label: 'On Creep', title: 'Standing within 6" of Creep Tumor / Creep bonus' },
+  ];
+
+  function defaultUnitStatuses() {
+    return { stationary: true, hidden: false, burrowed: false, shieldBroken: false, onCreep: false };
+  }
 
   let state = {
     round: 1,
@@ -44,8 +56,8 @@
       { id: 4, label: 'M4 (Blue)', owner: 'P2', activated: true },
       { id: 5, label: 'M5 (Center)', owner: 'Neutral', activated: true },
     ],
-    p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [] },
-    p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [] },
+    p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [], cards: [] },
+    p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [], cards: [] },
     activeClock: null, // 'P1' | 'P2' | null
     priorityResult: null,
   };
@@ -75,6 +87,56 @@
     p.supplyOnBoard = p.rosterUnits.reduce((sum, u) => sum + unitCurrentSupply(u), 0);
   }
 
+  function buildCardHandForArmy(army) {
+    const cardsMod = root.SCTMG_CARDS;
+    if (!cardsMod || !army) return [];
+    const out = [];
+    const fc = (cardsMod.FACTION_CARDS || []).find((c) => c.id === army.factionCardId)
+      || (cardsMod.FACTION_CARDS || []).find((c) => c.faction === army.faction);
+    if (fc) {
+      out.push({
+        id: fc.id,
+        name: fc.name,
+        isFactionCard: true,
+        cost: 0,
+        exhausted: false,
+        summary: (fc.boosts || []).map((b) => `${b.name}: ${b.description}`).join(' | '),
+      });
+    }
+    for (const tid of (army.tacticalCardIds || [])) {
+      const tc = (cardsMod.TACTICAL_CARDS || []).find((c) => c.id === tid);
+      if (tc) {
+        out.push({
+          id: tc.id,
+          name: tc.name,
+          isFactionCard: false,
+          cost: Number(tc.cost) || 0,
+          exhausted: false,
+          summary: (tc.boosts || []).map((b) => `${b.name}: ${b.description}`).join(' | '),
+        });
+      }
+    }
+    return out;
+  }
+
+  function refreshRoundCardsAndStatuses(st) {
+    if (!st) return st;
+    for (const pk of ['p1', 'p2']) {
+      const p = st[pk];
+      if (!p) continue;
+      if (Array.isArray(p.cards)) {
+        for (const c of p.cards) c.exhausted = false;
+      }
+      if (Array.isArray(p.rosterUnits)) {
+        for (const ru of p.rosterUnits) {
+          ru.statuses = { ...defaultUnitStatuses(), ...(ru.statuses || {}) };
+          if (ru.status === 'deployed') ru.statuses.stationary = true;
+        }
+      }
+    }
+    return st;
+  }
+
   function loadArmyIntoPlayer(playerKey) {
     const ab = root.SCTMG_ARMY_BUILDER;
     const army = ab && ab.getActiveArmy ? ab.getActiveArmy() : null;
@@ -86,6 +148,7 @@
     const p = state[playerKey];
     p.faction = army.faction || p.faction;
     p.name = army.name || p.name;
+    p.cards = buildCardHandForArmy(army);
     p.rosterUnits = army.units.map((row, idx) => {
       const def = findUnitDef(row.unitId);
       const tier = def ? ((row.size === 'large' && def.large) ? def.large : def.small) : { models: 1, supply: 1 };
@@ -97,13 +160,14 @@
         modelsMax: Number(tier.models) || 1,
         modelsAlive: Number(tier.models) || 1,
         status: 'reserves', // reserves | deployed | destroyed
+        statuses: defaultUnitStatuses(),
       };
     });
     recalcSupplyFromRoster(playerKey);
     saveState(true);
     render();
     if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
-    if (callbacks.onToast) callbacks.onToast(`📥 Loaded "${army.name}" (${p.rosterUnits.length} units) into ${playerKey.toUpperCase()} Reserves!`);
+    if (callbacks.onToast) callbacks.onToast(`📥 Loaded "${army.name}" (${p.rosterUnits.length} units + ${p.cards.length} cards) into ${playerKey.toUpperCase()}!`);
   }
 
   function loadStorage() {
@@ -114,8 +178,18 @@
         state = {
           ...state,
           ...parsed,
-          p1: { ...state.p1, ...(parsed.p1 || {}), rosterUnits: (parsed.p1 && Array.isArray(parsed.p1.rosterUnits)) ? parsed.p1.rosterUnits : [] },
-          p2: { ...state.p2, ...(parsed.p2 || {}), rosterUnits: (parsed.p2 && Array.isArray(parsed.p2.rosterUnits)) ? parsed.p2.rosterUnits : [] },
+          p1: {
+            ...state.p1,
+            ...(parsed.p1 || {}),
+            rosterUnits: (parsed.p1 && Array.isArray(parsed.p1.rosterUnits)) ? parsed.p1.rosterUnits.map((u) => ({ ...u, statuses: { ...defaultUnitStatuses(), ...(u.statuses || {}) } })) : [],
+            cards: (parsed.p1 && Array.isArray(parsed.p1.cards)) ? parsed.p1.cards : [],
+          },
+          p2: {
+            ...state.p2,
+            ...(parsed.p2 || {}),
+            rosterUnits: (parsed.p2 && Array.isArray(parsed.p2.rosterUnits)) ? parsed.p2.rosterUnits.map((u) => ({ ...u, statuses: { ...defaultUnitStatuses(), ...(u.statuses || {}) } })) : [],
+            cards: (parsed.p2 && Array.isArray(parsed.p2.cards)) ? parsed.p2.cards : [],
+          },
         };
       }
     } catch { /* ignore */ }
@@ -282,15 +356,34 @@
           <div class="sb-clock-row">
             <span class="sb-clock-readout ${state.activeClock === tag ? 'clock-running' : ''}" id="sbClock${tag}">⏱️ ${formatClock(p.clockSec)}</span>
             <div class="inline-controls">
-              <button type="button" class="btn btn-xs" data-sb-load-army="${key}" title="Pull your active Army Builder force into Reserves so Deploy &amp; Casualties auto-track Dynamic Supply!">📥 Load Army</button>
+              <button type="button" class="btn btn-xs" data-sb-load-army="${key}" title="Pull your active Army Builder force &amp; Faction/Tactical Cards into Reserves so Deploy, Cards &amp; Casualties auto-track!">📥 Load Army &amp; Cards</button>
               <button type="button" class="btn btn-xs ${state.activeClock === tag ? 'btn-primary' : ''}" data-sb-clock="${tag}">${state.activeClock === tag ? '⏸ Pause' : '▶ Start Clock'}</button>
             </div>
+          </div>
+
+          <!-- LIVE GAME-NIGHT CARD HAND (READY <-> EXHAUSTED, AUTO-REFRESHES ON NEXT ROUND) -->
+          <div class="sb-cards-hand">
+            <div class="sb-roster-deck-head">
+              <strong>🃏 Active Card Hand (${(p.cards || []).filter((c) => !c.exhausted).length}/${(p.cards || []).length} Ready)</strong>
+              <div class="inline-controls">
+                ${!(p.cards && p.cards.length) ? `<button type="button" class="btn btn-xs" data-sb-load-fac-cards="${key}" title="Load default ${esc(p.faction)} Faction + 2 starter Tactical Cards">+ Starter Hand</button>` : `<button type="button" class="btn btn-xs" data-sb-refresh-cards="${key}" title="Refresh all exhausted cards to Ready">↺ Refresh</button>`}
+              </div>
+            </div>
+            ${(p.cards && p.cards.length) ? `
+              <div class="sb-card-chips">
+                ${p.cards.map((c, idx) => `
+                  <button type="button" class="sb-card-chip ${c.exhausted ? 'sb-card-exhausted' : 'sb-card-ready'}" data-sb-toggle-card="${key}|${idx}" title="${esc(c.summary || 'Tap to flip Ready ↔ Exhausted')}">
+                    <span>${c.exhausted ? '🔴' : (c.isFactionCard ? '👑' : '🟢')} ${esc(c.name)}</span>
+                    <small>${c.exhausted ? 'EXHAUSTED' : 'READY'}</small>
+                  </button>
+                `).join('')}
+              </div>` : `<div class="muted" style="font-size:11px;">Tap <strong>📥 Load Army &amp; Cards</strong> or <strong>+ Starter Hand</strong> to track Ready ↔ Exhausted Faction &amp; Tactical Cards (auto-refreshes each Round!).</div>`}
           </div>
 
           ${(p.rosterUnits && p.rosterUnits.length) ? `
             <div class="sb-roster-deck">
               <div class="sb-roster-deck-head">
-                <strong>🚀 Forces Tracker (Auto-Dynamic Supply)</strong>
+                <strong>🚀 Forces Tracker &amp; Status Tokens (Auto-Dynamic Supply)</strong>
                 <button type="button" class="btn btn-xs" data-sb-clear-roster="${key}" title="Clear loaded roster">✕</button>
               </div>
               <div class="sb-roster-list">
@@ -299,6 +392,9 @@
                   const spr = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getSpritePath(def) : '';
                   const baseStr = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getBaseSize(def) : '';
                   const curSup = def && root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getCurrentSupply(def, ru.modelsAlive) : 1;
+                  const stMap = ru.statuses || defaultUnitStatuses();
+                  const hasShield = def && def.stats && Number(def.stats.shield) > 0;
+                  const isZerg = p.faction === 'Zerg' || (def && def.faction === 'Zerg');
                   return `
                     <div class="sb-unit-row sb-st-${ru.status}">
                       ${spr ? `<img src="${esc(spr)}" alt="${esc(ru.name)}" class="sb-unit-spr" />` : ''}
@@ -307,6 +403,16 @@
                         <div class="muted" style="font-size:11px;">
                           ${ru.status === 'reserves' ? `📦 In Reserves (${curSup} Sup)` : (ru.status === 'destroyed' ? '☠️ Destroyed (0 Sup)' : `⚔️ On Board · <strong>${curSup} Sup</strong>`)}
                         </div>
+                        ${ru.status === 'deployed' ? `
+                          <div class="sb-status-tokens">
+                            ${STATUS_DEFS.filter((sd) => {
+                              if (sd.key === 'shieldBroken' && !hasShield) return false;
+                              if ((sd.key === 'burrowed' || sd.key === 'onCreep') && !isZerg) return false;
+                              return true;
+                            }).map((sd) => `
+                              <button type="button" class="sb-tok-btn ${stMap[sd.key] ? 'active' : ''}" data-sb-status="${key}|${esc(ru.uid)}|${sd.key}" title="${esc(sd.title)}">${sd.icon} ${sd.label}</button>
+                            `).join('')}
+                          </div>` : ''}
                       </div>
                       <div class="inline-controls">
                         ${ru.status === 'reserves' ? `<button type="button" class="btn btn-xs btn-primary" data-sb-deploy="${key}|${esc(ru.uid)}">🚀 Deploy</button>` : `
@@ -588,6 +694,7 @@
         <div class="ab-subnav">
           <div class="tab-strip">
             <button type="button" class="tab-btn ${subTab === 'match' ? 'active' : ''}" data-sb-tab="match">🏆 Live Match Scoreboard</button>
+            <button type="button" class="tab-btn ${subTab === 'tournament' ? 'active' : ''}" data-sb-tab="tournament">🏅 Swiss Tournament</button>
             <button type="button" class="tab-btn ${subTab === 'roller' ? 'active' : ''}" data-sb-tab="roller">🎲 Three-Pool Dice Tray</button>
             <button type="button" class="tab-btn ${subTab === 'community' ? 'active' : ''}" data-sb-tab="community">🌍 Global Ranking &amp; UNN Feed</button>
             <button type="button" class="tab-btn ${subTab === 'history' ? 'active' : ''}" data-sb-tab="history">📈 Battle Reports (${history.length})</button>
@@ -596,14 +703,17 @@
         </div>
       </div>
       ${subTab === 'match' ? renderMatchTab() : (
-        subTab === 'roller' ? '<div id="scFastRollerHost"></div>' : (
-          subTab === 'community' ? renderCommunityTab() : renderHistoryTab()
-        ))}
+        subTab === 'tournament' ? '<div id="scTournamentHost"></div>' : (
+          subTab === 'roller' ? '<div id="scFastRollerHost"></div>' : (
+            subTab === 'community' ? renderCommunityTab() : renderHistoryTab()
+          )))}
     `;
 
     bindEvents();
     if (subTab === 'roller' && root.SCTMG_FAST_ROLLER) {
       root.SCTMG_FAST_ROLLER.init(container.querySelector('#scFastRollerHost'));
+    } else if (subTab === 'tournament' && root.SCTMG_TOURNAMENT) {
+      root.SCTMG_TOURNAMENT.init(container.querySelector('#scTournamentHost'), { onToast: callbacks.onToast });
     }
   }
 
@@ -672,6 +782,46 @@
     container.querySelectorAll('[data-sb-load-army]').forEach((b) => b.addEventListener('click', () => {
       loadArmyIntoPlayer(b.dataset.sbLoadArmy);
     }));
+    container.querySelectorAll('[data-sb-load-fac-cards]').forEach((b) => b.addEventListener('click', () => {
+      const pk = b.dataset.sbLoadFacCards;
+      const p = state[pk];
+      const cm = root.SCTMG_CARDS;
+      if (!cm) return;
+      pushUndo();
+      const fc = (cm.FACTION_CARDS || []).find((c) => c.faction === p.faction);
+      const tcs = (cm.TACTICAL_CARDS || []).filter((c) => c.faction === p.faction).slice(0, 2);
+      p.cards = buildCardHandForArmy({ faction: p.faction, factionCardId: fc ? fc.id : '', tacticalCardIds: tcs.map((x) => x.id) });
+      saveState(true);
+      render();
+      if (callbacks.onToast) callbacks.onToast(`🃏 Loaded ${p.cards.length} starter ${p.faction} cards!`);
+    }));
+    container.querySelectorAll('[data-sb-refresh-cards]').forEach((b) => b.addEventListener('click', () => {
+      const pk = b.dataset.sbRefreshCards;
+      pushUndo();
+      for (const c of (state[pk].cards || [])) c.exhausted = false;
+      saveState(true);
+      render();
+      if (callbacks.onToast) callbacks.onToast(`↺ Refreshed all cards for ${state[pk].name}!`);
+    }));
+    container.querySelectorAll('[data-sb-toggle-card]').forEach((b) => b.addEventListener('click', () => {
+      const [pk, idxStr] = b.dataset.sbToggleCard.split('|');
+      const card = (state[pk].cards || [])[Number(idxStr)];
+      if (!card) return;
+      pushUndo();
+      card.exhausted = !card.exhausted;
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-status]').forEach((b) => b.addEventListener('click', () => {
+      const [pk, uidStr, sKey] = b.dataset.sbStatus.split('|');
+      const u = (state[pk].rosterUnits || []).find((x) => x.uid === uidStr);
+      if (!u) return;
+      pushUndo();
+      u.statuses = { ...defaultUnitStatuses(), ...(u.statuses || {}) };
+      u.statuses[sKey] = !u.statuses[sKey];
+      saveState(true);
+      render();
+    }));
     container.querySelectorAll('[data-sb-clear-roster]').forEach((b) => b.addEventListener('click', () => {
       const pk = b.dataset.sbClearRoster;
       pushUndo();
@@ -685,6 +835,7 @@
       if (!u) return;
       pushUndo();
       u.status = 'deployed';
+      u.statuses = { ...defaultUnitStatuses(), stationary: false };
       if (u.modelsAlive <= 0) u.modelsAlive = u.modelsMax;
       recalcSupplyFromRoster(pk);
       saveState(true);
@@ -725,11 +876,13 @@
       pushUndo();
       state.round = Math.min(state.maxRounds, state.round + 1);
       state.phaseIdx = 0;
+      refreshRoundCardsAndStatuses(state);
       // Part 8.9.6 Initiative: Fewer VP gets First Player Marker
       if (state.p1.vp < state.p2.vp) state.firstPlayer = 'P1';
       else if (state.p2.vp < state.p1.vp) state.firstPlayer = 'P2';
       saveState(true);
       render();
+      if (callbacks.onToast) callbacks.onToast(`🔄 Round ${state.round} started — exhausted cards refreshed & deployed units reset to Stationary!`);
     });
     on('btnSbRollMatch', rollRandomMatch);
     on('btnSbUndo', () => {
@@ -744,8 +897,10 @@
       state.phaseIdx = 0;
       state.p1.vp = 0; state.p2.vp = 0;
       state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
-      for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; }
-      for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; }
+      for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
+      for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
+      for (const c of (state.p1.cards || [])) c.exhausted = false;
+      for (const c of (state.p2.cards || [])) c.exhausted = false;
       state.activeClock = null;
       state.markers.forEach((m) => { m.owner = m.id === 5 ? 'Neutral' : (m.id % 2 === 1 ? 'P1' : 'P2'); });
       saveState(true);
@@ -837,5 +992,12 @@
     render();
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics };
+  function openSubTab(tabName) {
+    if (['match', 'tournament', 'roller', 'community', 'history'].includes(tabName)) {
+      subTab = tabName;
+      render();
+    }
+  }
+
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, openSubTab };
 }));

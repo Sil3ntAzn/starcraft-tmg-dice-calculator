@@ -205,6 +205,92 @@
     };
   }
 
+  function normalizeLiveCard(doc) {
+    const rawSlots = doc.slots || {};
+    const boosts = Array.isArray(doc.boosts)
+      ? doc.boosts.map((b) => ({ name: String((b && b.name) || '').trim(), description: cleanHtml((b && b.description) || '') })).filter((b) => b.name || b.description)
+      : [];
+    return {
+      id: String(doc.id || doc._id || '').trim(),
+      name: String(doc.name || doc._id || '').trim(),
+      faction: String(doc.faction || 'Terran').trim(),
+      isFactionCard: Boolean(doc.isFactionCard),
+      isUnique: Boolean(doc.isUnique),
+      cost: parseIntSafe(doc.cost, 0),
+      resource: parseIntSafe(doc.resource, 0),
+      factionTags: parseTags(doc.factionTags || doc.keywords),
+      tags: parseTags(doc.tags || doc.factionTags),
+      slots: {
+        Hero: parseIntSafe(rawSlots.Hero, 0),
+        Core: parseIntSafe(rawSlots.Core, 0),
+        Elite: parseIntSafe(rawSlots.Elite, 0),
+        Support: parseIntSafe(rawSlots.Support, 0),
+        Air: parseIntSafe(rawSlots.Air, 0),
+      },
+      boosts,
+      updatedAt: doc._updateTime || '',
+    };
+  }
+
+  function flattenRuleBlocks(content) {
+    if (typeof content === 'string') return cleanHtml(content);
+    if (Array.isArray(content)) {
+      const parts = [];
+      for (const blk of content) {
+        if (blk && typeof blk === 'object') {
+          if (blk.type === 'table' && Array.isArray(blk.rows)) {
+            const rowsTxt = blk.rows
+              .filter((r) => Array.isArray(r))
+              .map((r) => r.map((cell) => cleanHtml(cell)).join(' | '));
+            if (rowsTxt.length) parts.push(rowsTxt.join('\n'));
+          } else {
+            const val = blk.value || blk.text || blk.title || '';
+            if (typeof val === 'string') {
+              const t = cleanHtml(val);
+              if (t) parts.push(t);
+            } else if (Array.isArray(val)) {
+              const t = flattenRuleBlocks(val);
+              if (t) parts.push(t);
+            }
+          }
+        } else if (typeof blk === 'string') {
+          const t = cleanHtml(blk);
+          if (t) parts.push(t);
+        }
+      }
+      return parts.join('\n');
+    }
+    return '';
+  }
+
+  function normalizeLiveRuleSection(doc) {
+    const rawItems = Array.isArray(doc.items) ? doc.items : [];
+    const normItem = (it) => ({
+      title: String((it && it.title) || '').trim(),
+      text: flattenRuleBlocks((it && (it.content != null ? it.content : it.text)) || ''),
+      subItems: Array.isArray(it && it.subItems) ? it.subItems.map(normItem) : [],
+    });
+    return {
+      id: String(doc.id || doc._id || '').trim(),
+      order: parseIntSafe(doc.order, 99),
+      title: String(doc.title || doc._id || '').trim(),
+      items: rawItems.map(normItem),
+    };
+  }
+
+  function extractKeywordsFromSections(sections) {
+    const out = [];
+    for (const sec of (sections || [])) {
+      if (!/KEYWORD/i.test(String(sec.title || ''))) continue;
+      for (const it of (sec.items || [])) {
+        for (const sub of (it.subItems || [])) {
+          if (sub.title) out.push({ term: sub.title, definition: sub.text || '' });
+        }
+      }
+    }
+    return out.sort((a, b) => a.term.toLowerCase().localeCompare(b.term.toLowerCase()));
+  }
+
   function computeDiffs(oldUnits, newUnits) {
     const oldMap = new Map((oldUnits || []).map((u) => [u.id, u]));
     const diffs = [];
@@ -220,6 +306,15 @@
       for (const k of ['shield', 'armorRaw', 'evadeRaw', 'hp', 'speedRaw']) {
         if (old.stats[k] !== u.stats[k]) ch.push(`${k}: ${old.stats[k]} → ${u.stats[k]}`);
       }
+      // Also detect weapon RoA / Hit / DMG / Surge / Keyword changes!
+      const oldWMap = new Map((old.weapons || []).map((w) => [w.name, w]));
+      for (const nw of (u.weapons || [])) {
+        const ow = oldWMap.get(nw.name);
+        if (!ow) { ch.push(`+Weapon ${nw.name}`); continue; }
+        if (ow.roa !== nw.roa || ow.hitRaw !== nw.hitRaw || ow.dmg !== nw.dmg || ow.surgeDice !== nw.surgeDice) {
+          ch.push(`${nw.name} (${ow.roa}/${ow.hitRaw}/D${ow.dmg} → ${nw.roa}/${nw.hitRaw}/D${nw.dmg})`);
+        }
+      }
       if (ch.length) diffs.push({ unitId: u.id, unitName: u.name, faction: u.faction, type: 'changed', summary: ch.join('; ') });
     }
     return diffs;
@@ -227,6 +322,7 @@
 
   function applyCachedOverlayIfNewer() {
     if (typeof localStorage === 'undefined' || !root.SCTMG_UNITS) return false;
+    let applied = false;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return false;
@@ -235,13 +331,35 @@
         root.SCTMG_UNITS.OFFICIAL_UNITS.splice(0, root.SCTMG_UNITS.OFFICIAL_UNITS.length, ...cache.units);
         root.SCTMG_UNITS.UNITS_VERSION = cache.unitsVersion;
         root.SCTMG_UNITS.LAST_UPDATED = cache.syncedAt || root.SCTMG_UNITS.LAST_UPDATED;
-        if (cache.diffs && root.SCTMG_COMMUNITY) {
-          root.SCTMG_COMMUNITY.ERRATA_DIFF = cache.diffs;
+        applied = true;
+      }
+      if (cache && root.SCTMG_CARDS && cache.cardsVersion > (root.SCTMG_CARDS.CARDS_VERSION || 0)) {
+        if (Array.isArray(cache.factionCards) && cache.factionCards.length >= 9) {
+          root.SCTMG_CARDS.FACTION_CARDS.splice(0, root.SCTMG_CARDS.FACTION_CARDS.length, ...cache.factionCards);
+          applied = true;
         }
-        return true;
+        if (Array.isArray(cache.tacticalCards) && cache.tacticalCards.length >= 25) {
+          root.SCTMG_CARDS.TACTICAL_CARDS.splice(0, root.SCTMG_CARDS.TACTICAL_CARDS.length, ...cache.tacticalCards);
+          applied = true;
+        }
+        root.SCTMG_CARDS.CARDS_VERSION = cache.cardsVersion;
+        root.SCTMG_CARDS.LAST_UPDATED = cache.syncedAt || root.SCTMG_CARDS.LAST_UPDATED;
+      }
+      if (cache && root.SCTMG_RULES && cache.rulesVersion > (root.SCTMG_RULES.RULES_VERSION || 0) && Array.isArray(cache.ruleSections) && cache.ruleSections.length >= 10) {
+        root.SCTMG_RULES.RULE_SECTIONS.splice(0, root.SCTMG_RULES.RULE_SECTIONS.length, ...cache.ruleSections);
+        const kws = extractKeywordsFromSections(cache.ruleSections);
+        if (kws.length >= 30 && Array.isArray(root.SCTMG_RULES.KEYWORDS_GLOSSARY)) {
+          root.SCTMG_RULES.KEYWORDS_GLOSSARY.splice(0, root.SCTMG_RULES.KEYWORDS_GLOSSARY.length, ...kws);
+        }
+        root.SCTMG_RULES.RULES_VERSION = cache.rulesVersion;
+        root.SCTMG_RULES.LAST_UPDATED = cache.syncedAt || root.SCTMG_RULES.LAST_UPDATED;
+        applied = true;
+      }
+      if (applied && cache.diffs && root.SCTMG_COMMUNITY) {
+        root.SCTMG_COMMUNITY.ERRATA_DIFF = cache.diffs;
       }
     } catch { /* ignore */ }
-    return false;
+    return applied;
   }
 
   async function checkForLiveUpdates(opts) {
@@ -263,34 +381,77 @@
 
       const localUnitsVer = (root.SCTMG_UNITS && root.SCTMG_UNITS.UNITS_VERSION) || 0;
       const localCardsVer = (root.SCTMG_CARDS && root.SCTMG_CARDS.CARDS_VERSION) || 0;
+      const localRulesVer = (root.SCTMG_RULES && root.SCTMG_RULES.RULES_VERSION) || 0;
       const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-      const needsPull = forcePull || remote.unitsVersion > localUnitsVer || remote.cardsVersion > localCardsVer;
+      const pullUnits = forcePull || remote.unitsVersion > localUnitsVer;
+      const pullCards = forcePull || remote.cardsVersion > localCardsVer;
+      const pullRules = forcePull || remote.rulesVersion > localRulesVer;
+      const needsPull = pullUnits || pullCards || pullRules;
 
       let diffs = [];
       let didUpdate = false;
+      let freshUnits = null;
+      let freshFactionCards = null;
+      let freshTacticalCards = null;
+      let freshRuleSections = null;
 
-      if (needsPull && root.SCTMG_UNITS) {
-        const [uRes, rkRes, clRes] = await Promise.all([
-          fetch(`${FS_BASE}/army_units?pageSize=200`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null),
+      if (needsPull) {
+        const [uRes, cRes, ruRes, rkRes, clRes] = await Promise.all([
+          pullUnits && root.SCTMG_UNITS ? fetch(`${FS_BASE}/army_units?pageSize=200`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+          pullCards && root.SCTMG_CARDS ? fetch(`${FS_BASE}/tactical_cards?pageSize=200`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+          pullRules && root.SCTMG_RULES ? fetch(`${FS_BASE}/rules_sections?pageSize=50`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
           fetch(`${FS_BASE}/publicRanking/current`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null),
           fetch(`${FS_BASE}/system_changelogs?pageSize=50`, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null),
         ]);
 
-        if (uRes && Array.isArray(uRes.documents) && uRes.documents.length > 0) {
-          const freshUnits = uRes.documents.map(unpackDoc).map(normalizeLiveUnit);
+        if (uRes && Array.isArray(uRes.documents) && uRes.documents.length > 0 && root.SCTMG_UNITS) {
+          freshUnits = uRes.documents.map(unpackDoc).map(normalizeLiveUnit);
           freshUnits.sort((a, b) => a.faction.localeCompare(b.faction) || a.name.localeCompare(b.name));
           diffs = computeDiffs(root.SCTMG_UNITS.OFFICIAL_UNITS, freshUnits);
           root.SCTMG_UNITS.OFFICIAL_UNITS.splice(0, root.SCTMG_UNITS.OFFICIAL_UNITS.length, ...freshUnits);
           root.SCTMG_UNITS.UNITS_VERSION = remote.unitsVersion;
           root.SCTMG_UNITS.LAST_UPDATED = nowStr;
           didUpdate = true;
+        }
 
+        if (cRes && Array.isArray(cRes.documents) && cRes.documents.length > 0 && root.SCTMG_CARDS) {
+          const allCards = cRes.documents.map(unpackDoc).map(normalizeLiveCard);
+          freshFactionCards = allCards.filter((c) => c.isFactionCard).sort((a, b) => a.faction.localeCompare(b.faction) || a.name.localeCompare(b.name));
+          freshTacticalCards = allCards.filter((c) => !c.isFactionCard).sort((a, b) => a.faction.localeCompare(b.faction) || a.name.localeCompare(b.name));
+          if (freshFactionCards.length >= 9) {
+            root.SCTMG_CARDS.FACTION_CARDS.splice(0, root.SCTMG_CARDS.FACTION_CARDS.length, ...freshFactionCards);
+          }
+          if (freshTacticalCards.length >= 25) {
+            root.SCTMG_CARDS.TACTICAL_CARDS.splice(0, root.SCTMG_CARDS.TACTICAL_CARDS.length, ...freshTacticalCards);
+          }
+          root.SCTMG_CARDS.CARDS_VERSION = remote.cardsVersion;
+          root.SCTMG_CARDS.LAST_UPDATED = nowStr;
+          didUpdate = true;
+        }
+
+        if (ruRes && Array.isArray(ruRes.documents) && ruRes.documents.length >= 10 && root.SCTMG_RULES) {
+          freshRuleSections = ruRes.documents.map(unpackDoc).map(normalizeLiveRuleSection).sort((a, b) => a.order - b.order);
+          root.SCTMG_RULES.RULE_SECTIONS.splice(0, root.SCTMG_RULES.RULE_SECTIONS.length, ...freshRuleSections);
+          const freshKws = extractKeywordsFromSections(freshRuleSections);
+          if (freshKws.length >= 30 && Array.isArray(root.SCTMG_RULES.KEYWORDS_GLOSSARY)) {
+            root.SCTMG_RULES.KEYWORDS_GLOSSARY.splice(0, root.SCTMG_RULES.KEYWORDS_GLOSSARY.length, ...freshKws);
+          }
+          root.SCTMG_RULES.RULES_VERSION = remote.rulesVersion;
+          root.SCTMG_RULES.LAST_UPDATED = nowStr;
+          didUpdate = true;
+        }
+
+        if (didUpdate) {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
               unitsVersion: remote.unitsVersion,
               cardsVersion: remote.cardsVersion,
+              rulesVersion: remote.rulesVersion,
               syncedAt: nowStr,
-              units: freshUnits,
+              units: freshUnits || (root.SCTMG_UNITS ? root.SCTMG_UNITS.OFFICIAL_UNITS : []),
+              factionCards: freshFactionCards || (root.SCTMG_CARDS ? root.SCTMG_CARDS.FACTION_CARDS : []),
+              tacticalCards: freshTacticalCards || (root.SCTMG_CARDS ? root.SCTMG_CARDS.TACTICAL_CARDS : []),
+              ruleSections: freshRuleSections || (root.SCTMG_RULES ? root.SCTMG_RULES.RULE_SECTIONS : []),
               diffs,
             }));
           } catch { /* quota */ }
@@ -339,7 +500,7 @@
         diffs,
         watching: Boolean(watchTimer),
         message: didUpdate
-          ? `Live synced with sc.starcraft-tmg.com (Units v${remote.unitsVersion} · Cards v${remote.cardsVersion} · ${diffs.length} unit diffs)`
+          ? `Live synced with sc.starcraft-tmg.com (Units v${remote.unitsVersion} · Cards v${remote.cardsVersion} · Rules v${remote.rulesVersion} · ${diffs.length} unit diffs)`
           : `Up to date with sc.starcraft-tmg.com (Units v${remote.unitsVersion} · Cards v${remote.cardsVersion} · Rules v${remote.rulesVersion})`,
       };
       emit();
@@ -387,6 +548,8 @@
     subscribe,
     getStatus,
     normalizeLiveUnit,
+    normalizeLiveCard,
+    normalizeLiveRuleSection,
     computeDiffs,
   };
 }));

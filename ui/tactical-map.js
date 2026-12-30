@@ -25,7 +25,7 @@
 
   let container = null;
   let callbacks = {};
-  let subTab = 'editor'; // editor | missions | deployments | maps | creator
+  let subTab = 'editor'; // editor | skirmish | missions | deployments | maps | creator
   let formatFilter = 'All';
   let customMissions = [];
 
@@ -33,9 +33,11 @@
   let mapState = {
     name: 'Lost Temple Tactical Grid',
     mode: 'Standard',
-    tool: 'select', // select | ruler | highground | blocking | grass | creep | marker
+    tool: 'select', // select | los | ruler | highground | blocking | grass | creep | marker
     showZoi: true,
     showControlRings: true,
+    losA: { x: 11, y: 18, size: 2, flying: false, label: 'Shooter A' },
+    losB: { x: 26, y: 18, size: 2, flying: false, label: 'Target B' },
     pieces: [
       { id: 'm1', kind: 'marker', label: '1', x: 14, y: 10, color: '#ef4444' },
       { id: 'm2', kind: 'marker', label: '2', x: 40, y: 26, color: '#38bdf8' },
@@ -54,6 +56,160 @@
     rulerB: null,
   };
   let dragId = null;
+
+  // ==================== OFFICIAL PART 7.1 2D LINE-OF-SIGHT & COVER EVALUATOR ====================
+  function getTerrainSize(piece) {
+    if (!piece) return 0;
+    if (piece.size != null) return Number(piece.size) || 0;
+    if (piece.kind === 'highground') return 3;
+    if (piece.kind === 'blocking' || piece.kind === 'grass') return 2;
+    return 0;
+  }
+
+  function toPieceLocal(pt, piece) {
+    const dx = pt.x - piece.x;
+    const dy = pt.y - piece.y;
+    const rad = -((piece.rot || 0) * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return { x: dx * c - dy * s, y: dx * s + dy * c };
+  }
+
+  function distPointToPiece(pt, piece) {
+    const lp = toPieceLocal(pt, piece);
+    const hw = (piece.w || 6) * 0.5;
+    const hh = (piece.h || 4) * 0.5;
+    const ox = Math.max(0, Math.abs(lp.x) - hw);
+    const oy = Math.max(0, Math.abs(lp.y) - hh);
+    return Math.hypot(ox, oy);
+  }
+
+  function pointInPiece(pt, piece) {
+    return distPointToPiece(pt, piece) <= 0.001;
+  }
+
+  function segmentIntersectsPiece(a, b, piece) {
+    const p0 = toPieceLocal(a, piece);
+    const p1 = toPieceLocal(b, piece);
+    const hw = (piece.w || 6) * 0.5;
+    const hh = (piece.h || 4) * 0.5;
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    let t0 = 0;
+    let t1 = 1;
+    const clip = (p, q) => {
+      if (Math.abs(p) < 1e-9) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    if (!clip(-dx, p0.x + hw)) return false;
+    if (!clip(dx, hw - p0.x)) return false;
+    if (!clip(-dy, p0.y + hh)) return false;
+    if (!clip(dy, hh - p0.y)) return false;
+    return t0 <= t1;
+  }
+
+  /**
+   * Evaluates official StarCraft TMG Part 7.1 2D Top-Down Line of Sight & Cover:
+   *  - Effective Size = Model Size + Terrain Size (when Ground model stands on terrain)
+   *  - Full Cover: ray passes through terrain with Size >= max(effSizeA, effSizeB) (ignored by Flying)
+   *  - Direct Cover: ray passes through terrain within 1" of either model with terrain Size >= that model's effSize
+   *    (EXCEPT Close Quarters: both models within 1" of same terrain AND within 3" of each other!)
+   *  - High Ground Cover: Target on Size 3+ terrain gains EVADE vs ranged attacks from lower elevation (Flying never gets it)
+   */
+  function evaluate2dLos(modelA, modelB, pieces) {
+    const terrain = (pieces || []).filter((p) => getTerrainSize(p) >= 1);
+    const dist = +Math.hypot(modelB.x - modelA.x, modelB.y - modelA.y).toFixed(1);
+    const flyA = Boolean(modelA.flying);
+    const flyB = Boolean(modelB.flying);
+
+    let standA = null;
+    let standB = null;
+    for (const p of terrain) {
+      if (!flyA && pointInPiece(modelA, p) && (!standA || getTerrainSize(p) > getTerrainSize(standA))) standA = p;
+      if (!flyB && pointInPiece(modelB, p) && (!standB || getTerrainSize(p) > getTerrainSize(standB))) standB = p;
+    }
+
+    const elevA = standA ? getTerrainSize(standA) : 0;
+    const elevB = standB ? getTerrainSize(standB) : 0;
+    const effSizeA = (Number(modelA.size) || 2) + elevA;
+    const effSizeB = (Number(modelB.size) || 2) + elevB;
+    const targetHighGroundEvade = !flyB && elevB >= 3 && elevB > elevA;
+
+    let blocked = false;
+    let reason = 'VISIBLE';
+    let closeQuarters = false;
+    let flyingIgnoredTerrain = false;
+    const hitPieces = [];
+
+    for (const p of terrain) {
+      if (p === standA && p === standB) continue;
+      if (!segmentIntersectsPiece(modelA, modelB, p)) continue;
+      const tSize = getTerrainSize(p);
+      hitPieces.push({ id: p.id, label: p.label || p.kind, size: tSize });
+
+      if (flyA || flyB) {
+        if (tSize >= Math.max(effSizeA, effSizeB)) flyingIgnoredTerrain = true;
+        continue;
+      }
+
+      // Full Cover check (neither model standing on top of this obstacle)
+      if (p !== standA && p !== standB && tSize >= Math.max(effSizeA, effSizeB)) {
+        blocked = true;
+        reason = 'FULL_COVER';
+        break;
+      }
+
+      // Direct Cover check (within 1" of terrain whose Size >= that model's Effective Size)
+      if (p !== standA && p !== standB) {
+        const dA = distPointToPiece(modelA, p);
+        const dB = distPointToPiece(modelB, p);
+        if (dA <= 1.0 && dB <= 1.0 && dist <= 3.0) {
+          closeQuarters = true;
+          continue;
+        }
+        if ((dA <= 1.0 && tSize >= effSizeA) || (dB <= 1.0 && tSize >= effSizeB)) {
+          blocked = true;
+          reason = 'DIRECT_COVER';
+          break;
+        }
+      }
+    }
+
+    let summary = `✔ VISIBLE (${dist}") — Clear 2D Line of Sight`;
+    if (blocked && reason === 'FULL_COVER') {
+      summary = `✖ BLOCKED (Full Cover · ${dist}") — Terrain Size ≥ max Eff. Size (${Math.max(effSizeA, effSizeB)}) blocks LoS!`;
+    } else if (blocked && reason === 'DIRECT_COVER') {
+      summary = `✖ BLOCKED (Direct Cover · ${dist}") — Model within 1" behind terrain of Size ≥ Effective Size!`;
+    } else if (targetHighGroundEvade) {
+      summary = `⛰️ VISIBLE + HIGH GROUND EVADE (${dist}") — Target on Size 3+ cliff gets EVADE vs lower ranged attacks!`;
+    } else if (flyingIgnoredTerrain) {
+      summary = `✈️ VISIBLE (${dist}") — Flying unit ignores Full & Direct Cover terrain!`;
+    } else if (closeQuarters) {
+      summary = `⚔️ VISIBLE (Close Quarters · ${dist}") — Both units within 1" of terrain & 3" of each other (ignores Direct Cover)!`;
+    }
+
+    return {
+      visible: !blocked,
+      blocked,
+      reason,
+      distanceInches: dist,
+      effSizeA,
+      effSizeB,
+      targetHighGroundEvade,
+      closeQuarters,
+      flyingIgnoredTerrain,
+      hitPieces,
+      summary,
+    };
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -218,6 +374,74 @@
       c.restore();
     }
 
+    // Interactive 2D Line-of-Sight & Cover Tester Overlay
+    if (mapState.tool === 'los') {
+      const los = evaluate2dLos(mapState.losA, mapState.losB, mapState.pieces);
+      const a = toPx(mapState.losA.x, mapState.losA.y);
+      const b = toPx(mapState.losB.x, mapState.losB.y);
+      const rayCol = los.blocked ? '#ef4444' : (los.targetHighGroundEvade ? '#facc15' : '#22c55e');
+
+      // Glow ray
+      c.save();
+      c.strokeStyle = rayCol;
+      c.lineWidth = 3.2;
+      if (los.blocked) c.setLineDash([7, 5]);
+      c.beginPath();
+      c.moveTo(a.x, a.y);
+      c.lineTo(b.x, b.y);
+      c.stroke();
+      c.setLineDash([]);
+
+      // Draw draggable Model A & Model B bases
+      for (const [m, pt, col, tag] of [
+        [mapState.losA, a, '#38bdf8', 'A'],
+        [mapState.losB, b, '#fb923c', 'B'],
+      ]) {
+        const r = Math.max(12, (0.65 + (m.size || 2) * 0.16) * scale);
+        c.fillStyle = col;
+        c.globalAlpha = 0.28;
+        c.beginPath();
+        c.arc(pt.x, pt.y, r + 4, 0, Math.PI * 2);
+        c.fill();
+        c.globalAlpha = 1;
+        c.fillStyle = '#090e1a';
+        c.strokeStyle = col;
+        c.lineWidth = 3;
+        c.beginPath();
+        c.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#f8fafc';
+        c.font = '800 11px sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(`${tag}(S${m.size}${m.flying ? '✈' : ''})`, pt.x, pt.y);
+      }
+
+      // Midpoint distance badge
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      c.fillStyle = '#090e1a';
+      c.beginPath();
+      c.roundRect(mx - 48, my - 13, 96, 24, 6);
+      c.fill();
+      c.strokeStyle = rayCol;
+      c.lineWidth = 1.6;
+      c.stroke();
+      c.fillStyle = rayCol;
+      c.font = '800 11px monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(`${los.blocked ? '✖' : '✔'} ${los.distanceInches}"`, mx, my - 1);
+      c.restore();
+
+      const verdictEl = container.querySelector('#losVerdictBanner');
+      if (verdictEl) {
+        verdictEl.className = `los-verdict-banner ${los.blocked ? 'los-blocked' : (los.targetHighGroundEvade ? 'los-hg' : 'los-clear')}`;
+        verdictEl.innerHTML = `<strong>${esc(los.summary)}</strong> <span class="muted">· Eff. Size A: <b>${los.effSizeA}</b> vs B: <b>${los.effSizeB}</b></span>`;
+      }
+    }
+
     // Interactive Inch Ruler
     if (mapState.rulerA && mapState.rulerB) {
       const a = toPx(mapState.rulerA.x, mapState.rulerA.y);
@@ -319,6 +543,7 @@
           <div class="map-toolbar">
             ${[
               ['select', '👆 Select / Drag'],
+              ['los', '👁️ 2D LoS Tester'],
               ['ruler', '📏 Inch Ruler'],
               ['highground', '⛰️ +High Ground (S3)'],
               ['blocking', '🧱 +Blocking (S2)'],
@@ -334,11 +559,36 @@
               <button type="button" id="btnMapDelPiece" class="btn btn-xs btn-danger">🗑️ Delete</button>
             ` : ''}
           </div>
+          ${mapState.tool === 'los' ? (() => {
+            const los = evaluate2dLos(mapState.losA, mapState.losB, mapState.pieces);
+            return `
+              <div class="los-controls-panel">
+                <div class="inline-controls" style="flex-wrap:wrap;justify-content:space-between;gap:10px;">
+                  <div class="inline-controls">
+                    <span class="tag-pill" style="border-color:#38bdf8;color:#7dd3fc;">🔵 Shooter A</span>
+                    <label style="font-size:12px;">Size <select id="losSizeA" class="input-xs">${[1, 2, 3, 4, 5].map((s) => `<option value="${s}" ${mapState.losA.size === s ? 'selected' : ''}>S${s}</option>`).join('')}</select></label>
+                    <label class="chk-inline"><input type="checkbox" id="losFlyA" ${mapState.losA.flying ? 'checked' : ''} /> ✈️ Flying</label>
+                  </div>
+                  <div class="inline-controls">
+                    <span class="tag-pill" style="border-color:#fb923c;color:#fdba74;">🟠 Target B</span>
+                    <label style="font-size:12px;">Size <select id="losSizeB" class="input-xs">${[1, 2, 3, 4, 5].map((s) => `<option value="${s}" ${mapState.losB.size === s ? 'selected' : ''}>S${s}</option>`).join('')}</select></label>
+                    <label class="chk-inline"><input type="checkbox" id="losFlyB" ${mapState.losB.flying ? 'checked' : ''} /> ✈️ Flying</label>
+                  </div>
+                  <div class="inline-controls">
+                    <button type="button" class="btn btn-xs" id="btnLosDemoHg">⛰️ Test High Ground</button>
+                    <button type="button" class="btn btn-xs" id="btnLosDemoBlock">🧱 Test Full Cover</button>
+                  </div>
+                </div>
+                <div id="losVerdictBanner" class="los-verdict-banner ${los.blocked ? 'los-blocked' : (los.targetHighGroundEvade ? 'los-hg' : 'los-clear')}">
+                  <strong>${esc(los.summary)}</strong> <span class="muted">· Eff. Size A: <b>${los.effSizeA}</b> vs B: <b>${los.effSizeB}</b></span>
+                </div>
+              </div>`;
+          })() : ''}
           <div class="map-canvas-wrap">
             <canvas id="scMapCanvas" width="900" height="560"></canvas>
           </div>
           <div class="muted" style="font-size:12px;margin-top:6px;">
-            Tip: Click terrain/markers in <strong>Select</strong> mode to drag them across the board, switch to <strong>📏 Inch Ruler</strong> to measure exact Shooting/Charge distances, or click anywhere with a terrain tool to drop High Ground (grants Evade!), Blocking Walls, Grass, or Creep Tumors (6" radius)!
+            Tip: Switch to <strong>👁️ 2D LoS Tester</strong> to drag Shooter A &amp; Target B across Size 2 Walls &amp; Size 3 High Ground and verify official Part 7.1 Full Cover, Direct Cover (within 1"), Close Quarters &amp; High Ground Evade rules!
           </div>
         </div>
       </div>
@@ -463,7 +713,8 @@
       <div class="card ab-header-bar">
         <div class="ab-subnav">
           <div class="tab-strip">
-            <button type="button" class="tab-btn ${subTab === 'editor' ? 'active' : ''}" data-tw-tab="editor">🗺️ Interactive Map Editor</button>
+            <button type="button" class="tab-btn ${subTab === 'editor' ? 'active' : ''}" data-tw-tab="editor">🗺️ Map Editor &amp; 2D LoS</button>
+            <button type="button" class="tab-btn ${subTab === 'skirmish' ? 'active' : ''}" data-tw-tab="skirmish">🤖 Solo Skirmish (vs AI)</button>
             <button type="button" class="tab-btn ${subTab === 'missions' ? 'active' : ''}" data-tw-tab="missions">📜 Missions (${getMissions().length})</button>
             <button type="button" class="tab-btn ${subTab === 'deployments' ? 'active' : ''}" data-tw-tab="deployments">📐 Deployments (${getDeployments().length})</button>
             <button type="button" class="tab-btn ${subTab === 'maps' ? 'active' : ''}" data-tw-tab="maps">🌍 Browse Maps (${getMaps().length})</button>
@@ -472,17 +723,21 @@
           <span class="muted">Synced from sc.starcraft-tmg.com Tools of War</span>
         </div>
         <div class="beginner-helper-strip" style="margin:8px 0 0;">
-          🌱 <strong>Table Setup Tip:</strong> New players should start on a <strong>Skirmish (36"×36")</strong> table! Pick any official <strong>Mission</strong> and click <em>Send to Live Scoreboard</em> to auto-configure Rounds &amp; Supply Pool.
+          🌱 <strong>Table Setup Tip:</strong> Try <strong>🤖 Solo Skirmish (vs AI)</strong> to practice deploying from Reserves, moving &amp; capturing Sticky Objectives on a 36"×36" table, or test terrain sightlines with <strong>👁️ 2D LoS Tester</strong>!
         </div>
       </div>
       ${subTab === 'editor' ? renderEditor() : (
-        subTab === 'missions' ? renderMissions() : (
-          subTab === 'deployments' ? renderDeployments() : (
-            subTab === 'maps' ? renderBrowseMaps() : renderMissionCreator()
-          )))}
+        subTab === 'skirmish' ? '<div id="scSkirmishHost"></div>' : (
+          subTab === 'missions' ? renderMissions() : (
+            subTab === 'deployments' ? renderDeployments() : (
+              subTab === 'maps' ? renderBrowseMaps() : renderMissionCreator()
+            ))))}
     `;
     bindEvents();
     if (subTab === 'editor') drawMapCanvas();
+    else if (subTab === 'skirmish' && root.SCTMG_SKIRMISH) {
+      root.SCTMG_SKIRMISH.init(container.querySelector('#scSkirmishHost'), { onToast: callbacks.onToast });
+    }
   }
 
   function getBoardCoords(canvas, clientX, clientY) {
@@ -571,10 +826,44 @@
       a.click();
     });
 
+    const losSizeA = container.querySelector('#losSizeA');
+    if (losSizeA) losSizeA.addEventListener('change', (e) => { mapState.losA.size = Number(e.target.value) || 2; drawMapCanvas(); });
+    const losSizeB = container.querySelector('#losSizeB');
+    if (losSizeB) losSizeB.addEventListener('change', (e) => { mapState.losB.size = Number(e.target.value) || 2; drawMapCanvas(); });
+    const losFlyA = container.querySelector('#losFlyA');
+    if (losFlyA) losFlyA.addEventListener('change', (e) => { mapState.losA.flying = e.target.checked; drawMapCanvas(); });
+    const losFlyB = container.querySelector('#losFlyB');
+    if (losFlyB) losFlyB.addEventListener('change', (e) => { mapState.losB.flying = e.target.checked; drawMapCanvas(); });
+    const btnLosHg = container.querySelector('#btnLosDemoHg');
+    if (btnLosHg) btnLosHg.addEventListener('click', () => {
+      const hg = mapState.pieces.find((p) => p.kind === 'highground');
+      mapState.losA = { x: hg ? Math.max(4, hg.x - 10) : 14, y: hg ? Math.min(32, hg.y + 8) : 18, size: 2, flying: false, label: 'Shooter A' };
+      mapState.losB = { x: hg ? hg.x : 27, y: hg ? hg.y : 7, size: 2, flying: false, label: 'Target B' };
+      render();
+    });
+    const btnLosBlk = container.querySelector('#btnLosDemoBlock');
+    if (btnLosBlk) btnLosBlk.addEventListener('click', () => {
+      const wall = mapState.pieces.find((p) => p.kind === 'blocking');
+      mapState.losA = { x: wall ? Math.max(3, wall.x - 7) : 11, y: wall ? wall.y : 18, size: 2, flying: false, label: 'Shooter A' };
+      mapState.losB = { x: wall ? Math.min(50, wall.x + 7) : 25, y: wall ? wall.y : 18, size: 2, flying: false, label: 'Target B' };
+      render();
+    });
+
     const canvas = container.querySelector('#scMapCanvas');
     if (canvas) {
       canvas.addEventListener('pointerdown', (e) => {
         const pt = getBoardCoords(canvas, e.clientX, e.clientY);
+        if (mapState.tool === 'los') {
+          const dA = Math.hypot(pt.x - mapState.losA.x, pt.y - mapState.losA.y);
+          const dB = Math.hypot(pt.x - mapState.losB.x, pt.y - mapState.losB.y);
+          if (dA <= 2.8) { dragId = '__losA__'; return; }
+          if (dB <= 2.8) { dragId = '__losB__'; return; }
+          // Clicking elsewhere moves the closer token directly to click point for effortless mobile tapping
+          if (dA <= dB) { mapState.losA.x = +pt.x.toFixed(1); mapState.losA.y = +pt.y.toFixed(1); dragId = '__losA__'; }
+          else { mapState.losB.x = +pt.x.toFixed(1); mapState.losB.y = +pt.y.toFixed(1); dragId = '__losB__'; }
+          drawMapCanvas();
+          return;
+        }
         if (mapState.tool === 'ruler') {
           mapState.rulerA = pt;
           mapState.rulerB = pt;
@@ -610,6 +899,18 @@
         const pt = getBoardCoords(canvas, e.clientX, e.clientY);
         if (dragId === '__ruler__') {
           mapState.rulerB = pt;
+          drawMapCanvas();
+          return;
+        }
+        if (dragId === '__losA__') {
+          mapState.losA.x = Math.round(pt.x * 2) / 2;
+          mapState.losA.y = Math.round(pt.y * 2) / 2;
+          drawMapCanvas();
+          return;
+        }
+        if (dragId === '__losB__') {
+          mapState.losB.x = Math.round(pt.x * 2) / 2;
+          mapState.losB.y = Math.round(pt.y * 2) / 2;
           drawMapCanvas();
           return;
         }
@@ -659,5 +960,12 @@
     render();
   }
 
-  return { init, render };
+  function openSubTab(tabName) {
+    if (['editor', 'skirmish', 'missions', 'deployments', 'maps', 'creator'].includes(tabName)) {
+      subTab = tabName;
+      render();
+    }
+  }
+
+  return { init, render, evaluate2dLos, openSubTab };
 }));

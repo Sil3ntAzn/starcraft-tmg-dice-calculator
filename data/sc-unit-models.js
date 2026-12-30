@@ -95,7 +95,30 @@
         return MODEL_META.zergling_speedling;
       }
     }
-    return MODEL_META[id] || { sprite: `assets/sprites/${id}.png`, heightMm: 38, baseMm: '32mm', baseWidthMm: 32 };
+    if (MODEL_META[id]) return MODEL_META[id];
+
+    // Future-proof smart fallback for brand-new units auto-synced from sc.starcraft-tmg.com!
+    const uObj = typeof unitOrId === 'object' ? unitOrId : null;
+    const fac = String((uObj && uObj.faction) || 'Terran').toLowerCase();
+    const role = String((uObj && uObj.unitType) || 'Core').toLowerCase();
+    const sz = Number(uObj && uObj.stats && uObj.stats.size) || 2;
+    const isFly = Boolean(uObj && (uObj.tags || []).some((t) => /flying/i.test(String(t))));
+    const baseWidthMm = sz >= 5 ? 150 : (sz === 4 ? 100 : (sz === 3 ? 80 : (role === 'hero' ? 40 : (sz <= 1 ? 32 : 40))));
+    const baseMm = isFly ? `${baseWidthMm}mm Flight` : `${baseWidthMm}mm`;
+    const fallbackId = fac === 'zerg'
+      ? (role === 'hero' ? 'kerrigan' : (sz >= 3 ? 'ravager' : 'hydralisk'))
+      : (fac === 'protoss'
+        ? (role === 'hero' ? 'artanis' : (sz >= 3 ? 'immortal' : 'zealot'))
+        : (isFly ? 'raven' : (role === 'hero' ? 'jim_raynor' : (sz >= 3 ? 'goliath' : 'marine'))));
+    const fb = MODEL_META[fallbackId] || MODEL_META.marine;
+    return {
+      sprite: fb.sprite,
+      heightMm: Math.max(24, Math.min(72, 22 + sz * 12)),
+      baseMm,
+      baseWidthMm,
+      flying: isFly,
+      isFallback: true,
+    };
   }
 
   const SPRITE_VERSION = '5';

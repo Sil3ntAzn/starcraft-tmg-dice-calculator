@@ -1521,3 +1521,144 @@ html[data-theme="light"] .app-view-tab.active { color: #0369a1 !important; trans
   .print-wound-chk { background: #fff !important; border-color: #475569 !important; color: #111 !important; }
   .tag-pill, .base-size-pill { background: #f1f5f9 !important; color: #0f172a !important; border-color: #94a3b8 !important; }
 }
+
+/* ==================== v2.0.0 COMMAND SUITE STYLES ==================== */
+.live-update-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(56, 189, 248, 0.12));
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+.live-update-inner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Scoreboard Live Card Hand & Unit Status Tokens */
+.sb-cards-hand {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.sb-card-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sb-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  transition: transform 0.12s, opacity 0.15s;
+}
+.sb-card-chip:hover { transform: translateY(-1px); }
+.sb-card-chip small { font-size: 9.5px; font-weight: 800; letter-spacing: 0.04em; opacity: 0.85; }
+.sb-card-ready { border-color: rgba(34, 197, 94, 0.5); background: rgba(34, 197, 94, 0.12); }
+.sb-card-exhausted { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.1); opacity: 0.7; text-decoration: line-through; }
+.sb-status-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.sb-tok-btn {
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+.sb-tok-btn.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); color: var(--text); }
+
+/* 2D Line-of-Sight & Cover Tester */
+.los-controls-panel {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.los-verdict-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  border: 1px solid var(--border);
+}
+.los-verdict-banner.los-clear { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.5); }
+.los-verdict-banner.los-hg { background: rgba(250, 204, 21, 0.14); border-color: rgba(250, 204, 21, 0.55); }
+.los-verdict-banner.los-blocked { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.55); }
+
+/* Army List Doctor */
+.doctor-grade {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  border: 2px solid var(--border);
+}
+.doctor-grade.grade-s, .doctor-grade.grade-a { background: rgba(34, 197, 94, 0.18); border-color: #22c55e; color: #4ade80; }
+.doctor-grade.grade-b { background: rgba(56, 189, 248, 0.18); border-color: #38bdf8; color: #7dd3fc; }
+.doctor-grade.grade-c { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #fde047; }
+.doctor-grade.grade-d { background: rgba(239, 68, 68, 0.18); border-color: #ef4444; color: #fca5a5; }
+.doctor-alerts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; }
+.doctor-alert { padding: 9px 11px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-soft); }
+.doctor-alert.doc-good { border-color: rgba(34, 197, 94, 0.35); }
+.doctor-alert.doc-warn { border-color: rgba(250, 204, 21, 0.45); background: rgba(250, 204, 21, 0.06); }
+.doctor-alert.doc-danger { border-color: rgba(239, 68, 68, 0.48); background: rgba(239, 68, 68, 0.08); }
+.doctor-alert-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12.5px; }
+
+/* Side-by-Side Unit Comparator */
+.cmp-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cmp-unit-card { padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-soft); display: flex; flex-direction: column; gap: 8px; }
+.cmp-hero { display: flex; align-items: center; gap: 10px; }
+.cmp-sprite { width: 64px; height: 64px; object-fit: contain; flex-shrink: 0; }
+.cmp-bars { display: flex; flex-direction: column; gap: 5px; }
+.cmp-bar-row { display: flex; justify-content: space-between; font-size: 11.5px; }
+.cmp-price-foot { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+
+/* Hobby Studio & Paint Recipes */
+.hobby-progress-bar { width: 100%; height: 12px; border-radius: 999px; background: var(--bg-panel); border: 1px solid var(--border); overflow: hidden; }
+.hobby-prog-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.25s; }
+.paint-swatches { display: inline-flex; gap: 4px; }
+.paint-swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); display: inline-block; }
+.recipe-steps { display: flex; flex-direction: column; gap: 6px; }
+.recipe-step-box { padding: 7px 9px; border-radius: 8px; background: var(--bg-soft); border: 1px solid var(--border); font-size: 11.5px; line-height: 1.45; }
+
+/* Solo Tabletop Skirmish Sandbox */
+.skirmish-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr); gap: 14px; align-items: start; }
+.skirmish-board-col canvas { width: 100%; height: auto; max-width: 560px; display: block; margin: 0 auto; border-radius: 10px; touch-action: none; }
+.sk-selected-row { border-color: #facc15 !important; box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.4); }
+.skirmish-log { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: var(--bg-soft); border: 1px solid var(--border); font-size: 11.5px; }
+.sk-log-line { padding: 3px 0; border-bottom: 1px solid var(--border); }
+.sk-log-line:last-child { border-bottom: 0; }
+
+/* Swiss Tournament Runner */
+.tr-player-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tr-p-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--border); font-size: 12px; }
+.tr-round-box { margin-bottom: 10px; padding: 10px; border-radius: 10px; background: var(--bg-soft); border: 1px solid var(--border); }
+.tr-round-head { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12.5px; }
+.tr-match-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; background: var(--bg-panel); border: 1px solid var(--border); margin-top: 5px; font-size: 12px; }
+.tr-match-row.tr-match-done { border-color: rgba(34, 197, 94, 0.45); }
+.tr-m-player { display: inline-flex; align-items: center; gap: 4px; }
+.profile-summary-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* Light Theme Contrast for v2.0.0 Elements */
+[data-theme="light"] .doctor-grade.grade-s, [data-theme="light"] .doctor-grade.grade-a { color: #15803d; }
+[data-theme="light"] .doctor-grade.grade-b { color: #0369a1; }
+[data-theme="light"] .doctor-grade.grade-c { color: #a16207; }
+[data-theme="light"] .doctor-grade.grade-d { color: #b91c1c; }
+
+@media (max-width: 900px) {
+  .cmp-grid-3 { grid-template-columns: 1fr; }
+  .skirmish-layout { grid-template-columns: 1fr; }
+}

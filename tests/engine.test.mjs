@@ -306,33 +306,42 @@ test('Offline ISO QR Code generator renders valid SVG matrix', () => {
   assert.ok(svg.startsWith('<svg') && svg.includes('<rect') && svg.endsWith('</svg>'));
 });
 
-test('All 59 official units (+ Siege Mode + Winged Speedling = 61 sprites) have unique HD-2D PNGs (0 duplicates) & official Base Sizes', () => {
+test('All registered HD-2D sprites are unique 256px PNGs (0 duplicates) & every live/future official unit resolves cleanly', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1')), '..');
   const hashes = new Set();
-  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
-    const meta = MODELS_MOD.getModelMeta(u);
-    assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta / base size for ${u.id}`);
+  // 1. Every bespoke registered sprite in MODEL_META must exist on disk, be 256px tall, and have a unique MD5 hash
+  const registeredKeys = Object.keys(MODELS_MOD.MODEL_META);
+  assert.ok(registeredKeys.length >= 61, `Expected >=61 registered sprites, got ${registeredKeys.length}`);
+  for (const key of registeredKeys) {
+    const meta = MODELS_MOD.MODEL_META[key];
+    assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta / base size for ${key}`);
     const abs = path.join(rootDir, meta.sprite);
     assert.ok(fs.existsSync(abs), `Missing HD-2D sprite PNG on disk: ${meta.sprite}`);
     const buf = fs.readFileSync(abs);
     assert.ok(buf.length > 5000, `Sprite too small: ${meta.sprite}`);
-    // Verify PNG header & uniform 256px height
     assert.equal(buf.readUInt32BE(20), 256, `Sprite ${meta.sprite} height must be 256px`);
     hashes.add(crypto.createHash('md5').update(buf).digest('hex'));
   }
-  // Verify Siege Tank Deployed Siege Mode swap sprite
-  const siegeMeta = MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true });
-  assert.equal(siegeMeta.sprite, 'assets/sprites/siege_tank_siege_mode.png');
-  const siegeBuf = fs.readFileSync(path.join(rootDir, siegeMeta.sprite));
-  assert.equal(siegeBuf.readUInt32BE(20), 256);
-  hashes.add(crypto.createHash('md5').update(siegeBuf).digest('hex'));
-  // Verify Winged Speedling Metabolic Boost swap sprite
-  const speedMeta = MODELS_MOD.getModelMeta({ id: 'zergling' }, { metabolicBoost: true });
-  assert.equal(speedMeta.sprite, 'assets/sprites/zergling_speedling.png');
-  const speedBuf = fs.readFileSync(path.join(rootDir, speedMeta.sprite));
-  assert.equal(speedBuf.readUInt32BE(20), 256);
-  hashes.add(crypto.createHash('md5').update(speedBuf).digest('hex'));
-  assert.equal(hashes.size, 61, `Expected 61 unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
+  assert.equal(hashes.size, registeredKeys.length, `Expected ${registeredKeys.length} unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
+
+  // 2. Every synced OFFICIAL_UNITS entry (even when Archon Studio adds Wave 3/4/5 units!) must resolve cleanly
+  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
+    const meta = MODELS_MOD.getModelMeta(u);
+    assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta for official unit ${u.id}`);
+    assert.ok(fs.existsSync(path.join(rootDir, meta.sprite)), `Resolved sprite missing on disk for ${u.id}: ${meta.sprite}`);
+  }
+  // 3. Verify Siege Mode & Winged Speedling dynamic visual swaps
+  assert.equal(MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true }).sprite, 'assets/sprites/siege_tank_siege_mode.png');
+  assert.equal(MODELS_MOD.getModelMeta({ id: 'zergling' }, { metabolicBoost: true }).sprite, 'assets/sprites/zergling_speedling.png');
+
+  // 4. Verify future Wave 5 auto-synced unit gets clean faction fallback sprite & Size-based Archon base size!
+  const futureUltra = MODELS_MOD.getModelMeta({ id: 'future_ultralisk', faction: 'Zerg', unitType: 'Elite', stats: { size: 5 }, tags: ['Ground', 'Armoured'] });
+  assert.equal(futureUltra.isFallback, true);
+  assert.equal(futureUltra.baseMm, '150mm');
+  assert.ok(fs.existsSync(path.join(rootDir, futureUltra.sprite)), 'Fallback sprite must exist on disk');
+  const futureMuta = MODELS_MOD.getModelMeta({ id: 'future_mutalisk', faction: 'Zerg', unitType: 'Air', stats: { size: 2 }, tags: ['Flying', 'Light'] });
+  assert.equal(futureMuta.flying, true);
+  assert.ok(futureMuta.baseMm.includes('Flight'));
 });
 
 test('Weapon & Ability VFX classifier matches animations to guns, blades, storms, flames & artillery', () => {
@@ -606,10 +615,10 @@ test('Army vs Army Skirmish Clash Simulator runs Terran Starter vs Zerg Starter 
   assert.equal(res.perUnitB.length, 5);
 });
 
-test('Base Size Guide covers all 59 official units across official Archon Studio base sizes', () => {
+test('Base Size Guide covers official units across Archon Studio base sizes & Card Vault stays future-proof', () => {
   const baseSizes = new Set(UNITS_MOD.OFFICIAL_UNITS.map((u) => MODELS_MOD.getBaseSize(u)));
   assert.ok(baseSizes.has('32mm') && baseSizes.has('40mm') && baseSizes.has('80mm') && baseSizes.has('150mm') && baseSizes.has('40×100mm Oval'));
-  assert.equal(CARDS_MOD.FACTION_CARDS.length + CARDS_MOD.TACTICAL_CARDS.length, 59, 'Card Vault contains all 59 official cards');
+  assert.ok(CARDS_MOD.FACTION_CARDS.length + CARDS_MOD.TACTICAL_CARDS.length >= 59, 'Card Vault contains >= 59 official cards');
 });
 
 // 8. v1.5.0 Verification (Kill-Curve, Card Buffs, 2v1/3v1 Focus Fire, Range Profile, Budget Builder, SFX Alerts & Analytics)
@@ -723,6 +732,175 @@ test('Beginner Academy (How to Play) exposes all 8 chapters, 18 plain-English ke
   assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('M5'), 'Setup chapter must include SVG tabletop map');
   HTP.renderInto(stubEl, 'terrain', {});
   assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('HIGH GROUND'), 'Terrain chapter must include 2D LoS SVG diagram');
+});
+
+// 9. v2.0.0 Full Suite Verification (Live Sync Multi-Collection, Card Hand/Statuses, 2D LoS, List Doctor, Magnets, Solo Skirmish AI, Swiss Tournament, Profile Transfer)
+test('Live Feed normalizes official Cards, Rulebook Sections & detects Weapon stat diffs', () => {
+  const LIVE_FEED = require('../ui/live-feed.js');
+  const normCard = LIVE_FEED.normalizeLiveCard({
+    _id: 'test_card', name: 'Orbital Strike', faction: 'Terran', isFactionCard: false, cost: 30, resource: 1,
+    slots: { Elite: 2 }, boosts: [{ name: 'Drop Pod', description: '<p>Deploy anywhere</p>' }],
+  });
+  assert.equal(normCard.name, 'Orbital Strike');
+  assert.equal(normCard.cost, 30);
+  assert.equal(normCard.slots.Elite, 2);
+  assert.equal(normCard.boosts[0].description, 'Deploy anywhere');
+
+  const normRule = LIVE_FEED.normalizeLiveRuleSection({
+    _id: 'part_16', order: 16, title: 'Part 16: Errata',
+    items: [{ title: '16.1 Update', text: '<b>Updated</b> rule', subItems: [] }],
+  });
+  assert.equal(normRule.order, 16);
+  assert.equal(normRule.items[0].text, 'Updated rule');
+
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const buffedMarine = JSON.parse(JSON.stringify(marine));
+  buffedMarine.weapons[0].dmg = 2;
+  const diffs = LIVE_FEED.computeDiffs([marine], [buffedMarine]);
+  assert.equal(diffs.length, 1);
+  assert.ok(diffs[0].summary.includes('D2'), `Expected weapon DMG diff, got: ${diffs[0].summary}`);
+});
+
+test('Scoreboard refreshRoundCardsAndStatuses flips exhausted cards Ready & resets deployed units Stationary', () => {
+  const SCOREBOARD = require('../ui/scoreboard.js');
+  const st = {
+    p1: {
+      cards: [{ id: 'c1', name: 'Raiders', exhausted: true }],
+      rosterUnits: [{ uid: 'u1', status: 'deployed', statuses: { stationary: false, hidden: true } }],
+    },
+    p2: {
+      cards: [{ id: 'c2', name: 'Swarm', exhausted: true }],
+      rosterUnits: [{ uid: 'u2', status: 'reserves', statuses: { stationary: false } }],
+    },
+  };
+  SCOREBOARD.refreshRoundCardsAndStatuses(st);
+  assert.equal(st.p1.cards[0].exhausted, false);
+  assert.equal(st.p2.cards[0].exhausted, false);
+  assert.equal(st.p1.rosterUnits[0].statuses.stationary, true, 'Deployed unit resets Stationary at start of new Round');
+  assert.equal(st.p1.rosterUnits[0].statuses.hidden, true, 'Other status tokens remain intact');
+});
+
+test('Interactive 2D Line-of-Sight & Cover Evaluator verifies Part 7.1 Full Cover, Direct Cover, High Ground Evade & Flying', () => {
+  const TMAP = require('../ui/tactical-map.js');
+  const wallS2 = { id: 'w1', kind: 'blocking', label: 'Wall (S2)', x: 18, y: 18, w: 6, h: 4, rot: 0 };
+  const cliffS3 = { id: 'hg1', kind: 'highground', label: 'High Ground (S3)', x: 27, y: 8, w: 10, h: 6, rot: 0 };
+
+  // 1. Full Cover: two Size 2 ground units with Size 2 wall between -> BLOCKED
+  const fullCov = TMAP.evaluate2dLos({ x: 10, y: 18, size: 2, flying: false }, { x: 26, y: 18, size: 2, flying: false }, [wallS2]);
+  assert.equal(fullCov.blocked, true);
+  assert.equal(fullCov.reason, 'FULL_COVER');
+
+  // 2. Flying unit ignores Full Cover wall -> VISIBLE
+  const flyVis = TMAP.evaluate2dLos({ x: 10, y: 18, size: 2, flying: true }, { x: 26, y: 18, size: 2, flying: false }, [wallS2]);
+  assert.equal(flyVis.visible, true);
+  assert.equal(flyVis.flyingIgnoredTerrain, true);
+
+  // 3. Direct Cover: Size 3 unit shoots Size 2 target within 1" of Size 2 wall -> BLOCKED (Direct Cover)
+  const dirCov = TMAP.evaluate2dLos({ x: 10, y: 18, size: 3, flying: false }, { x: 21.6, y: 18, size: 2, flying: false }, [wallS2]);
+  assert.equal(dirCov.blocked, true);
+  assert.equal(dirCov.reason, 'DIRECT_COVER');
+
+  // 4. High Ground Evade: Ground target standing on Size 3 High Ground shot from low ground -> VISIBLE + HIGH GROUND EVADE
+  const hgRes = TMAP.evaluate2dLos({ x: 16, y: 18, size: 2, flying: false }, { x: 27, y: 8, size: 2, flying: false }, [cliffS3]);
+  assert.equal(hgRes.visible, true);
+  assert.equal(hgRes.targetHighGroundEvade, true);
+  assert.equal(hgRes.effSizeB, 5, 'Size 2 model on Size 3 cliff has Effective Size 5');
+});
+
+test('Army List Doctor & 5x2mm Magnet Calculator diagnose gaps and count Archon Studio magnets accurately', () => {
+  const weakArmy = {
+    name: 'All Marines Test',
+    faction: 'Terran',
+    mineralLimit: 1000,
+    gasLimit: 100,
+    factionCardId: CARDS_MOD.FACTION_CARDS.find((c) => c.faction === 'Terran').id,
+    tacticalCardIds: [],
+    units: [
+      { uid: 'a1', unitId: 'marine', size: 'small', upgrades: [] },
+      { uid: 'a2', unitId: 'siege_tank', size: 'small', upgrades: [] },
+    ],
+  };
+  const doc = ARMY.analyzeArmyWeaknesses(weakArmy);
+  assert.ok(doc.score >= 0 && doc.score <= 100 && ['S', 'A', 'B', 'C', 'D'].includes(doc.grade));
+  assert.ok(doc.alerts.some((a) => /Unspent Minerals/i.test(a.title)), 'Should flag unspent Minerals');
+
+  const mag = ARMY.calculateBaseAndMagnetList(weakArmy);
+  // 6 Marines (32mm = 1 magnet each -> 6) + 1 Siege Tank (150mm = 4 magnets) = 10 total 5x2mm magnets!
+  assert.equal(mag.totalModels, 7);
+  assert.equal(mag.totalMagnets, 10, '6x 32mm (1) + 1x 150mm (4) = 10 magnets');
+  assert.ok(ARMY.PAINT_RECIPES.length >= 6);
+});
+
+test('Solo Tabletop Skirmish Sandbox deploys squads, runs AI turn & scores Sticky Mission Markers', () => {
+  const SKIRMISH = require('../ui/skirmish-sandbox.js');
+  const st = SKIRMISH.createMatchState('Terran', 'Zerg');
+  assert.equal(st.round, 1);
+  assert.equal(st.squads.length, 6);
+  // Deploy Player 1's first squad onto M1
+  const p1First = st.squads.find((s) => s.side === 'P1');
+  assert.equal(SKIRMISH.deploySquad(st, p1First, 9, 9), true);
+  // Run AI turn -> AI deploys, moves, and round scores Sticky Markers
+  SKIRMISH.stepAiTurn(st);
+  assert.equal(st.round, 2, 'Should advance to Round 2 after AI turn');
+  assert.ok(st.squads.some((s) => s.side === 'AI' && s.status === 'deployed'), 'AI must deploy squads from Reserves');
+  assert.ok(st.p1Vp >= 1, 'Player holding M1 at end of Round 1 must score at least 1 VP');
+});
+
+test('Swiss Tournament Runner generates zero-rematch pairings, handles odd-player Bye & computes Standings', () => {
+  const TOURNEY = require('../ui/tournament.js');
+  const players = [
+    { id: 'p1', name: 'Raynor', faction: 'Terran' },
+    { id: 'p2', name: 'Kerrigan', faction: 'Zerg' },
+    { id: 'p3', name: 'Artanis', faction: 'Protoss' },
+    { id: 'p4', name: 'Nova', faction: 'Terran' },
+    { id: 'p5', name: 'Zagara', faction: 'Zerg' },
+  ];
+  const r1 = TOURNEY.generateSwissPairings(players, []);
+  assert.equal(r1.length, 3, '5 players should generate 2 matches + 1 Bye');
+  assert.equal(r1.filter((m) => m.isBye).length, 1);
+  // Complete Round 1
+  for (const m of r1) { if (!m.isBye) { m.vp1 = 12; m.vp2 = 6; m.completed = true; } }
+  const rounds = [{ roundNum: 1, matches: r1 }];
+  const r2 = TOURNEY.generateSwissPairings(players, rounds);
+  // Verify zero rematches vs Round 1!
+  const r1Pairs = new Set(r1.filter((m) => !m.isBye).flatMap((m) => [`${m.p1Id}|${m.p2Id}`, `${m.p2Id}|${m.p1Id}`]));
+  for (const m of r2) {
+    if (!m.isBye) assert.ok(!r1Pairs.has(`${m.p1Id}|${m.p2Id}`), 'Round 2 Swiss pairings must avoid Round 1 rematches');
+  }
+  const standings = TOURNEY.computeStandings(players, rounds);
+  assert.equal(standings.length, 5);
+  assert.equal(standings[0].points, 3);
+});
+
+test('Full Profile Backup & PC-to-Phone Transfer Code round-trips all sctmg_* stores cleanly', () => {
+  const BACKUP = require('../ui/app.js');
+  const makeMockStore = (init) => {
+    const m = new Map(Object.entries(init || {}));
+    return {
+      get length() { return m.size; },
+      key(i) { return Array.from(m.keys())[i] || null; },
+      getItem(k) { return m.has(k) ? m.get(k) : null; },
+      setItem(k, v) { m.set(k, String(v)); },
+    };
+  };
+  const srcStore = makeMockStore({
+    sctmg_saved_armies_v1: '[{"id":"a1","name":"Raiders"}]',
+    sctmg_owned_boxes_v1: '{"starcraft-terran-starter-set":1}',
+    sctmg_theme_v1: 'oled',
+    sctmg_custom_photos_v1: '{"marine":"data:image/jpeg;base64,HUGE"}',
+    unrelated_key: 'ignore-me',
+  });
+  const compactDump = BACKUP.exportProfileBackup(srcStore, { excludePhotos: true });
+  assert.equal(compactDump.keyCount, 3, 'Compact transfer code excludes photos & unrelated keys');
+  const code = BACKUP.encodeTransferCode(compactDump);
+  assert.ok(code.startsWith('SCTMG-BK1-'));
+
+  const dstStore = makeMockStore({});
+  const imp = BACKUP.importProfileBackup(code, dstStore);
+  assert.equal(imp.ok, true);
+  assert.equal(imp.restoredKeys, 3);
+  assert.equal(dstStore.getItem('sctmg_theme_v1'), 'oled');
+  assert.equal(dstStore.getItem('unrelated_key'), null);
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

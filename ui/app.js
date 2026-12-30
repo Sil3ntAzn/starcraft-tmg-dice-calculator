@@ -1238,9 +1238,99 @@
     openModal('rulesModal');
   }
 
+  function exportProfileBackup(storage, opts) {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const excludePhotos = Boolean(opts && opts.excludePhotos);
+    const data = {};
+    if (store) {
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (!k || !k.startsWith('sctmg_')) continue;
+        if (k === 'sctmg_live_cache_v1') continue; // never bloat profile with live Firestore cache
+        if (excludePhotos && k === PHOTOS_KEY) continue;
+        data[k] = store.getItem(k);
+      }
+    }
+    return {
+      schema: 'sctmg-profile-backup-v2',
+      exportedAt: new Date().toISOString(),
+      keyCount: Object.keys(data).length,
+      data,
+    };
+  }
+
+  function encodeTransferCode(backupObj) {
+    const json = JSON.stringify(backupObj);
+    try {
+      const b64 = (typeof btoa === 'function')
+        ? btoa(unescape(encodeURIComponent(json)))
+        : Buffer.from(json, 'utf8').toString('base64');
+      return 'SCTMG-BK1-' + b64.replace(/=+$/, '');
+    } catch {
+      return json;
+    }
+  }
+
+  function decodeTransferCode(rawStr) {
+    const s = String(rawStr || '').trim();
+    if (!s) return null;
+    try {
+      let json = s;
+      if (s.startsWith('SCTMG-BK1-')) {
+        const b64 = s.slice(10);
+        json = (typeof atob === 'function')
+          ? decodeURIComponent(escape(atob(b64)))
+          : Buffer.from(b64, 'base64').toString('utf8');
+      }
+      const parsed = JSON.parse(json);
+      if (!parsed || typeof parsed !== 'object') return null;
+      // Support both v2 envelope ({ schema, data }) and v1 flat ({ sctmg_...: ... })
+      const dataMap = (parsed.data && typeof parsed.data === 'object') ? parsed.data : parsed;
+      const clean = {};
+      for (const [k, v] of Object.entries(dataMap)) {
+        if (k.startsWith('sctmg_') && typeof v === 'string') clean[k] = v;
+      }
+      return Object.keys(clean).length ? clean : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function importProfileBackup(rawStr, storage) {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const clean = decodeTransferCode(rawStr);
+    if (!clean || !store) return { ok: false, restoredKeys: 0 };
+    let count = 0;
+    for (const [k, v] of Object.entries(clean)) {
+      store.setItem(k, v);
+      count++;
+    }
+    return { ok: true, restoredKeys: count };
+  }
+
+  function summarizeProfileStore() {
+    const readCount = (k) => {
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw) return 0;
+        const p = JSON.parse(raw);
+        return Array.isArray(p) ? p.length : Object.keys(p || {}).length;
+      } catch { return 0; }
+    };
+    return {
+      armies: readCount('sctmg_saved_armies_v1'),
+      owned: readCount('sctmg_owned_boxes_v1'),
+      matches: readCount('sctmg_match_history_v1'),
+      missions: readCount('sctmg_custom_missions_v1'),
+      matchups: readCount(SAVED_MATCHUPS_KEY),
+      painted: readCount('sctmg_paint_progress_v1'),
+    };
+  }
+
   function openShareModal(customTitle, customUrl, seedCode) {
     const shareUrl = customUrl || `${window.location.origin}${window.location.pathname}?v=${appState.view}&a=${encodeURIComponent(appState.unitAId)}&b=${encodeURIComponent(appState.unitBId)}&mode=${encodeURIComponent(appState.combatMode)}`;
-    document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Backup';
+    const prof = summarizeProfileStore();
+    document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Transfer';
     document.getElementById('shareModalBody').innerHTML = `
       <div class="share-qr-layout">
         <div class="qr-card">${root.SCTMG_QR ? root.SCTMG_QR.renderSvg(shareUrl, 190) : ''}</div>
@@ -1253,10 +1343,23 @@
           </div>
           ${seedCode ? `<div style="margin-top:8px;"><label class="field-lbl">Portable Army Seed Code</label><textarea class="input-full" rows="2" readonly>${esc(seedCode)}</textarea></div>` : ''}
           <hr class="sep" />
-          <label class="field-lbl">📦 Full Offline Profile Backup (Armies, Paint Progress, Match History, Custom Mini Photos)</label>
-          <div class="inline-controls">
-            <button type="button" id="btnExportBackup" class="btn btn-sm">⬇️ Download Backup (.json)</button>
-            <label class="btn btn-sm">⬆️ Restore Backup <input type="file" id="inpRestoreBackup" accept=".json" hidden /></label>
+          <label class="field-lbl">☁️ Full Profile Backup &amp; PC ↔ Phone Transfer</label>
+          <div class="profile-summary-pills" style="margin-bottom:8px;">
+            <span class="tag-pill">🛡️ ${prof.armies} Armies</span>
+            <span class="tag-pill">📦 ${prof.owned} Owned Boxes</span>
+            <span class="tag-pill">🏆 ${prof.matches} Matches</span>
+            <span class="tag-pill">🎨 ${prof.painted} Hobby Logs</span>
+            <span class="tag-pill">⭐ ${prof.matchups} Matchups</span>
+            <span class="tag-pill">🗺️ ${prof.missions} Custom Missions</span>
+          </div>
+          <div class="inline-controls" style="flex-wrap:wrap;">
+            <button type="button" id="btnExportBackup" class="btn btn-sm btn-primary">⬇️ Download .JSON Backup</button>
+            <label class="btn btn-sm">⬆️ Restore .JSON <input type="file" id="inpRestoreBackup" accept=".json" hidden /></label>
+            <button type="button" id="btnCopyTransferCode" class="btn btn-sm" title="Copy a compact PC-to-Phone transfer code (includes all armies, owned boxes, paint progress, history &amp; settings)">📲 Copy Transfer Code</button>
+          </div>
+          <div class="inline-controls" style="margin-top:8px;">
+            <input type="text" id="inpTransferCode" class="input-sm" style="flex:1;" placeholder="Paste SCTMG-BK1-... transfer code from your PC or Phone..." />
+            <button type="button" id="btnApplyTransferCode" class="btn btn-sm btn-primary">📥 Restore Code</button>
           </div>
         </div>
       </div>
@@ -1271,29 +1374,44 @@
       toast('🔑 Army Seed copied!');
     });
     document.getElementById('btnExportBackup').addEventListener('click', () => {
-      const dump = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('sctmg_')) dump[k] = localStorage.getItem(k);
-      }
+      const dump = exportProfileBackup(localStorage, { excludePhotos: false });
       const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `starcraft-tmg-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
-      toast('📦 Profile backup downloaded!');
+      toast(`📦 Downloaded full profile backup (${dump.keyCount} data stores)!`);
+    });
+    document.getElementById('btnCopyTransferCode').addEventListener('click', () => {
+      const dump = exportProfileBackup(localStorage, { excludePhotos: true });
+      const code = encodeTransferCode(dump);
+      if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+      const box = document.getElementById('inpTransferCode');
+      if (box) box.value = code;
+      toast(`📲 Copied PC↔Phone Transfer Code (${dump.keyCount} stores · ${code.length} chars)!`);
+    });
+    document.getElementById('btnApplyTransferCode').addEventListener('click', () => {
+      const box = document.getElementById('inpTransferCode');
+      const res = importProfileBackup(box ? box.value : '', localStorage);
+      if (res.ok) {
+        toast(`✅ Restored ${res.restoredKeys} profile stores! Reloading...`);
+        setTimeout(() => window.location.reload(), 650);
+      } else {
+        toast('⚠️ Invalid transfer code — paste a full SCTMG-BK1-... code or backup JSON.');
+      }
     });
     document.getElementById('inpRestoreBackup').addEventListener('change', (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       const r = new FileReader();
       r.onload = () => {
-        try {
-          const obj = JSON.parse(r.result);
-          for (const [k, v] of Object.entries(obj)) if (k.startsWith('sctmg_')) localStorage.setItem(k, v);
-          toast('✅ Backup restored! Reloading...');
-          setTimeout(() => window.location.reload(), 600);
-        } catch { toast('⚠️ Invalid backup JSON.'); }
+        const res = importProfileBackup(r.result, localStorage);
+        if (res.ok) {
+          toast(`✅ Restored ${res.restoredKeys} profile stores! Reloading...`);
+          setTimeout(() => window.location.reload(), 650);
+        } else {
+          toast('⚠️ Invalid backup JSON.');
+        }
       };
       r.readAsText(f);
     });
@@ -1962,6 +2080,45 @@
     });
   }
 
+  let lastLiveCheckMs = 0;
+
+  function showLiveUpdateDiffBanner(st) {
+    let banner = document.getElementById('liveUpdateDiffBanner');
+    if (!banner) {
+      const host = document.getElementById('arenaWorkspace');
+      if (!host) return;
+      banner = document.createElement('section');
+      banner.id = 'liveUpdateDiffBanner';
+      banner.className = 'live-update-banner';
+      host.insertBefore(banner, host.firstChild);
+    }
+    const rv = st.remoteVersions || {};
+    const diffs = Array.isArray(st.diffs) ? st.diffs : [];
+    banner.hidden = false;
+    banner.innerHTML = `
+      <div class="live-update-inner">
+        <div>
+          <strong>🆕 Live Official Update Applied!</strong>
+          <span class="tag-pill">Units v${rv.unitsVersion || '?'}</span>
+          <span class="tag-pill">Cards v${rv.cardsVersion || '?'}</span>
+          <span class="tag-pill">Rules v${rv.rulesVersion || '?'}</span>
+          ${diffs.length ? `<div class="muted" style="font-size:12px;margin-top:4px;">${diffs.slice(0, 4).map((d) => `• <strong>${esc(d.unitName)}</strong>: ${esc(d.summary)}`).join(' &nbsp; ')}${diffs.length > 4 ? ` (+${diffs.length - 4} more)` : ''}</div>` : `<div class="muted" style="font-size:12px;margin-top:4px;">${esc(st.message)}</div>`}
+        </div>
+        <div class="inline-controls">
+          <button type="button" class="btn btn-xs btn-primary" id="btnOpenUnnFeed">📡 View UNN Changelogs</button>
+          <button type="button" class="btn btn-xs" id="btnDismissLiveBanner">✕</button>
+        </div>
+      </div>
+    `;
+    const uBtn = banner.querySelector('#btnOpenUnnFeed');
+    if (uBtn) uBtn.addEventListener('click', () => {
+      switchView('scoreboard');
+      if (root.SCTMG_SCOREBOARD && root.SCTMG_SCOREBOARD.openSubTab) root.SCTMG_SCOREBOARD.openSubTab('community');
+    });
+    const dBtn = banner.querySelector('#btnDismissLiveBanner');
+    if (dBtn) dBtn.addEventListener('click', () => { banner.hidden = true; });
+  }
+
   function boot() {
     if (root.SCTMG_LIVE_FEED) {
       root.SCTMG_LIVE_FEED.applyCachedOverlayIfNewer();
@@ -1972,9 +2129,13 @@
           badge.title = st.message;
         }
         if (st.state === 'updated') {
+          updateCatalogHeader();
           recomputeAndRender(false);
           if (root.SCTMG_ARMY_BUILDER) root.SCTMG_ARMY_BUILDER.render();
           if (root.SCTMG_SCOREBOARD) root.SCTMG_SCOREBOARD.render();
+          if (root.SCTMG_TACTICAL_MAP) root.SCTMG_TACTICAL_MAP.render();
+          showLiveUpdateDiffBanner(st);
+          toast(`🆕 ${st.message}`);
         }
       });
     }
@@ -2058,9 +2219,16 @@
     switchView(appState.view);
     recomputeAndRender(false);
 
-    // Silent real-time version check on boot against sc.starcraft-tmg.com!
+    // Silent real-time version check on boot + auto re-check whenever user returns to tab after 15+ min!
     if (root.SCTMG_LIVE_FEED) {
+      lastLiveCheckMs = Date.now();
       setTimeout(() => root.SCTMG_LIVE_FEED.checkForLiveUpdates({ force: false }), 1200);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && (Date.now() - lastLiveCheckMs) > 15 * 60 * 1000) {
+          lastLiveCheckMs = Date.now();
+          root.SCTMG_LIVE_FEED.checkForLiveUpdates({ force: false });
+        }
+      });
     }
 
     // Register offline PWA Service Worker and auto-refresh once when an updated SW claims an existing session
@@ -2079,7 +2247,17 @@
     }
   }
 
+  root.SCTMG_PROFILE_BACKUP = {
+    exportProfileBackup,
+    importProfileBackup,
+    encodeTransferCode,
+    decodeTransferCode,
+  };
+  if (typeof module === 'object' && module.exports) {
+    module.exports = root.SCTMG_PROFILE_BACKUP;
+  }
+
   if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', boot);
   }
-}(typeof self !== 'undefined' ? self : this));
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this)));

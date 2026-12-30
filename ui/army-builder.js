@@ -18,18 +18,275 @@
 
   let container = null;
   let callbacks = {};
-  let subTab = 'builder'; // builder | roster | prices | cards | catalog | audit
+  let subTab = 'builder'; // builder | roster | compare | hobby | prices | cards | catalog | audit
   let roleFilter = 'All';
   let cardTypeFilter = 'All'; // All | faction | tactical
   let budgetFaction = 'Terran';
   let budgetAmount = 150;
   let clashOpponentId = 'zerg-starter-1000';
   let lastClashResult = null;
+  let compareIds = ['marine', 'hydralisk', 'zealot'];
+  let hobbyRecipeFilter = 'All';
   let searchQuery = '';
   let savedArmies = [];
   let paintProgress = {};
   let ownedBoxes = {};
   let activeArmy = null;
+
+  const PAINT_RECIPES = [
+    {
+      id: 'terran-raiders',
+      faction: 'Terran',
+      scheme: "Raynor's Raiders (Cobalt & Gunmetal)",
+      swatches: ['#1d4ed8', '#38bdf8', '#475569', '#facc15'],
+      steps: [
+        { part: 'CMC Armour Plates', citadel: 'Macragge Blue → Nuln Oil → Calgar Blue', vallejo: 'Ultramarine Blue → Black Wash → Magic Blue', ap: 'Ultramarine Blue → Dark Tone → Crystal Blue' },
+        { part: 'Undersuit & Rifle', citadel: 'Leadbelcher → Nuln Oil → Stormhost Silver', vallejo: 'Gunmetal → Black Wash → Silver', ap: 'Gun Metal → Dark Tone → Shining Silver' },
+        { part: 'Visor & Squad Markings', citadel: 'Averland Sunset → Casandora Yellow → Flash Gitz', vallejo: 'Gold Yellow → Sepia → Moon Yellow', ap: 'Daemonic Yellow → Soft Tone → Moon Dust' },
+      ],
+    },
+    {
+      id: 'terran-dominion',
+      faction: 'Terran',
+      scheme: 'Terran Dominion (Crimson & Charcoal)',
+      swatches: ['#b91c1c', '#ef4444', '#334155', '#fbbf24'],
+      steps: [
+        { part: 'Dominion Armour', citadel: 'Mephiston Red → Agrax Earthshade → Evil Sunz Scarlet', vallejo: 'Bloody Red → Umber Wash → Hot Orange', ap: 'Pure Red → Strong Tone → Dragon Red' },
+        { part: 'Pauldrons & Frame', citadel: 'Corvus Black → Eshin Grey → Dawnstone', vallejo: 'Charcoal → Sombre Grey → Wolf Grey', ap: 'Matt Black → Uniform Grey → Ash Grey' },
+        { part: 'Gold Trim & Visor', citadel: 'Retributor Armour → Reikland Fleshshade', vallejo: 'Glorious Gold → Flesh Wash', ap: 'Greedy Gold → Flesh Wash' },
+      ],
+    },
+    {
+      id: 'zerg-koprulu',
+      faction: 'Zerg',
+      scheme: 'Koprulu Swarm (Violet Carapace & Bone)',
+      swatches: ['#581c87', '#a855f7', '#d6c7a9', '#84cc16'],
+      steps: [
+        { part: 'Chitin Carapace', citadel: 'Naggaroth Night → Druchii Violet → Genestealer Purple', vallejo: 'Hexed Lichen → Violet Wash → Alien Purple', ap: 'Alien Purple → Purple Tone → Oozing Purple' },
+        { part: 'Flesh & Muscle', citadel: 'Rakarth Flesh → Carroburg Crimson → Pallid Wych', vallejo: 'Bonewhite → Red Wash → Off-White', ap: 'Skeleton Bone → Red Tone → Brainmatter Beige' },
+        { part: 'Claws, Tusks & Acid', citadel: 'Ushabti Bone + Moot Green glow sacs', vallejo: 'Khaki + Escorpena Green', ap: 'Boney Spikes + Jungle Green' },
+      ],
+    },
+    {
+      id: 'protoss-daelaam',
+      faction: 'Protoss',
+      scheme: 'Daelaam / Golden Armada (Aiur Gold & Cyan)',
+      swatches: ['#ca8a04', '#fde047', '#0284c7', '#38bdf8'],
+      steps: [
+        { part: 'Templar Gold Armour', citadel: 'Retributor Armour → Reikland Fleshshade → Liberator Gold', vallejo: 'Polished Gold → Sepia Wash → Bright Brass', ap: 'Greedy Gold → Soft Tone → Bright Gold' },
+        { part: 'Psi Blades & Warp Glow', citadel: 'Aethermatic Blue over White Scar → Baharroth Blue', vallejo: 'Electric Blue → Glacier Blue → White', ap: 'Hydra Turquoise → Plasma Coil Glow' },
+        { part: 'Tabards & Cloth', citadel: 'Kantor Blue → Nuln Oil → Teclis Blue', vallejo: 'Imperial Blue → Black Wash → Magic Blue', ap: 'Deep Blue → Dark Tone → Viking Blue' },
+      ],
+    },
+    {
+      id: 'protoss-nerazim',
+      faction: 'Protoss',
+      scheme: 'Nerazim Shadow Tribe (Obsidian & Void Green)',
+      swatches: ['#1e293b', '#64748b', '#16a34a', '#4ade80'],
+      steps: [
+        { part: 'Dark Steel Plates', citadel: 'Iron Warriors → Nuln Oil → Ironbreaker', vallejo: 'Dark Gunmetal → Black Wash → Chainmail', ap: 'Rough Iron → Dark Tone → Plate Mail' },
+        { part: 'Warp Blades & Runes', citadel: 'Hexwraith Flame → Moot Green → Gauss Blaster Green', vallejo: 'Escorpena Green → Livery Green → White', ap: 'Greenskin → Venom Wyrm → Gauss Green' },
+        { part: 'Shadow Cloaks', citadel: 'Incubi Darkness → Coelia Greenshade → Kabalite Green', vallejo: 'Dark Sea Blue → Blue-Green Wash → Jade Green', ap: 'Deep Ocean → Dark Tone → Scaly Hide' },
+      ],
+    },
+    {
+      id: 'protoss-taldarim',
+      faction: 'Protoss',
+      scheme: "Tal'darim Death Fleet (Black Steel & Crimson)",
+      swatches: ['#0f172a', '#991b1b', '#ef4444', '#fca5a5'],
+      steps: [
+        { part: 'Obsidian Plate', citadel: 'Abaddon Black → Dark Reaper → Fenrisian Grey', vallejo: 'Black → Dark Sea Blue → Sombre Grey', ap: 'Matt Black → Crow Hue → Wolf Grey' },
+        { part: 'Crimson Trim & Psi', citadel: 'Khorne Red → Flesh Tearers → Wild Rider Red → White core', vallejo: 'Gory Red → Bloody Red → Orange Fire', ap: 'Chaotic Red → Pure Red → Lava Orange' },
+      ],
+    },
+  ];
+
+  /**
+   * Army List Doctor — audits an army for competitive tabletop readiness:
+   * Anti-Armour, Anti-Light, Long-Range >=12", Anti-Air reach, Supply density & unspent Gas/Minerals!
+   */
+  function analyzeArmyWeaknesses(army, val) {
+    const a = army || createDefaultArmy('Terran');
+    const v = val || validateArmy(a);
+    const fac = a.faction || 'Terran';
+    const alerts = [];
+    let score = 100;
+
+    if (!a.units || !a.units.length) {
+      return { score: 0, grade: '—', alerts: [{ severity: 'warn', title: 'Empty Roster', detail: 'Add units or load a 1-click Starter List to run the List Doctor.', suggestedUnitId: '' }] };
+    }
+
+    let hasAntiArmour = false;
+    let hasAntiLight = false;
+    let hasLongRange = false;
+    let hasAntiAir = false;
+    let maxRange = 0;
+
+    for (const row of a.units) {
+      const u = findUnit(row.unitId);
+      if (!u) continue;
+      const eq = new Set((row.upgrades || []).map((s) => String(s).toLowerCase()));
+      const weps = [
+        ...(u.weapons || []),
+        ...(u.weaponUpgrades || []).filter((w) => eq.has(w.name.toLowerCase())),
+      ];
+      const traits = (root.SCTMG_ENGINE && root.SCTMG_ENGINE.extractUnitPassiveTraits)
+        ? root.SCTMG_ENGINE.extractUnitPassiveTraits(u, row.upgrades || [])
+        : null;
+      if (traits && traits.extraLongRange >= 12) hasLongRange = true;
+      for (const w of weps) {
+        const sTags = (w.surge || []).map((t) => String(t).toLowerCase());
+        const effStr = String(w.effectsRaw || '').toLowerCase();
+        if (sTags.includes('armoured') || /pierce.*armoured|armour breaker/i.test(effStr) || Number(w.dmg) >= 2) hasAntiArmour = true;
+        if (sTags.includes('light') || /pierce.*light/i.test(effStr) || /\b(bt|ft)\b/i.test(String(w.roa || '')) || parseInt(w.roa, 10) >= 3) hasAntiLight = true;
+        const rng = Number(w.rangeInches) || 0;
+        if (rng > maxRange) maxRange = rng;
+        if (rng >= 12 || /long range\s*\((\d+)/i.test(effStr)) hasLongRange = true;
+        const tgt = String(w.target || '').toLowerCase();
+        if (tgt === 'all' || tgt === 'flying') hasAntiAir = true;
+      }
+      if ((u.tags || []).some((t) => /flying/i.test(t))) hasAntiAir = true;
+    }
+
+    const suggest = (role) => {
+      const map = {
+        aa: { Terran: 'marauder', Zerg: 'ravager', Protoss: 'immortal' },
+        al: { Terran: 'firebat', Zerg: 'zergling', Protoss: 'zealot' },
+        rng: { Terran: 'siege_tank', Zerg: 'hydralisk', Protoss: 'stalker' },
+        air: { Terran: 'goliath', Zerg: 'hydralisk', Protoss: 'stalker' },
+      };
+      const id = (map[role] && map[role][fac]) || '';
+      return findUnit(id) ? id : '';
+    };
+
+    if (!hasAntiArmour) {
+      score -= 22;
+      const sid = suggest('aa');
+      const su = findUnit(sid);
+      alerts.push({
+        severity: 'danger',
+        title: 'Weak vs Armoured Targets',
+        detail: `No dedicated Anti-Armour (Surge Armoured / Pierce Armoured / 2+ DMG). Heavy tanks & Immortals will wall you.${su ? ` Try adding ${su.name}!` : ''}`,
+        suggestedUnitId: sid,
+      });
+    } else {
+      alerts.push({ severity: 'good', title: 'Anti-Armour Covered', detail: 'Army carries Armoured Surge, Pierce, or high-DMG punch.', suggestedUnitId: '' });
+    }
+
+    if (!hasAntiLight) {
+      score -= 18;
+      const sid = suggest('al');
+      const su = findUnit(sid);
+      alerts.push({
+        severity: 'warn',
+        title: 'Thin vs Light Swarm Hordes',
+        detail: `Low volume of Anti-Light Surge or high-RoA clearing fire — Zerglings & Marines may swarm markers.${su ? ` Consider ${su.name}!` : ''}`,
+        suggestedUnitId: sid,
+      });
+    } else {
+      alerts.push({ severity: 'good', title: 'Swarm Clearing Ready', detail: 'Strong volume or Anti-Light Surge/Template tools.', suggestedUnitId: '' });
+    }
+
+    if (!hasLongRange) {
+      score -= 14;
+      const sid = suggest('rng');
+      const su = findUnit(sid);
+      alerts.push({
+        severity: 'warn',
+        title: `Short Ranged Reach (Max ${maxRange}")`,
+        detail: `No 12"+ ranged threat — enemy High Ground gunlines can poke safely.${su ? ` Add ${su.name} for board reach!` : ''}`,
+        suggestedUnitId: sid,
+      });
+    } else {
+      alerts.push({ severity: 'good', title: `Long-Range Threat (${Math.max(12, maxRange)}"+)`, detail: 'Can pressure distant High Ground & center markers.', suggestedUnitId: '' });
+    }
+
+    if (!hasAntiAir) {
+      score -= 15;
+      const sid = suggest('air');
+      const su = findUnit(sid);
+      alerts.push({
+        severity: 'danger',
+        title: 'Zero Anti-Air Coverage',
+        detail: `No weapon targeting Flying/All — enemy Ravens or Sentries can operate uncontested.${su ? ` Add ${su.name}!` : ''}`,
+        suggestedUnitId: sid,
+      });
+    }
+
+    const minSupTarget = a.mineralLimit >= 2000 ? 12 : 7;
+    if (v.totalSupply < minSupTarget) {
+      score -= 12;
+      alerts.push({
+        severity: 'warn',
+        title: `Low Objective Supply (${v.totalSupply} Sup)`,
+        detail: `For 5-marker missions (${a.mineralLimit || 1000} Min), aim for ${minSupTarget}+ total Supply to hold Sticky Markers.`,
+        suggestedUnitId: '',
+      });
+    }
+
+    if (a.mineralLimit > 0 && (a.mineralLimit - v.mineralsSpent) >= 120) {
+      score -= 8;
+      alerts.push({
+        severity: 'warn',
+        title: `${a.mineralLimit - v.mineralsSpent} Unspent Minerals`,
+        detail: 'You have enough unspent Minerals left for another squad or key card upgrades!',
+        suggestedUnitId: '',
+      });
+    }
+    if (a.gasLimit > 0 && (a.gasLimit - v.gasSpent) >= 30) {
+      score -= 6;
+      alerts.push({
+        severity: 'warn',
+        title: `${a.gasLimit - v.gasSpent} Unspent Vespene Gas`,
+        detail: 'Spend spare Gas on Tactical Cards for extra Army Slots and per-round abilities!',
+        suggestedUnitId: '',
+      });
+    }
+    if (!v.valid) score -= 20;
+
+    score = Math.max(0, Math.min(100, score));
+    const grade = score >= 90 ? 'S' : (score >= 80 ? 'A' : (score >= 65 ? 'B' : (score >= 50 ? 'C' : 'D')));
+    return { score, grade, alerts };
+  }
+
+  /**
+   * Computes exact Archon Studio base counts & 5x2mm N52 Neodymium magnet requirements for an army!
+   */
+  function calculateBaseAndMagnetList(army) {
+    const a = army || activeArmy;
+    const M = root.SCTMG_MODELS;
+    const map = new Map();
+    let totalModels = 0;
+    let totalMagnets = 0;
+
+    const magnetsForBase = (baseStr) => {
+      const s = String(baseStr || '32mm');
+      if (s.includes('150')) return 4;
+      if (s.includes('100') && !s.includes('40×')) return 3;
+      if (s.includes('80') || s.includes('50') || s.includes('Oval')) return 2;
+      return 1; // 25mm, 32mm, 40mm
+    };
+
+    for (const row of ((a && a.units) || [])) {
+      const u = findUnit(row.unitId);
+      if (!u) continue;
+      const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+      const models = Number(tier.models) || 1;
+      const base = M ? M.getBaseSize(u, { upgrades: row.upgrades || [] }) : '32mm';
+      const magPer = magnetsForBase(base);
+      const cur = map.get(base) || { base, models: 0, magnetsPerModel: magPer, totalMagnets: 0, unitNames: new Set() };
+      cur.models += models;
+      cur.totalMagnets += models * magPer;
+      cur.unitNames.add(u.name);
+      map.set(base, cur);
+      totalModels += models;
+      totalMagnets += models * magPer;
+    }
+
+    const byBase = Array.from(map.values()).map((x) => ({ ...x, unitNames: Array.from(x.unitNames) }))
+      .sort((a1, b1) => b1.models - a1.models);
+    return { totalModels, totalMagnets, byBase };
+  }
 
   function uid() {
     return 'arm-' + Math.random().toString(36).slice(2, 9);
@@ -1051,6 +1308,239 @@
     `;
   }
 
+  function renderListDoctorCard(val) {
+    if (!activeArmy || !activeArmy.units.length) return '';
+    const doc = analyzeArmyWeaknesses(activeArmy, val);
+    return `
+      <div class="card doctor-card" style="margin-bottom:14px;">
+        <div class="card-head">
+          <div class="inline-controls">
+            <span class="doctor-grade grade-${doc.grade.toLowerCase()}">${doc.grade}</span>
+            <div>
+              <h3 class="card-title">🩺 Army List Doctor (${doc.score}/100 Tabletop Readiness)</h3>
+              <div class="muted" style="font-size:11.5px;">Automatic audit of Anti-Armour, Swarm Clear, 12"+ Reach, Anti-Air, Objective Supply &amp; unspent points</div>
+            </div>
+          </div>
+          <span class="tag-pill">${doc.alerts.filter((a) => a.severity !== 'good').length === 0 ? '✅ Well-Rounded Force' : `${doc.alerts.filter((a) => a.severity !== 'good').length} Suggestions`}</span>
+        </div>
+        <div class="card-body">
+          <div class="doctor-alerts-grid">
+            ${doc.alerts.map((al) => {
+              const su = al.suggestedUnitId ? findUnit(al.suggestedUnitId) : null;
+              return `
+                <div class="doctor-alert doc-${al.severity}">
+                  <div class="doctor-alert-head">
+                    <strong>${al.severity === 'good' ? '✅' : (al.severity === 'danger' ? '🚨' : '⚠️')} ${esc(al.title)}</strong>
+                    ${su ? `<button type="button" class="btn btn-xs btn-primary" data-ab-add-unit="${esc(su.id)}">+ Add ${esc(su.name)}</button>` : ''}
+                  </div>
+                  <div class="muted" style="font-size:11.5px;">${esc(al.detail)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUnitComparator() {
+    const all = getAllUnits();
+    const E = root.SCTMG_ENGINE;
+    const targets = E ? E.CANONICAL_TARGETS : [];
+    const lightTarget = targets.find((t) => /zergling|marine/i.test(t.label)) || targets[0];
+    const armTarget = targets.find((t) => /stalker|marauder|immortal/i.test(t.label)) || targets[targets.length - 1];
+
+    const slots = [0, 1, 2].map((idx) => {
+      const u = findUnit(compareIds[idx]) || all[idx] || all[0];
+      const tier = u.small || { models: 1, cost: 100, supply: 1 };
+      const mode = (u.weapons || []).some((w) => w.phase === 'assault') ? 'both' : 'fighting';
+      const vsLight = (E && lightTarget) ? E.runMonteCarlo(u, lightTarget, mode, { attackerOpts: { size: 'small', modelsAlive: tier.models }, distance: 10 }, 500) : null;
+      const vsArm = (E && armTarget) ? E.runMonteCarlo(u, armTarget, mode, { attackerOpts: { size: 'small', modelsAlive: tier.models }, distance: 10 }, 500) : null;
+      const effHp = tier.models * (u.stats.hp || 1) + (u.stats.shield || 0);
+      const cost = Math.max(1, Number(tier.cost) || 1);
+      const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, tier.models) : null;
+      const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+      const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+      return {
+        idx, u, tier, effHp, pr, spr, baseStr,
+        dmgLightPer100: vsLight ? +((vsLight.avgDamage / cost) * 100).toFixed(2) : 0,
+        dmgArmPer100: vsArm ? +((vsArm.avgDamage / cost) * 100).toFixed(2) : 0,
+        avgLight: vsLight ? vsLight.avgDamage : 0,
+        avgArm: vsArm ? vsArm.avgDamage : 0,
+        dollarsPerModel: pr ? +(pr.totalPrice / Math.max(1, tier.models)).toFixed(2) : null,
+      };
+    });
+
+    const maxLight = Math.max(0.1, ...slots.map((s) => s.dmgLightPer100));
+    const maxArm = Math.max(0.1, ...slots.map((s) => s.dmgArmPer100));
+    const maxHp = Math.max(1, ...slots.map((s) => s.effHp));
+
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">⚖️ Side-by-Side Unit Comparator (Stats, Efficiency &amp; ThriftHammer $/Model)</h3>
+          <button type="button" id="btnCmpLoadArmy" class="btn btn-xs btn-primary">📥 Compare Top 3 From Active Army</button>
+        </div>
+        <div class="card-body">
+          <div class="cmp-grid-3">
+            ${slots.map((s) => `
+              <div class="cmp-unit-card faction-border-${s.u.faction.toLowerCase()}">
+                <select class="input-full" data-cmp-slot="${s.idx}" aria-label="Compare Unit ${s.idx + 1}">
+                  ${all.map((u) => `<option value="${esc(u.id)}" ${u.id === s.u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction} · ${u.small.cost} Min)</option>`).join('')}
+                </select>
+                <div class="cmp-hero">
+                  ${s.spr ? `<img src="${esc(s.spr)}" alt="${esc(s.u.name)}" class="cmp-sprite" />` : ''}
+                  <div>
+                    <h4 style="margin:0 0 4px;">${esc(s.u.name)}</h4>
+                    <span class="faction-pill faction-${s.u.faction.toLowerCase()}">${esc(s.u.faction)}</span>
+                    <span class="tag-pill">${esc(s.u.unitType)}</span>
+                    <span class="base-size-pill">⭕ ${esc(s.baseStr)}</span>
+                    <div class="muted" style="font-size:11.5px;margin-top:4px;">${s.tier.models}m · ${s.tier.supply} Sup · <strong>${s.tier.cost} Min</strong></div>
+                  </div>
+                </div>
+                <div class="stat-strip-6" style="margin:8px 0;">
+                  <span>SHLD <b>${esc(s.u.stats.shieldRaw)}</b></span>
+                  <span>SPD <b>${esc(s.u.stats.speedRaw)}</b></span>
+                  <span>EVA <b>${esc(s.u.stats.evadeRaw)}</b></span>
+                  <span>ARM <b>${esc(s.u.stats.armorRaw)}</b></span>
+                  <span>HP <b>${s.u.stats.hp}</b></span>
+                  <span>SIZ <b>${esc(s.u.stats.sizeRaw)}</b></span>
+                </div>
+                <div class="cmp-bars">
+                  <div class="cmp-bar-row"><span>Total Squad HP+Shield</span><strong>${s.effHp}</strong></div>
+                  <div class="funnel-track"><div class="funnel-fill" style="width:${Math.round((s.effHp / maxHp) * 100)}%;background:#22c55e;"></div></div>
+
+                  <div class="cmp-bar-row"><span>DMG / 100 Min vs Light</span><strong>${s.dmgLightPer100} <small class="muted">(${s.avgLight} avg)</small></strong></div>
+                  <div class="funnel-track"><div class="funnel-fill" style="width:${Math.round((s.dmgLightPer100 / maxLight) * 100)}%;background:#38bdf8;"></div></div>
+
+                  <div class="cmp-bar-row"><span>DMG / 100 Min vs Armoured</span><strong>${s.dmgArmPer100} <small class="muted">(${s.avgArm} avg)</small></strong></div>
+                  <div class="funnel-track"><div class="funnel-fill" style="width:${Math.round((s.dmgArmPer100 / maxArm) * 100)}%;background:#facc15;"></div></div>
+                </div>
+                <div class="cmp-price-foot">
+                  <span>💰 ${s.pr ? `<strong>$${s.pr.totalPrice.toFixed(2)}</strong> ($${s.dollarsPerModel}/model)` : '<span class="muted">Wave 3/4 Upcoming</span>'}</span>
+                  <button type="button" class="btn btn-xs btn-primary" data-send-arena-a="${esc(s.u.id)}">⚔️ Arena</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHobbyStudio() {
+    const mag = calculateBaseAndMagnetList(activeArmy);
+    const totalSquads = activeArmy.units.length;
+    const stageCounts = { Unbuilt: 0, Built: 0, Primed: 0, 'Battle Ready': 0 };
+    for (const r of activeArmy.units) {
+      const st = paintProgress[r.uid] || 'Unbuilt';
+      stageCounts[st] = (stageCounts[st] || 0) + 1;
+    }
+    const pctReady = totalSquads ? Math.round((stageCounts['Battle Ready'] / totalSquads) * 100) : 0;
+    const recipes = PAINT_RECIPES.filter((r) => hobbyRecipeFilter === 'All' || r.faction === hobbyRecipeFilter);
+
+    return `
+      <div class="ab-two-col">
+        <!-- PAINTING PROGRESS & CHECKLIST -->
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">🎨 Hobby Painting Progress — ${esc(activeArmy.name)}</h3>
+            <span class="tag-pill">${pctReady}% Battle Ready</span>
+          </div>
+          <div class="card-body">
+            <div class="hobby-progress-bar">
+              <div class="hobby-prog-fill" style="width:${pctReady}%"></div>
+            </div>
+            <div class="inline-controls" style="justify-content:space-between;margin:8px 0 12px;flex-wrap:wrap;">
+              ${PAINT_STAGES.map((st) => `<span class="tag-pill">${st}: <strong>${stageCounts[st] || 0}</strong></span>`).join('')}
+            </div>
+            <div class="unit-picker-list">
+              ${activeArmy.units.map((row) => {
+                const u = findUnit(row.unitId);
+                if (!u) return '';
+                const stage = paintProgress[row.uid] || 'Unbuilt';
+                const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+                const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+                return `
+                  <div class="unit-picker-row">
+                    <div class="inline-controls">
+                      ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="mini-sprite-icon" />` : ''}
+                      <div><strong>${esc(u.name)}</strong> <span class="base-size-pill">⭕ ${esc(baseStr)}</span></div>
+                    </div>
+                    <button type="button" class="btn btn-xs ${stage === 'Battle Ready' ? 'btn-primary' : ''}" data-ab-paint="${esc(row.uid)}">🎨 ${esc(stage)} →</button>
+                  </div>
+                `;
+              }).join('') || '<p class="muted">Add units to your army to track painting progress!</p>'}
+            </div>
+          </div>
+        </div>
+
+        <!-- BASE & 5x2mm NEODYMIUM MAGNET CALCULATOR -->
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">🧲 Official Base &amp; 5×2mm Magnet Calculator</h3>
+            <span class="tag-pill">${mag.totalMagnets} Magnets Needed</span>
+          </div>
+          <div class="card-body">
+            <div class="ab-metrics-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px;">
+              <div class="metric-tile"><span>Total Models</span><strong>${mag.totalModels}</strong></div>
+              <div class="metric-tile"><span>5×2mm N52 Magnets</span><strong class="txt-good">${mag.totalMagnets}×</strong></div>
+              <div class="metric-tile"><span>Recommended Pack</span><strong>${Math.ceil((mag.totalMagnets + 5) / 50) * 50} pcs</strong></div>
+            </div>
+            <p class="muted" style="font-size:12px;margin-top:0;">Official Archon Studio StarCraft TMG bases include pre-molded <strong>5×2mm magnet slots</strong> underneath (1× for 25–40mm, 2× for 50–80mm/Oval, 3× for 100mm, 4× for 150mm).</p>
+            <table class="audit-table">
+              <thead><tr><th>Base Size</th><th>Models</th><th>Magnets / Base</th><th>Total 5×2mm</th><th>Units</th></tr></thead>
+              <tbody>
+                ${mag.byBase.map((b) => `
+                  <tr>
+                    <td><span class="base-size-pill">⭕ ${esc(b.base)}</span></td>
+                    <td><strong>${b.models}</strong></td>
+                    <td>${b.magnetsPerModel}×</td>
+                    <td class="txt-good"><strong>${b.totalMagnets}</strong></td>
+                    <td><small class="muted">${esc(b.unitNames.join(', '))}</small></td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" class="muted">No units in active army.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- OFFICIAL-STYLE FACTION PAINT RECIPES -->
+      <div class="card" style="margin-top:14px;">
+        <div class="card-head">
+          <h3 class="card-title">🖌️ Koprulu Faction Paint Recipes (Citadel · Vallejo · Army Painter)</h3>
+          <div class="tab-strip">
+            ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${hobbyRecipeFilter === f ? 'active' : ''}" data-hobby-fac="${f}">${f}</button>`).join('')}
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="catalog-grid">
+            ${recipes.map((rec) => `
+              <div class="catalog-card faction-border-${rec.faction.toLowerCase()}">
+                <div class="catalog-card-head">
+                  <span class="faction-pill faction-${rec.faction.toLowerCase()}">${esc(rec.faction)}</span>
+                  <div class="paint-swatches">${rec.swatches.map((hex) => `<span class="paint-swatch" style="background:${hex}" title="${hex}"></span>`).join('')}</div>
+                </div>
+                <h4 style="margin:6px 0 8px;">${esc(rec.scheme)}</h4>
+                <div class="recipe-steps">
+                  ${rec.steps.map((st) => `
+                    <div class="recipe-step-box">
+                      <strong>${esc(st.part)}</strong>
+                      <div><span class="tag-pill">Citadel</span> ${esc(st.citadel)}</div>
+                      <div><span class="tag-pill">Vallejo</span> ${esc(st.vallejo)}</div>
+                      <div><span class="tag-pill">Army Painter</span> ${esc(st.ap)}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     if (!container || !activeArmy) return;
     const val = validateArmy(activeArmy);
@@ -1095,10 +1585,12 @@
           <div class="tab-strip">
             <button type="button" class="tab-btn ${subTab === 'builder' ? 'active' : ''}" data-ab-tab="builder">🛡️ Army Builder</button>
             <button type="button" class="tab-btn ${subTab === 'roster' ? 'active' : ''}" data-ab-tab="roster">📋 Roster &amp; Print</button>
-            <button type="button" class="tab-btn ${subTab === 'prices' ? 'active' : ''}" data-ab-tab="prices">💰 ThriftHammer Prices (${root.SCTMG_PRICES ? root.SCTMG_PRICES.TOTAL_KITS_SCANNED : 25})</button>
-            <button type="button" class="tab-btn ${subTab === 'cards' ? 'active' : ''}" data-ab-tab="cards">🃏 Card Vault (${getFactionCards().length + getTacticalCards().length})</button>
-            <button type="button" class="tab-btn ${subTab === 'catalog' ? 'active' : ''}" data-ab-tab="catalog">🗂️ All Units (${getAllUnits().length})</button>
-            <button type="button" class="tab-btn ${subTab === 'audit' ? 'active' : ''}" data-ab-tab="audit">⚔️ Army Clash &amp; Auditor</button>
+            <button type="button" class="tab-btn ${subTab === 'compare' ? 'active' : ''}" data-ab-tab="compare">⚖️ Compare Units</button>
+            <button type="button" class="tab-btn ${subTab === 'hobby' ? 'active' : ''}" data-ab-tab="hobby">🎨 Hobby &amp; Magnets</button>
+            <button type="button" class="tab-btn ${subTab === 'prices' ? 'active' : ''}" data-ab-tab="prices">💰 Prices (${root.SCTMG_PRICES ? root.SCTMG_PRICES.TOTAL_KITS_SCANNED : 25})</button>
+            <button type="button" class="tab-btn ${subTab === 'cards' ? 'active' : ''}" data-ab-tab="cards">🃏 Cards (${getFactionCards().length + getTacticalCards().length})</button>
+            <button type="button" class="tab-btn ${subTab === 'catalog' ? 'active' : ''}" data-ab-tab="catalog">🗂️ Units (${getAllUnits().length})</button>
+            <button type="button" class="tab-btn ${subTab === 'audit' ? 'active' : ''}" data-ab-tab="audit">⚔️ Clash &amp; Audit</button>
           </div>
           <div class="ab-validation-badge ${val.valid ? 'valid-ok' : 'valid-err'}">
             ${val.valid ? '✅ Valid StarCraft TMG List' : `⚠️ ${val.errors.length} Issue${val.errors.length > 1 ? 's' : ''}`}
@@ -1110,7 +1602,9 @@
         subTab === 'cards' ? renderCardVault() : (
           subTab === 'catalog' ? renderFactionsCatalog() : (
             subTab === 'roster' ? renderRosterPrintView(val) : (
-              subTab === 'audit' ? renderWholeArmyAudit() : `
+              subTab === 'compare' ? renderUnitComparator() : (
+                subTab === 'hobby' ? renderHobbyStudio() : (
+                  subTab === 'audit' ? renderWholeArmyAudit() : `
       <!-- BEGINNER 3-STEP ARMY GUIDE + 1-CLICK LEGAL STARTER LISTS -->
       <div class="beginner-helper-strip">
         <div class="beginner-helper-copy">
@@ -1152,6 +1646,7 @@
       ${val.errors.length ? `<div class="alert-danger-box">${val.errors.map((e) => `<div>⚠️ ${esc(e)}</div>`).join('')}</div>` : ''}
 
       ${renderCostBanner(val)}
+      ${renderListDoctorCard(val)}
 
       <div class="ab-two-col">
         <!-- LEFT COLUMN: FACTION CARD, TACTICAL CARDS & UNIT CATALOG -->
@@ -1277,7 +1772,7 @@
           </section>
         </div>
       </div>
-    `)))) }
+    `)))))) }
     `;
 
     bindEvents();
@@ -1459,6 +1954,22 @@
     });
 
     container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.abTab; render(); }));
+    container.querySelectorAll('[data-cmp-slot]').forEach((sel) => sel.addEventListener('change', () => {
+      compareIds[Number(sel.dataset.cmpSlot)] = sel.value;
+      render();
+    }));
+    on('btnCmpLoadArmy', 'click', () => {
+      const uniq = [...new Set((activeArmy.units || []).map((r) => r.unitId))].slice(0, 3);
+      if (uniq.length) {
+        compareIds = [uniq[0] || compareIds[0], uniq[1] || compareIds[1], uniq[2] || compareIds[2]];
+        render();
+        if (callbacks.onToast) callbacks.onToast('⚖️ Loaded your active army units into Comparator!');
+      }
+    });
+    container.querySelectorAll('[data-hobby-fac]').forEach((b) => b.addEventListener('click', () => {
+      hobbyRecipeFilter = b.dataset.hobbyFac;
+      render();
+    }));
     container.querySelectorAll('[data-ab-quick-starter]').forEach((b) => b.addEventListener('click', () => {
       loadStarterByFaction(b.dataset.abQuickStarter);
     }));
@@ -1585,6 +2096,9 @@
     init,
     render,
     validateArmy,
+    analyzeArmyWeaknesses,
+    calculateBaseAndMagnetList,
+    PAINT_RECIPES,
     buildBudgetShoppingPlan,
     encodeSeed,
     decodeSeed,
