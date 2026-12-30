@@ -30,6 +30,7 @@
   let hobbyRecipeFilter = 'All';
   let priceWishlistOnly = false;
   let showTokenPack = false;
+  let showSeedImportBar = false;
   let searchQuery = '';
   let savedArmies = [];
   let paintProgress = {};
@@ -1874,10 +1875,16 @@
               <option value="">⚡ Load Starter List...</option>
               ${getStarterLists().map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
             </select>
-            <button type="button" id="btnAbImportSeed" class="btn btn-sm">🔑 Open Seed</button>
+            <button type="button" id="btnAbImportSeed" class="btn btn-sm ${showSeedImportBar ? 'btn-primary' : ''}">🔑 Open Seed</button>
             <button type="button" id="btnAbShareSeed" class="btn btn-sm btn-primary">📱 Share / QR</button>
           </div>
         </div>
+        ${showSeedImportBar ? `
+          <div class="inline-controls" id="abSeedImportBar" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+            <input type="text" id="abSeedImportInp" class="input-sm" style="flex:1;min-width:200px;" placeholder="Paste StarCraft TMG Army Seed Code (SC1-...)..." />
+            <button type="button" id="btnAbApplySeed" class="btn btn-sm btn-primary">📥 Load Seed</button>
+            <button type="button" id="btnAbCancelSeed" class="btn btn-xs">✕</button>
+          </div>` : ''}
 
         <div class="ab-subnav">
           <div class="tab-strip">
@@ -2262,13 +2269,30 @@
       if (callbacks.onShareArmy) callbacks.onShareArmy(activeArmy, encodeSeed(activeArmy));
     });
     on('btnAbImportSeed', 'click', () => {
-      const seed = window.prompt('Paste a StarCraft TMG Army Seed Code (SC1-...):');
-      if (!seed) return;
+      showSeedImportBar = !showSeedImportBar;
+      render();
+      if (showSeedImportBar) {
+        const inp = container.querySelector('#abSeedImportInp');
+        if (inp) inp.focus();
+      }
+    });
+    on('btnAbCancelSeed', 'click', () => {
+      showSeedImportBar = false;
+      render();
+    });
+    on('btnAbApplySeed', 'click', () => {
+      const inp = container.querySelector('#abSeedImportInp');
+      const seed = inp ? inp.value.trim() : '';
+      if (!seed) {
+        if (callbacks.onToast) callbacks.onToast('⚠️ Paste an SC1-... Army Seed Code first.');
+        return;
+      }
       const imported = decodeSeed(seed);
       if (!imported) {
         if (callbacks.onToast) callbacks.onToast('⚠️ Invalid Army Seed Code.');
         return;
       }
+      showSeedImportBar = false;
       savedArmies.unshift(imported);
       activeArmy = imported;
       persist();

@@ -320,9 +320,9 @@
       return ctx.eligible;
     });
     if (!eligible) {
-      // Allow Charge if within Speed + 4" and melee weapon exists!
+      // Allow Charge if within Speed + 4" and melee weapon exists (Part 11: FLYING units never Charge or get Charged!)
       const meleeW = E.getEffectiveWeapons(defA, atkOpts.upgrades, 'combat', atkOpts)[0];
-      if (meleeW && dist <= attacker.speed + 4 && !E.isFlyingUnit(defB)) {
+      if (meleeW && dist <= attacker.speed + 4 && !E.isFlyingUnit(defA) && !E.isFlyingUnit(defB)) {
         const angle = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
         attacker.x = Math.max(1, Math.min(BOARD_W - 1, +(defender.x - Math.cos(angle) * 1.0).toFixed(1)));
         attacker.y = Math.max(1, Math.min(BOARD_H - 1, +(defender.y - Math.sin(angle) * 1.0).toFixed(1)));
@@ -490,16 +490,17 @@
     return st;
   }
 
-  function getSpriteImg(unitId) {
+  function getSpriteImg(unitId, siegeMode) {
     if (typeof Image === 'undefined') return null;
-    if (spriteCache.has(unitId)) return spriteCache.get(unitId);
+    const key = `${unitId}:${siegeMode ? 'siege' : 'base'}`;
+    if (spriteCache.has(key)) return spriteCache.get(key);
     const def = findUnit(unitId);
-    const src = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getSpritePath(def) : '';
+    const src = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getSpritePath(def, { siegeMode: Boolean(siegeMode) }) : '';
     if (!src) return null;
     const img = new Image();
     img.onload = () => drawCanvas();
     img.src = src;
-    spriteCache.set(unitId, img);
+    spriteCache.set(key, img);
     return img;
   }
 
@@ -628,7 +629,7 @@
       c.fill();
       c.stroke();
 
-      const img = getSpriteImg(sq.unitId);
+      const img = getSpriteImg(sq.unitId, sq.siegeMode);
       if (img && img.complete && img.naturalWidth > 0) {
         const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
         const h = 34;

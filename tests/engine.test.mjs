@@ -1042,15 +1042,18 @@ test('Smart Upgrade Optimizer, 12-Threat Tournament Matchup Matrix, Cheapest-Sto
 });
 
 // 11. v3.2.0 Verification (2v2 Team Battle Scoreboard & Shareable 1200x630 Battle Odds PNG Card Spec)
-test('Scoreboard 2v2 Team Battle Mode doubles Supply Pool across Rounds 1-4 and keeps Final Round Unlimited', () => {
+test('Scoreboard 2v2 Team Battle Mode doubles Supply Pool across Rounds 1-4, sums team supply & keeps Final Round Unlimited', () => {
   const SCOREBOARD = require('../ui/scoreboard.js');
   assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '1v1', round: 1, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 6);
   assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 1, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 12);
   assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 3, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 20);
   assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 5, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), Infinity);
+  assert.equal(SCOREBOARD.getTeamSupply({ mode: '1v1', p1: { supplyOnBoard: 4 }, p3: { supplyOnBoard: 3 } }, 'p1'), 4);
+  assert.equal(SCOREBOARD.getTeamSupply({ mode: '2v2', p1: { supplyOnBoard: 4 }, p3: { supplyOnBoard: 3 } }, 'p1'), 7);
+  assert.equal(SCOREBOARD.getTeamSupply({ mode: '2v2', p2: { supplyOnBoard: 2 }, p4: { supplyOnBoard: 5 } }, 'p4'), 7);
 });
 
-test('Shareable Battle Odds PNG Card Spec builds complete 1200x630 telemetry with sprites, base sizes, prices & Kill-Curve', () => {
+test('Shareable Battle Odds PNG Card Spec builds complete 1200x630 telemetry with sprites, base sizes, statuses, prices & Kill-Curve', () => {
   const APP_EXPORTS = require('../ui/app.js');
   const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
   const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
@@ -1061,16 +1064,33 @@ test('Shareable Battle Odds PNG Card Spec builds complete 1200x630 telemetry wit
   }, 500);
   const spec = APP_EXPORTS.buildMatchupCardSpec(
     marine, zergling,
-    { size: 'small', modelsAlive: 6, upgrades: ['Stimpack'] },
-    { size: 'small', modelsAlive: 12, upgrades: [] },
+    { size: 'small', modelsAlive: 6, upgrades: ['Stimpack'], highGround: true },
+    { size: 'small', modelsAlive: 12, upgrades: [], burrowed: true },
     sim, { winRateA: 0.68, winRateB: 0.32 }, 10, 'duel'
   );
   assert.equal(spec.width, 1200);
   assert.equal(spec.height, 630);
   assert.equal(spec.attacker.baseSize, '32mm');
   assert.equal(spec.defender.baseSize, '32mm');
+  assert.ok(spec.attacker.statuses.includes('HIGH GROUND') && spec.defender.statuses.includes('BURROWED'));
   assert.ok(spec.attacker.spritePath.includes('marine.png') && spec.defender.spritePath.includes('zergling.png'));
   assert.ok(spec.kpis.avgDamage > 0 && spec.kpis.winRateAPct === 68 && spec.killsBins.length >= 2);
+});
+
+test('v3.2.1 Regression: Solo Skirmish prevents Flying units from Charging & Army Builder uses zero window.prompt()', () => {
+  const SKIRMISH = require('../ui/skirmish-sandbox.js');
+  const st = SKIRMISH.createMatchState('Terran', 'Zerg');
+  const p1 = st.squads.find((s) => s.side === 'P1');
+  const ai = st.squads.find((s) => s.side === 'AI');
+  p1.unitId = 'raven'; // FLYING unit
+  p1.status = 'deployed'; p1.x = 12; p1.y = 18;
+  ai.status = 'deployed'; ai.x = 16; ai.y = 18;
+  const res = SKIRMISH.executeSquadAttack(st, p1, ai);
+  assert.equal(p1.x, 12, 'Flying Raven must NEVER charge into melee position');
+  assert.ok(!res || !st.log[0].includes('CHARGED'), 'Flying Raven must never log a Charge');
+
+  const abSrc = fs.readFileSync(new URL('../ui/army-builder.js', import.meta.url), 'utf8');
+  assert.ok(!abSrc.includes('window.prompt('), 'Army Builder must use inline UI instead of window.prompt() for PWA compatibility');
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

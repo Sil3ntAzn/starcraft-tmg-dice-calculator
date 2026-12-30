@@ -1097,7 +1097,7 @@
       const cumBins = kc.bins.filter((b) => b.kills >= 1 && b.cumAtLeastPct >= 2).slice(0, 10);
       bpHost.innerHTML = `
         <div class="kc-legend muted" style="font-size:11.5px;margin-bottom:8px;">
-          Chart Key: <span style="color:#facc15;">■</span> Models Slain · <span style="color:#f59e0b;">■</span> Triggers Supply Drop · <span style="color:#f43f5e;">■</span> Full Squad Wipe
+          Chart Key: <span class="kc-key-slain">■</span> Models Slain · <span class="kc-key-supply">■</span> Triggers Supply Drop · <span class="kc-key-wipe">■</span> Full Squad Wipe
         </div>
         ${cumBins.length ? `
           <div class="kc-cum-strip">
@@ -2081,6 +2081,17 @@
       .slice(0, 10)
       .map((d) => ({ kills: d.val, probPct: Math.round((d.prob || 0) * 100) }));
 
+    const collectStatuses = (o) => {
+      const tags = [];
+      if (!o) return tags;
+      if (o.siegeMode) tags.push('SIEGE');
+      if (o.highGround) tags.push('HIGH GROUND');
+      if (o.hidden) tags.push('HIDDEN');
+      if (o.burrowed) tags.push('BURROWED');
+      if (o.metabolicBoost) tags.push('METABOLIC');
+      return tags;
+    };
+
     return {
       width: 1200,
       height: 630,
@@ -2097,6 +2108,7 @@
         spritePath: sprA,
         boxPriceText: prA ? `$${prA.price.toFixed(2)} (${prA.bestRetailer})` : 'Wave 3/4 / Summon',
         upgrades: (aO && Array.isArray(aO.upgrades)) ? aO.upgrades : [],
+        statuses: collectStatuses(aO),
       },
       defender: {
         id: uB ? uB.id : '',
@@ -2108,6 +2120,7 @@
         spritePath: sprB,
         boxPriceText: prB ? `$${prB.price.toFixed(2)} (${prB.bestRetailer})` : 'Wave 3/4 / Summon',
         upgrades: (bO && Array.isArray(bO.upgrades)) ? bO.upgrades : [],
+        statuses: collectStatuses(bO),
       },
       kpis: {
         avgDamage: sim ? sim.avgDamage : 0,
@@ -2134,8 +2147,12 @@
     });
   }
 
+  let cardExporting = false;
+
   async function exportMatchupCardPng() {
-    if (!lastSim || typeof document === 'undefined') return;
+    if (cardExporting || !lastSim || typeof document === 'undefined') return;
+    cardExporting = true;
+    try {
     const uA = findUnit(appState.unitAId);
     const uB = findUnit(appState.unitBId);
     if (!uA || !uB) return;
@@ -2242,11 +2259,15 @@
       c.font = '700 14px system-ui, sans-serif';
       c.fillText(`💰 ${unitSpec.boxPriceText}`, tx, 242);
 
-      if (unitSpec.upgrades.length) {
+      const extraNotes = [
+        ...(unitSpec.upgrades || []),
+        ...((unitSpec.statuses || []).map((st) => `[${st}]`)),
+      ];
+      if (extraNotes.length) {
         c.fillStyle = '#facc15';
         c.font = '600 13px system-ui, sans-serif';
-        const upgTxt = 'Upgrades: ' + unitSpec.upgrades.join(', ');
-        c.fillText(upgTxt.length > 34 ? upgTxt.slice(0, 33) + '…' : upgTxt, tx, 270);
+        const upgTxt = extraNotes.join(' · ');
+        c.fillText(upgTxt.length > 36 ? upgTxt.slice(0, 35) + '…' : upgTxt, tx, 270);
       }
     };
 
@@ -2377,6 +2398,9 @@
     } else {
       triggerDownload(canvas.toDataURL('image/png'));
       toast(`🖼️ Downloaded 1200×630 Battle Odds Card "${safeName}"!`);
+    }
+    } finally {
+      setTimeout(() => { cardExporting = false; }, 450);
     }
   }
 

@@ -237,6 +237,15 @@
     return getEffectiveSupplyPool({ ...state, round: roundNum });
   }
 
+  function getTeamSupply(st, sideTag) {
+    const s = st || state;
+    const isP1 = sideTag === 'P1' || sideTag === 'p1' || sideTag === 'p3';
+    const lead = Number((isP1 ? s.p1 : s.p2)?.supplyOnBoard) || 0;
+    if (s.mode !== '2v2') return lead;
+    const ally = Number((isP1 ? s.p3 : s.p4)?.supplyOnBoard) || 0;
+    return lead + ally;
+  }
+
   function formatClock(sec) {
     const s = Math.max(0, Math.floor(sec));
     const h = Math.floor(s / 3600);
@@ -821,10 +830,20 @@
     container.querySelectorAll('[data-sb-delta]').forEach((b) => b.addEventListener('click', () => {
       const [path, deltaStr] = b.dataset.sbDelta.split('|');
       const [pk, field] = path.split('.');
+      const delta = Number(deltaStr);
+      const prevTeamSup = field === 'supplyOnBoard' ? getTeamSupply(state, pk) : 0;
       pushUndo();
-      state[pk][field] = Math.max(0, (Number(state[pk][field]) || 0) + Number(deltaStr));
+      state[pk][field] = Math.max(0, (Number(state[pk][field]) || 0) + delta);
       saveState(true);
       render();
+      if (field === 'supplyOnBoard' && delta > 0) {
+        const pool = getEffectiveSupplyPool(state);
+        const curTeamSup = getTeamSupply(state, pk);
+        if (pool !== Infinity && prevTeamSup <= pool && curTeamSup > pool) {
+          if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(state[pk].faction, 'over_supply');
+          if (callbacks.onToast) callbacks.onToast(`⚠️ Supply Warning: ${state.mode === '2v2' ? (pk === 'p1' || pk === 'p3' ? 'Team Alpha' : 'Team Bravo') : state[pk].name} is at ${curTeamSup}/${pool} Supply!`);
+        }
+      }
     }));
     container.querySelectorAll('[data-sb-field]').forEach((el) => el.addEventListener('change', () => {
       const [pk, field] = el.dataset.sbField.split('.');
@@ -925,10 +944,12 @@
       saveState(true);
       render();
       if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
-      const pool = getSupplyPoolForRound(state.round);
-      if (pool !== Infinity && state[pk].supplyOnBoard > pool) {
+      const pool = getEffectiveSupplyPool(state);
+      const teamSup = getTeamSupply(state, pk);
+      if (pool !== Infinity && teamSup > pool) {
         if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(state[pk].faction, 'over_supply');
-        if (callbacks.onToast) callbacks.onToast(`⚠️ Supply Warning: ${state[pk].name} is now at ${state[pk].supplyOnBoard}/${pool} Supply!`);
+        const label = state.mode === '2v2' ? (pk === 'p1' ? 'Team Alpha' : 'Team Bravo') : state[pk].name;
+        if (callbacks.onToast) callbacks.onToast(`⚠️ Supply Warning: ${label} is now at ${teamSup}/${pool} Supply!`);
       } else if (root.SCTMG_SFX && root.SCTMG_SFX.speakRaceVoice) {
         root.SCTMG_SFX.speakRaceVoice(state[pk].faction, 'deploy', false);
       }
@@ -983,9 +1004,11 @@
       state.round = 1;
       state.phaseIdx = 0;
       state.p1.vp = 0; state.p2.vp = 0;
+      state.p1.resource = 2; state.p2.resource = 2;
       state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
-      if (state.p3) state.p3.supplyOnBoard = 0;
-      if (state.p4) state.p4.supplyOnBoard = 0;
+      if (state.p3) { state.p3.supplyOnBoard = 0; state.p3.resource = 2; }
+      if (state.p4) { state.p4.supplyOnBoard = 0; state.p4.resource = 2; }
+      state.priorityResult = null;
       for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const c of (state.p1.cards || [])) c.exhausted = false;
@@ -1093,5 +1116,5 @@
     }
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, openSubTab };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab };
 }));

@@ -736,12 +736,12 @@
               <div class="los-controls-panel">
                 <div class="inline-controls" style="flex-wrap:wrap;justify-content:space-between;gap:10px;">
                   <div class="inline-controls">
-                    <span class="tag-pill" style="border-color:#38bdf8;color:#7dd3fc;">🔵 Shooter A</span>
+                    <span class="tag-pill los-pill-a">🔵 Shooter A</span>
                     <label style="font-size:12px;">Size <select id="losSizeA" class="input-xs">${[1, 2, 3, 4, 5].map((s) => `<option value="${s}" ${mapState.losA.size === s ? 'selected' : ''}>S${s}</option>`).join('')}</select></label>
                     <label class="chk-inline"><input type="checkbox" id="losFlyA" ${mapState.losA.flying ? 'checked' : ''} /> ✈️ Flying</label>
                   </div>
                   <div class="inline-controls">
-                    <span class="tag-pill" style="border-color:#fb923c;color:#fdba74;">🟠 Target B</span>
+                    <span class="tag-pill los-pill-b">🟠 Target B</span>
                     <label style="font-size:12px;">Size <select id="losSizeB" class="input-xs">${[1, 2, 3, 4, 5].map((s) => `<option value="${s}" ${mapState.losB.size === s ? 'selected' : ''}>S${s}</option>`).join('')}</select></label>
                     <label class="chk-inline"><input type="checkbox" id="losFlyB" ${mapState.losB.flying ? 'checked' : ''} /> ✈️ Flying</label>
                   </div>
