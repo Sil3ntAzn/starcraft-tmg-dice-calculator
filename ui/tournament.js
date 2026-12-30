@@ -171,20 +171,23 @@
       };
     }
 
-    // Backtracking Swiss pairer prioritizing adjacent rank & zero rematches
+    // Backtracking Swiss pairer prioritizing adjacent rank & zero rematches (node-budget capped for <5ms worst case)
+    let nodes = 0;
     function solve(rem, acc) {
       if (rem.length === 0) return acc;
       const first = rem[0];
       const rest = rem.slice(1);
-      // Try non-rematch opponents first in Swiss rank order
-      for (let i = 0; i < rest.length; i++) {
-        if (!playedPairs.has(`${first.id}|${rest[i].id}`)) {
-          const nextRem = rest.filter((_, idx) => idx !== i);
-          const res = solve(nextRem, [...acc, [first, rest[i]]]);
-          if (res) return res;
+      if (++nodes < 8000) {
+        // Try non-rematch opponents first in Swiss rank order
+        for (let i = 0; i < rest.length; i++) {
+          if (!playedPairs.has(`${first.id}|${rest[i].id}`)) {
+            const nextRem = rest.filter((_, idx) => idx !== i);
+            const res = solve(nextRem, [...acc, [first, rest[i]]]);
+            if (res) return res;
+          }
         }
       }
-      // Fallback: if all possible non-rematch pairings are exhausted in very late rounds, pair top available
+      // Fallback: if all non-rematch pairings are exhausted or node budget reached, pair top available
       const res = solve(rest.slice(1), [...acc, [first, rest[0]]]);
       return res;
     }
@@ -250,7 +253,7 @@
             <div>
               <div class="roster-sec-title" style="margin-top:0;">1. Registered Commanders (${tourney.players.length} / 16)</div>
               <div class="tr-add-row" style="margin-bottom:8px;">
-                <input type="text" id="trNewName" class="input-sm tr-name-inp" placeholder="Player name..." />
+                <input type="text" id="trNewName" class="input-sm tr-name-inp" maxlength="40" placeholder="Player name..." />
                 <select id="trNewFac" class="input-sm">
                   <option>Terran</option><option>Zerg</option><option>Protoss</option>
                 </select>
@@ -290,9 +293,9 @@
                       <div class="tr-match-row ${m.completed ? 'tr-match-done' : ''}">
                         <span class="muted" style="font-size:11px;">T${mIdx + 1}</span>
                         <span class="tr-m-player"><span class="faction-pill faction-${p1.faction.toLowerCase()}">${p1.faction[0]}</span> <strong>${esc(p1.name)}</strong></span>
-                        <input type="number" class="input-xs" min="0" max="50" value="${m.vp1}" data-tr-vp="${rd.roundNum}|${esc(m.id)}|1" aria-label="${esc(p1.name)} VP" />
+                        <input type="number" class="input-xs" min="0" max="99" value="${m.vp1}" data-tr-vp="${rd.roundNum}|${esc(m.id)}|1" aria-label="${esc(p1.name)} VP" />
                         <span class="muted">–</span>
-                        <input type="number" class="input-xs" min="0" max="50" value="${m.vp2}" data-tr-vp="${rd.roundNum}|${esc(m.id)}|2" aria-label="${esc(p2.name)} VP" />
+                        <input type="number" class="input-xs" min="0" max="99" value="${m.vp2}" data-tr-vp="${rd.roundNum}|${esc(m.id)}|2" aria-label="${esc(p2.name)} VP" />
                         <span class="tr-m-player"><strong>${esc(p2.name)}</strong> <span class="faction-pill faction-${p2.faction.toLowerCase()}">${p2.faction[0]}</span></span>
                         <button type="button" class="btn btn-xs ${m.completed ? '' : 'btn-primary'}" data-tr-lock="${rd.roundNum}|${esc(m.id)}">${m.completed ? '✓ Done' : 'Lock'}</button>
                       </div>
@@ -344,7 +347,7 @@
       }
       const nInp = container.querySelector('#trNewName');
       const fSel = container.querySelector('#trNewFac');
-      const name = String((nInp && nInp.value) || '').trim();
+      const name = String((nInp && nInp.value) || '').trim().slice(0, 40);
       if (!name) return;
       tourney.players.push({ id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), name, faction: fSel ? fSel.value : 'Terran' });
       saveStorage();
@@ -391,8 +394,8 @@
         const rd = tourney.rounds.find((r) => r.roundNum === Number(rdStr));
         const m = rd && rd.matches.find((x) => x.id === mid);
         if (!m) return;
-        if (side === '1') m.vp1 = Math.max(0, Number(inp.value) || 0);
-        else m.vp2 = Math.max(0, Number(inp.value) || 0);
+        if (side === '1') m.vp1 = Math.max(0, Math.min(99, Math.round(Number(inp.value) || 0)));
+        else m.vp2 = Math.max(0, Math.min(99, Math.round(Number(inp.value) || 0)));
         saveStorage();
       };
       inp.addEventListener('input', updateVp);

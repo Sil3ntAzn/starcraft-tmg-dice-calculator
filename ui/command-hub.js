@@ -26,12 +26,15 @@
 
   function parseBaseDimensionsMm(baseStr) {
     const s = String(baseStr || '32mm').toLowerCase();
+    const clampMm = (n) => (Number.isFinite(n) && n > 0 ? Math.max(15, Math.min(250, n)) : 32);
     const oval = s.match(/(\d+)\s*[x×]\s*(\d+)/);
     if (oval) {
-      return { wMm: parseInt(oval[1], 10), hMm: parseInt(oval[2], 10), oval: true, label: `${oval[1]}×${oval[2]}mm Oval` };
+      const w = clampMm(parseInt(oval[1], 10));
+      const h = clampMm(parseInt(oval[2], 10));
+      return { wMm: w, hMm: h, oval: true, label: `${w}×${h}mm Oval` };
     }
     const circ = s.match(/(\d+)/);
-    const d = circ ? parseInt(circ[1], 10) : 32;
+    const d = circ ? clampMm(parseInt(circ[1], 10)) : 32;
     return { wMm: d, hMm: d, oval: false, label: `${d}mm` };
   }
 

@@ -1452,9 +1452,13 @@
     const shareUrl = customUrl || `${window.location.origin}${window.location.pathname}?v=${appState.view}&a=${encodeURIComponent(appState.unitAId)}&b=${encodeURIComponent(appState.unitBId)}&mode=${encodeURIComponent(appState.combatMode)}`;
     const prof = summarizeProfileStore();
     document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Transfer';
+    const qrTooLong = Boolean(root.SCTMG_QR && root.SCTMG_QR.exceedsCapacity && root.SCTMG_QR.exceedsCapacity(shareUrl));
+    const qrHtml = qrTooLong
+      ? `<div class="muted" style="width:190px;padding:12px;text-align:center;font-size:12px;line-height:1.45;">⚠️ Link exceeds ${root.SCTMG_QR.MAX_BYTES}-byte offline QR limit.<br/><br/>Use <strong>📋 Copy Link</strong> or <strong>🔑 Copy Army Seed</strong> instead!</div>`
+      : (root.SCTMG_QR ? root.SCTMG_QR.renderSvg(shareUrl, 190) : '');
     document.getElementById('shareModalBody').innerHTML = `
       <div class="share-qr-layout">
-        <div class="qr-card">${root.SCTMG_QR ? root.SCTMG_QR.renderSvg(shareUrl, 190) : ''}</div>
+        <div class="qr-card">${qrHtml}</div>
         <div class="share-info">
           <label class="field-lbl">Live Shareable URL (Works on Phone &amp; Desktop)</label>
           <input type="text" id="shareUrlBox" class="input-full" readonly value="${esc(shareUrl)}" />

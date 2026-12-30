@@ -56,7 +56,7 @@
     return out;
   }
 
-  // Version specs for ECC Level L (Byte mode capacities up to Version 14 = 458 bytes)
+  // Version specs for ECC Level L (ISO/IEC 18004 Byte mode capacities up to Version 20 = 858 bytes)
   const VER_L = [
     null,
     { total: 26, ecPerBlock: 7, blocks: [[1, 19]] },
@@ -73,13 +73,27 @@
     { total: 466, ecPerBlock: 24, blocks: [[2, 92], [2, 93]] },
     { total: 532, ecPerBlock: 26, blocks: [[4, 107]] },
     { total: 581, ecPerBlock: 30, blocks: [[3, 115], [1, 116]] },
+    { total: 655, ecPerBlock: 22, blocks: [[5, 87], [1, 88]] },
+    { total: 733, ecPerBlock: 24, blocks: [[5, 98], [1, 99]] },
+    { total: 815, ecPerBlock: 28, blocks: [[1, 107], [5, 108]] },
+    { total: 901, ecPerBlock: 30, blocks: [[5, 120], [1, 121]] },
+    { total: 991, ecPerBlock: 28, blocks: [[3, 113], [4, 114]] },
+    { total: 1085, ecPerBlock: 28, blocks: [[3, 107], [5, 108]] },
   ];
+
+  const MAX_BYTES = 858;
 
   const ALIGN_POS = [
     [], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
     [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50],
     [6, 30, 54], [6, 32, 58], [6, 34, 62], [6, 26, 46, 66],
+    [6, 26, 48, 70], [6, 26, 50, 74], [6, 30, 54, 78],
+    [6, 30, 56, 82], [6, 30, 58, 86], [6, 34, 62, 90],
   ];
+
+  function exceedsCapacity(str) {
+    return toUtf8Bytes(str).length > MAX_BYTES;
+  }
 
   function toUtf8Bytes(str) {
     if (typeof TextEncoder !== 'undefined') return Array.from(new TextEncoder().encode(String(str)));
@@ -252,9 +266,9 @@
     setMod(7, 8, (fmt >>> 6) & 1, true);
     for (let i = 0; i < 6; i++) setMod(5 - i, 8, (fmt >>> (5 - i)) & 1, true);
     for (let i = 0; i < 8; i++) setMod(8, size - 1 - i, (fmt >>> i) & 1, true);
-    for (let i = 0; i < 7; i++) setMod(size - 7 + i, 8, (fmt >>> (14 - i)) & 1, true);
+    for (let i = 0; i < 7; i++) setMod(size - 1 - i, 8, (fmt >>> (14 - i)) & 1, true);
 
-    return { version: ver, size, matrix: mat };
+    return { version: ver, size, matrix: mat, truncated: bytes.length > MAX_BYTES };
   }
 
   function renderSvg(text, pxSize) {
@@ -273,5 +287,5 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges"><rect width="${dim}" height="${dim}" fill="#ffffff"/><g fill="#0b1120">${rects.join('')}</g></svg>`;
   }
 
-  return { makeMatrix, renderSvg };
+  return { MAX_BYTES, exceedsCapacity, makeMatrix, renderSvg };
 }));

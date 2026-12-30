@@ -1500,14 +1500,30 @@
       const prevSpeed = speed;
       const recSpeed = duel.steps.length > 8 ? 2 : Math.max(1.5, prevSpeed);
       speed = recSpeed;
+      let settled = false;
+      let poll = null;
+      let tailTimer = null;
+      const cleanup = () => {
+        if (poll) { clearInterval(poll); poll = null; }
+        if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+        speed = prevSpeed;
+        activeVideoRecorder = null;
+        if (stream) stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } });
+      };
 
       activeVideoRecorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunks.push(e.data);
       };
+      activeVideoRecorder.onerror = (ev) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ ok: false, reason: (ev && ev.error && ev.error.message) || 'Video recording failed.' });
+      };
       activeVideoRecorder.onstop = () => {
-        speed = prevSpeed;
-        activeVideoRecorder = null;
-        if (stream) stream.getTracks().forEach((t) => t.stop());
+        if (settled) return;
+        settled = true;
+        cleanup();
         const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
         const safeA = String((unitA && unitA.id) || 'unit_a').replace(/[^a-z0-9_-]/gi, '_');
         const safeB = String((unitB && unitB.id) || 'unit_b').replace(/[^a-z0-9_-]/gi, '_');
@@ -1515,18 +1531,27 @@
       };
 
       if (onStatus) onStatus('recording');
-      activeVideoRecorder.start(100);
+      try {
+        activeVideoRecorder.start(100);
+      } catch (err) {
+        settled = true;
+        cleanup();
+        resolve({ ok: false, reason: (err && err.message) || 'Could not start canvas video recorder.' });
+        return;
+      }
       replay();
 
       // Watch for duel finish (with 14s safety cap) then hold 750ms tail frame
       const startedAt = Date.now();
-      const poll = setInterval(() => {
-        const done = !playing || stepIdx >= duel.steps.length - 1 || (Date.now() - startedAt) > 14000;
+      poll = setInterval(() => {
+        if (settled) { clearInterval(poll); poll = null; return; }
+        const done = !playing || !duel || stepIdx >= duel.steps.length - 1 || (Date.now() - startedAt) > 14000;
         if (done) {
           clearInterval(poll);
-          setTimeout(() => {
+          poll = null;
+          tailTimer = setTimeout(() => {
             if (activeVideoRecorder && activeVideoRecorder.state !== 'inactive') {
-              activeVideoRecorder.stop();
+              try { activeVideoRecorder.stop(); } catch { /* ignore */ }
             }
           }, 750);
         }

@@ -667,7 +667,8 @@
   }
 
   function computeCareerAnalytics(matchList) {
-    const list = Array.isArray(matchList) ? matchList : history;
+    const rawList = Array.isArray(matchList) ? matchList : history;
+    const list = (rawList || []).filter((h) => h && typeof h === 'object');
     const total = list.length;
     const wins = list.filter((h) => h.result === 'Victory').length;
     const losses = list.filter((h) => h.result === 'Defeat').length;

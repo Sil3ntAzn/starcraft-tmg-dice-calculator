@@ -1479,4 +1479,43 @@ test('v4.0.4 Part 7.1.1 Elevation Dead Zone & Close Quarters, Swiss dropped-play
   assert.ok(stubEl.innerHTML.includes('8 HP + 6 SHLD'), 'Chapter 3 Protoss Shields quickie must cite Immortal 8 HP + 6 SHLD');
 });
 
+test('v4.0.5 Limit-Test Regressions: ISO QR V20 + Format Copy 2, MQTT bounds, Proxy dim clamp & Career null safety', () => {
+  const QR = require('../ui/qr.js');
+  const LIVE = require('../ui/live-sync.js');
+  const SCORE = require('../ui/scoreboard.js');
+
+  // 1. ISO/IEC 18004 Format Info Copy 2 bottom-left strip runs bottom-up (size-1,8)=bit14 .. (size-7,8)=bit8
+  const q1 = QR.makeMatrix('https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/');
+  const fmt = 0x77c4;
+  for (let i = 0; i < 7; i++) {
+    assert.equal(q1.matrix[q1.size - 1 - i][8], (fmt >>> (14 - i)) & 1, `QR Format Copy 2 bit ${14 - i} mismatch`);
+  }
+
+  // 2. QR Version 20 supports 2,000-Min GT URLs (up to 858 bytes) & exceedsCapacity flags >858 bytes cleanly
+  assert.equal(QR.MAX_BYTES, 858);
+  assert.equal(QR.exceedsCapacity('A'.repeat(858)), false);
+  assert.equal(QR.exceedsCapacity('A'.repeat(859)), true);
+  const q20 = QR.makeMatrix('A'.repeat(858));
+  assert.equal(q20.version, 20);
+  assert.equal(q20.size, 97);
+  assert.equal(q20.truncated, false);
+
+  // 3. MQTT malformed PUBLISH with tLen > body.length is ignored safely without bogus packet
+  const badPub = new Uint8Array([0x30, 0x04, 0x00, 0xFF, 0x41, 0x42]);
+  const decBad = LIVE.mqttDecode(badPub);
+  assert.equal(decBad.packets.length, 0, 'Malformed PUBLISH with topic length > body must be dropped');
+
+  // 4. Proxy dimension parser clamps 0mm / absurd dimensions safely
+  const dZero = CMD_HUB.parseBaseDimensionsMm('0mm');
+  assert.equal(dZero.wMm, 32, '0mm base must safely default to 32mm');
+  const dGiant = CMD_HUB.parseBaseDimensionsMm('9999x9999mm Oval');
+  assert.ok(dGiant.wMm <= 250 && dGiant.hMm <= 250, 'Absurd base sizes must clamp <= 250mm');
+
+  // 5. Career Analytics tolerates null/corrupt history entries without throwing
+  const ca = SCORE.computeCareerAnalytics([null, undefined, {}, { result: 'Victory', p1Vp: 12, p2Vp: 7, p1Faction: 'Terran' }]);
+  assert.equal(ca.total, 2);
+  assert.equal(ca.wins, 1);
+  assert.ok(Number.isFinite(ca.avgVp) && Number.isFinite(ca.winRatePct));
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

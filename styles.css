@@ -2405,3 +2405,7 @@ body.obs-overlay-mode .mobile-bottom-nav { display: none !important; }
   .obs-overlay-toolbar .inline-controls { gap: 4px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .obs-overlay-toolbar .btn-xs { padding: 3px 6px; font-size: 10.5px; min-height: 28px; white-space: nowrap; flex-shrink: 0; }
 }
+@media (max-width: 420px) {
+  .beginner-helper-copy, .tcs-meta-fields { min-width: 0; width: 100%; }
+  .top-utility-actions .btn, .top-utility-actions .btn-sm { padding: 4px 6px; font-size: 11px; }
+}

@@ -152,11 +152,13 @@
       const body = u.subarray(idx, idx + rem);
       if (type === 3 && body.length >= 2) {
         const tLen = (body[0] << 8) | body[1];
-        const topic = utf8Dec(body.subarray(2, 2 + tLen));
         const qos = (hdr >> 1) & 3;
         const pStart = 2 + tLen + (qos > 0 ? 2 : 0);
-        const payload = utf8Dec(body.subarray(pStart));
-        packets.push({ type, topic, payload });
+        if (2 + tLen <= body.length && pStart <= body.length) {
+          const topic = utf8Dec(body.subarray(2, 2 + tLen));
+          const payload = utf8Dec(body.subarray(pStart));
+          packets.push({ type, topic, payload });
+        }
       } else {
         packets.push({ type });
       }
