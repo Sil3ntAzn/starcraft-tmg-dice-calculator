@@ -260,6 +260,9 @@
     const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(unit.id, opts.modelsAlive) : null;
     const allUpgrades = [...(unit.weaponUpgrades || []), ...(unit.abilityUpgrades || [])];
     const hasSiege = (unit.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
+    const multiProfiles = root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getMultiProfileChoices(unit, null, opts) : [];
+    const activePrimary = (opts.selectedPrimaryWeapon && multiProfiles.includes(opts.selectedPrimaryWeapon)) ? opts.selectedPrimaryWeapon : (multiProfiles[0] || '');
+    const hasTemplateWeapon = (unit.weapons || []).some((w) => /\b(BT|FT)\b/i.test(String(w.roa || '') + ' ' + String(w.surgeDice || '')));
     const sprPath = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : '';
     const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(unit, opts) : '32mm';
 
@@ -317,6 +320,21 @@
       <div class="tags-row">
         ${(unit.tags || []).map((t) => `<span class="combat-tag-pill">${esc(t)}</span>`).join('')}
       </div>
+
+      <!-- MULTI-PROFILE WEAPON SWITCHER (e.g. Artanis Strike / Sweep) & BLAST TEMPLATE COVERAGE -->
+      ${multiProfiles.length >= 2 ? `
+        <div class="inline-controls" style="margin-top:8px;">
+          <span class="subsec-lbl" style="margin:0;">➤ Weapon Profile:</span>
+          <div class="tab-strip">
+            ${multiProfiles.map((pn) => `<button type="button" class="tab-btn ${activePrimary === pn ? 'active' : ''}" data-side-primary="${side}|${esc(pn)}">${esc(pn.replace(/^.*?\b(Strike|Sweep)\b/i, '$1'))}</button>`).join('')}
+          </div>
+        </div>` : ''}
+      ${hasTemplateWeapon ? `
+        <div class="inline-controls" style="margin-top:8px;font-size:12px;">
+          <span>💥 <strong>Blast Template Models Covered:</strong></span>
+          <input type="number" class="input-xs" data-template-hits="1" min="1" max="18" value="${appState.templateHits}" />
+          <span class="muted">(Feeds <code>BT+4</code> RoA &amp; <code>BT</code> Surge when Siege Mode is active)</span>
+        </div>` : ''}
 
       <!-- WEAPONS TABLE -->
       <div class="table-scroll" style="margin-top:8px;">
@@ -391,8 +409,18 @@
   function bindUnitCardEvents(host) {
     host.querySelectorAll('[data-side-unit]').forEach((sel) => sel.addEventListener('change', () => {
       const side = sel.dataset.sideUnit;
-      if (side === 'A') { appState.unitAId = sel.value; appState.aOpts.modelsAlive = null; appState.aOpts.upgrades = []; appState.aOpts.size = 'small'; }
-      else { appState.unitBId = sel.value; appState.bOpts.modelsAlive = null; appState.bOpts.upgrades = []; appState.bOpts.size = 'small'; }
+      if (side === 'A') { appState.unitAId = sel.value; appState.aOpts.modelsAlive = null; appState.aOpts.upgrades = []; appState.aOpts.size = 'small'; appState.aOpts.selectedPrimaryWeapon = ''; appState.aOpts.siegeMode = false; }
+      else { appState.unitBId = sel.value; appState.bOpts.modelsAlive = null; appState.bOpts.upgrades = []; appState.bOpts.size = 'small'; appState.bOpts.selectedPrimaryWeapon = ''; appState.bOpts.siegeMode = false; }
+      recomputeAndRender(false);
+    }));
+    host.querySelectorAll('[data-side-primary]').forEach((btn) => btn.addEventListener('click', () => {
+      const [side, name] = btn.dataset.sidePrimary.split('|');
+      const o = side === 'A' ? appState.aOpts : appState.bOpts;
+      o.selectedPrimaryWeapon = name;
+      recomputeAndRender(false);
+    }));
+    host.querySelectorAll('[data-template-hits]').forEach((tplInp) => tplInp.addEventListener('change', () => {
+      appState.templateHits = Math.max(1, Math.min(18, Number(tplInp.value) || 3));
       recomputeAndRender(false);
     }));
     host.querySelectorAll('[data-side-size]').forEach((btn) => btn.addEventListener('click', () => {
@@ -647,12 +675,13 @@
       `;
     } else if (appState.deckTab === 'charge') {
       const rootEl = document.getElementById('chargeRoot');
-      const spd = uA.stats.speed || 4;
+      const isSolo = aO.modelsAlive === 1 && uA.stats.speedSingle && uA.stats.speedSingle !== uA.stats.speed;
+      const spd = isSolo ? uA.stats.speedSingle : (uA.stats.speed || 4);
       const res = E.computeChargeOdds(spd, appState.chargeDist, appState.chargeMode);
-      const table = [5, 6, 7, 8, 9, 10, 11, 12, 13].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
+      const table = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
       rootEl.innerHTML = `
         <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
-          <span><strong>${esc(uA.name)}</strong> Speed: <strong>${esc(uA.stats.speedRaw)}"</strong></span>
+          <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed Active!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}</span>
           <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
           <select id="chgModeSel" class="input-sm">
             <option value="d6" ${appState.chargeMode === 'd6' ? 'selected' : ''}>Standard Charge (Speed + 1D6 + 1" ER)</option>
@@ -1196,6 +1225,21 @@
       appState.firstStrike = appState.firstStrike === 'A' ? 'B' : 'A';
       document.getElementById('btnReverseFirst').textContent = `⚡ First: Unit ${appState.firstStrike}`;
       recomputeAndRender(false);
+    });
+    on('btnCopySummary', 'click', () => {
+      if (!lastSim) return;
+      const uA = findUnit(appState.unitAId), uB = findUnit(appState.unitBId);
+      const bA = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(uA, appState.aOpts) : '32mm';
+      const bB = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(uB, appState.bOpts) : '32mm';
+      const txt = [
+        `⚔️ StarCraft TMG Matchup: ${uA.name} (${uA.faction}, ${bA}) vs ${uB.name} (${uB.faction}, ${bB}) [${appState.combatMode} @ ${appState.distance}"]`,
+        `• Expected Damage: ${lastSim.avgDamage} (Median ${lastSim.medianDamage}, P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage})`,
+        `• Models Slain: ${lastSim.avgKills} | Wipe Odds: ${Math.round(lastSim.wipeProb * 100)}% | Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass}`,
+        lastWinRate ? `• Full Duel Win Rate: ${uA.name} ${Math.round(lastWinRate.winRateA * 100)}% vs ${uB.name} ${Math.round(lastWinRate.winRateB * 100)}%` : `• Mineral Efficiency: ${lastSim.mineralsEfficiency}×`,
+        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(uA.id)}&b=${encodeURIComponent(uB.id)}&mode=${encodeURIComponent(appState.combatMode)}`,
+      ].join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+      toast('📋 Matchup summary copied for Discord/chat!');
     });
     on('selArenaBiome', 'change', (e) => root.SCTMG_ARENA && root.SCTMG_ARENA.setBiome(e.target.value));
     document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((b) => b.addEventListener('click', () => {

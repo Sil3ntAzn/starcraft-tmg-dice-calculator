@@ -166,6 +166,9 @@
     }
 
     const unitCounts = new Map();
+    const presentUnitNames = new Set((a.units || []).map((r) => { const f = findUnit(r.unitId); return f ? f.name.toLowerCase() : ''; }).filter(Boolean));
+    const fcNameLower = fc ? fc.name.toLowerCase() : '';
+
     for (const row of (a.units || [])) {
       const u = findUnit(row.unitId);
       if (!u) continue;
@@ -173,6 +176,20 @@
       const baseCost = Number(tier.cost) || 0;
       const models = Number(tier.models) || 1;
       const supply = Number(tier.supply) || 0;
+
+      // Sub-faction restrictedTo check (Part 9.1.2)
+      if (fc && Array.isArray(u.restrictedTo) && u.restrictedTo.length > 0) {
+        const okSub = u.restrictedTo.some((r) => r.toLowerCase() === fcNameLower);
+        if (!okSub) {
+          errors.push(`"${u.name}" requires Faction Card: ${u.restrictedTo.join(' or ')} (current: ${fc.name}).`);
+        }
+      }
+      // Mutual exclusion check (e.g., Nova Assault Mode vs Nova Stealth Mode)
+      for (const exc of (u.excludes || [])) {
+        if (presentUnitNames.has(exc.toLowerCase())) {
+          errors.push(`"${u.name}" cannot be fielded in the same army as "${exc}".`);
+        }
+      }
 
       // Upgrade costs
       let upgCost = 0;
@@ -618,6 +635,7 @@
           </div>
           <div class="inline-controls">
             <button type="button" id="btnAbNewArmy" class="btn btn-sm">+ New List</button>
+            ${savedArmies.length > 1 ? '<button type="button" id="btnAbDeleteArmy" class="btn btn-sm btn-danger" title="Delete current saved army">🗑️</button>' : ''}
             <select id="abStarterSelect" class="input-sm" aria-label="Load Official Starter">
               <option value="">⚡ Load Starter List...</option>
               ${getStarterLists().map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
@@ -729,7 +747,7 @@
                       <div class="inline-controls">
                         ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="mini-sprite-icon" loading="lazy" />` : ''}
                         <div class="unit-picker-info">
-                          <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span> <span class="base-size-pill">⭕ ${esc(baseStr)}</span>${u.unique ? ' <span class="unique-pill">UNIQUE</span>' : ''}
+                          <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span> <span class="base-size-pill">⭕ ${esc(baseStr)}</span>${u.unique ? ' <span class="unique-pill">UNIQUE</span>' : ''}${(u.restrictedTo && u.restrictedTo.length) ? ` <span class="tag-pill" title="Sub-faction restricted">🔒 ${esc(u.restrictedTo.join('/'))}</span>` : ''}${(u.summonedBy && u.summonedBy.length) ? ` <span class="tag-pill">✨ Summoned</span>` : ''}
                           <div class="muted" style="font-size:11.5px;">
                             Small: ${u.small.models}m / ${u.small.supply} Sup / <strong>${u.small.cost} Min</strong>
                             ${u.large ? ` · Large: ${u.large.models}m / ${u.large.supply} Sup / <strong>${u.large.cost} Min</strong>` : ''}
@@ -842,6 +860,14 @@
       activeArmy = na;
       persist();
       render();
+    });
+    on('btnAbDeleteArmy', 'click', () => {
+      if (savedArmies.length <= 1) return;
+      savedArmies = savedArmies.filter((a) => a.id !== activeArmy.id);
+      activeArmy = savedArmies[0];
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast('🗑️ Army list deleted.');
     });
     on('abStarterSelect', 'change', (e) => {
       const st = getStarterLists().find((s) => s.id === e.target.value);

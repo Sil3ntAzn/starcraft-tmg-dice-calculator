@@ -526,7 +526,6 @@
           drawMapCanvas();
         }
       });
-      window.addEventListener('pointerup', () => { dragId = null; });
     }
 
     const form = container.querySelector('#scMissionCreatorForm');
@@ -553,10 +552,16 @@
     }
   }
 
+  let globalPointerBound = false;
+
   function init(el, cbs) {
     container = el;
     callbacks = cbs || {};
     loadCustom();
+    if (!globalPointerBound && typeof window !== 'undefined') {
+      globalPointerBound = true;
+      window.addEventListener('pointerup', () => { dragId = null; });
+    }
     render();
   }
 

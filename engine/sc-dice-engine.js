@@ -177,21 +177,32 @@
 
     const traits = {
       impact: null,           // { dicePerModel: 3, hitTN: 4 }
+      impactExtraDice: 0,     // Zealot My Life for Aiur (+1 IMPACT die)
       tough: 0,               // passive TOUGH (X)
       dodge: 0,               // passive DODGE (X)
       precision: 0,           // passive PRECISION (X)
       alwaysEvade: false,     // e.g. Precognition, Burrowed, Hidden
+      lurkingStationaryEvade: false, // Hydralisk Lurking
       chargeRoll2D6High: false, // Zealot Charge
       chargeBonusInches: 0,   // Raptor Leap +2"
       titanKillers: false,    // Praetor Guard: Melee DMG 2 vs Size 3+
       fragGrenadesD6: false,  // Marine Grenades - Frag: S.DIE -> D6 within 8"
-      shreddingClaws: false,
+      slugthrowerAntiEvade: false, // Marine Slugthrower: ANTI-EVADE (1) within 8"
+      guidanceAntiEvade2: false,   // Adept Guidance: Glaive Cannon ANTI-EVADE (2)
+      forTheAncientsPrec: false,   // Immortal: PRECISION (1) when >8"
+      kineticFoamHpBonus: 0,       // Marauder Kinetic Foam: +1 HP
+      laserTargeting16: false,     // Marauder Laser Targeting Systems: LONG RANGE (16")
+      groovedSpines16: false,      // Hydralisk Grooved Spines: LONG RANGE (16")
+      hydriodicBile: false,        // Roach/Corpser/Vile: Acid Saliva Surge Light (D3+1)
+      adrenalGlandsPrec2: false,   // Zergling/Raptor: Claws PRECISION (2)
+      aresTargetingPrec1: false,   // Goliath/Infested Goliath: PRECISION (1)
       heavyPlating: false,
       activeAbilityNames: allAbilities.map((a) => a.name),
     };
 
     for (const ab of allAbilities) {
-      const txt = `${ab.name || ''} ${ab.text || ''}`;
+      const nm = String(ab.name || '');
+      const txt = `${nm} ${ab.text || ''}`;
       const isPassive = String(ab.state || 'Passive').toLowerCase() === 'passive';
       let m;
       if ((m = txt.match(/IMPACT\s*\((\d+)\)\s*(\d)\+/i))) {
@@ -201,33 +212,34 @@
           traits.impact = { dicePerModel, hitTN };
         }
       }
-      if (isPassive && (m = txt.match(/TOUGH\s*\((\d+)\)/i)) && !/first armour/i.test(txt)) {
+      if (/1 additional IMPACT die/i.test(txt)) traits.impactExtraDice += 1;
+      if (isPassive && (m = txt.match(/TOUGH\s*\((\d+)\)/i))) {
         traits.tough = Math.max(traits.tough, parseInt(m[1], 10));
       }
       if (isPassive && (m = txt.match(/DODGE\s*\((\d+)\)/i))) {
         traits.dodge = Math.max(traits.dodge, parseInt(m[1], 10));
       }
-      if (isPassive && (m = txt.match(/PRECISION\s*\((\d+)\)/i)) && !/friendly units targeting/i.test(txt)) {
+      if (isPassive && (m = txt.match(/PRECISION\s*\((\d+)\)/i)) && !/friendly units targeting|more than 8|autocannon|claws/i.test(txt)) {
         traits.precision = Math.max(traits.precision, parseInt(m[1], 10));
       }
       if (isPassive && /eligible to make an Evade roll against all attacks/i.test(txt)) {
         traits.alwaysEvade = true;
       }
-      if (/roll 2D6 instead of D6 and use the higher/i.test(txt)) {
-        traits.chargeRoll2D6High = true;
-      }
-      if (/add 2 to the Charge Distance/i.test(txt)) {
-        traits.chargeBonusInches = Math.max(traits.chargeBonusInches, 2);
-      }
-      if (/Size 3 or larger.*Damage characteristic is treated as 2/i.test(txt)) {
-        traits.titanKillers = true;
-      }
-      if (/Grenades\s*-\s*Frag/i.test(ab.name || '') || /replaces.*S\.?\s*Dice.*D6/i.test(txt)) {
-        traits.fragGrenadesD6 = true;
-      }
-      if (/Heavy Plating/i.test(ab.name || '')) {
-        traits.heavyPlating = true;
-      }
+      if (/Lurking/i.test(nm)) traits.lurkingStationaryEvade = true;
+      if (/roll 2D6 instead of D6 and use the higher/i.test(txt)) traits.chargeRoll2D6High = true;
+      if (/add 2 to the Charge Distance/i.test(txt)) traits.chargeBonusInches = Math.max(traits.chargeBonusInches, 2);
+      if (/Size 3 or larger.*Damage characteristic is treated as 2/i.test(txt)) traits.titanKillers = true;
+      if (/Grenades\s*-\s*Frag/i.test(nm) || /replaces.*S\.?\s*Dice.*D6/i.test(txt)) traits.fragGrenadesD6 = true;
+      if (/Slugthrower/i.test(nm)) traits.slugthrowerAntiEvade = true;
+      if (/Guidance/i.test(nm) && /ANTI-EVADE\s*\(2\)/i.test(txt)) traits.guidanceAntiEvade2 = true;
+      if (/For the Ancients/i.test(nm)) traits.forTheAncientsPrec = true;
+      if (/Kinetic Foam/i.test(nm) || /Increase this Unit.*Hit Points.*by 1/i.test(txt)) traits.kineticFoamHpBonus += 1;
+      if (/Laser Targeting Systems/i.test(nm)) traits.laserTargeting16 = true;
+      if (/Grooved Spines/i.test(nm)) traits.groovedSpines16 = true;
+      if (/Hydriodic Bile/i.test(nm)) traits.hydriodicBile = true;
+      if (/Adrenal Glands/i.test(nm)) traits.adrenalGlandsPrec2 = true;
+      if (/Ares-Class Targeting/i.test(nm)) traits.aresTargetingPrec1 = true;
+      if (/Heavy Plating/i.test(nm)) traits.heavyPlating = true;
     }
     return traits;
   }
@@ -298,15 +310,46 @@
       filtered.push(w);
     }
 
-    // If multiple non-SIDEARM primary weapons remain in same phase (e.g. Marine w/ primary + alt, or Goliath), keep selected primary + all SIDEARMs
-    if (opts.selectedPrimaryWeapon) {
-      const chosen = String(opts.selectedPrimaryWeapon).toLowerCase();
-      return filtered.filter((w) => {
-        const kw = parseWeaponKeywords(w);
-        return kw.sidearm || kw.specialist || String(w.name).toLowerCase() === chosen;
-      });
+    // Official Part 8.7.3: Each model uses ONE primary weapon per phase + any SIDEARM / SPECIALIST weapons.
+    // If a unit has multiple non-SIDEARM, non-SPECIALIST weapons with the SAME target class in the same phase
+    // (e.g. Artanis: Twilight Blades Strike vs Twilight Blades Sweep), keep only the chosen primary (default first)!
+    const primaryByTarget = new Map();
+    for (const w of filtered) {
+      const kw = parseWeaponKeywords(w);
+      if (kw.sidearm || kw.specialist || w._isSpecialist) continue;
+      const tgtKey = String(w.target || 'All').toLowerCase();
+      if (!primaryByTarget.has(tgtKey)) primaryByTarget.set(tgtKey, []);
+      primaryByTarget.get(tgtKey).push(w);
     }
-    return filtered;
+
+    const chosenName = opts.selectedPrimaryWeapon ? String(opts.selectedPrimaryWeapon).toLowerCase() : null;
+    const dropSet = new Set();
+    for (const [, list] of primaryByTarget.entries()) {
+      if (list.length <= 1) continue;
+      const picked = (chosenName && list.find((w) => String(w.name).toLowerCase() === chosenName)) || list[0];
+      for (const w of list) {
+        if (w !== picked) dropSet.add(w);
+      }
+    }
+    return filtered.filter((w) => !dropSet.has(w));
+  }
+
+  function isFlyingUnit(unit) {
+    return Boolean(unit && Array.isArray(unit.tags) && unit.tags.some((t) => String(t).toLowerCase() === 'flying'));
+  }
+
+  function getMultiProfileChoices(unit, phase, opts) {
+    const all = (unit && unit.weapons || []).filter((w) => (!phase || w.phase === phase) && !parseWeaponKeywords(w).sidearm && !parseWeaponKeywords(w).siegeModeOnly);
+    const byPhaseTgt = new Map();
+    for (const w of all) {
+      const k = `${w.phase || 'assault'}|${String(w.target || 'All').toLowerCase()}`;
+      if (!byPhaseTgt.has(k)) byPhaseTgt.set(k, []);
+      byPhaseTgt.get(k).push(w);
+    }
+    for (const [, list] of byPhaseTgt.entries()) {
+      if (list.length >= 2) return list.map((w) => w.name);
+    }
+    return [];
   }
 
   function targetTagMatches(weaponTarget, defenderTags) {
@@ -337,6 +380,9 @@
     if (defOpts && defOpts.hidden) return { eligible: true, reason: 'HIDDEN Status' };
     if (defOpts && defOpts.burrowed) return { eligible: true, reason: 'BURROWED Status' };
     if (phase === 'assault') {
+      if (traits.lurkingStationaryEvade && defOpts && defOpts.stationary) {
+        return { eligible: true, reason: 'Lurking (Stationary Evade)' };
+      }
       if (ov.highGroundGrantsEvade && defOpts && defOpts.highGround && !isFlying && !(atkOpts && atkOpts.highGround)) {
         return { eligible: true, reason: 'HIGH GROUND Cover (§7.1.3)' };
       }
@@ -368,6 +414,9 @@
     // Eligibility checks
     const reasons = [];
     if (modelsAlive <= 0) reasons.push('No models alive');
+    if (phase === 'combat' && (isFlyingUnit(attacker) || isFlyingUnit(defender))) {
+      reasons.push('Flying units cannot engage in Combat (§11)');
+    }
     if (!targetTagMatches(weapon.target, defender.tags)) {
       reasons.push(`Target requires ${weapon.target}`);
     }
@@ -381,14 +430,17 @@
       reasons.push('Target HIDDEN (>4")');
     }
 
-    // Range & Long Range modifier
+    // Range & Long Range modifier (incl. Laser Targeting Systems & Grooved Spines passive upgrades)
     let rangeHitMod = 0;
     const baseRange = Number(weapon.rangeInches) || 12;
-    const maxRange = Math.max(baseRange, kw.longRange || 0);
+    let effLongRange = kw.longRange || 0;
+    if (atkTraits.laserTargeting16 && /quad k12/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16);
+    if (atkTraits.groovedSpines16 && /needle spines/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16);
+    const maxRange = Math.max(baseRange, effLongRange);
     if (phase === 'assault' && distance != null) {
       if (distance > maxRange) {
         reasons.push(`Out of range (${distance}" > ${maxRange}")`);
-      } else if (distance > baseRange && kw.longRange > baseRange) {
+      } else if (distance > baseRange && effLongRange > baseRange) {
         rangeHitMod = -1; // Long Range suffers -1 Hit modifier (TN + 1)
       }
     }
@@ -442,16 +494,25 @@
     const hitMod = (Number(atkOpts.hitMod) || 0) + rangeHitMod;
     const effHitTN = clampTN((Number(weapon.hit) || 4) - hitMod, ov);
 
-    // Effective Surge
-    const surgeMatches = surgeTagMatches(weapon.surge, defender.tags);
+    // Effective Surge (incl. Grenades - Frag & Hydriodic Bile passive upgrades)
+    const effectiveSurgeTags = [...(weapon.surge || [])];
     let effSurgeDice = String(weapon.surgeDice || '-').trim();
-    if (atkTraits.fragGrenadesD6 && phase === 'assault' && (distance == null || distance <= 8) && effSurgeDice !== '-') {
+    if (atkTraits.hydriodicBile && /acid saliva/i.test(weapon.name || '')) {
+      if (!effectiveSurgeTags.some((t) => t.toLowerCase() === 'light')) effectiveSurgeTags.push('Light');
+      effSurgeDice = 'D3+1';
+    }
+    const surgeMatches = surgeTagMatches(effectiveSurgeTags, defender.tags);
+    if (atkTraits.fragGrenadesD6 && phase === 'assault' && /c-14/i.test(weapon.name || '') && (distance == null || distance <= 8) && effSurgeDice !== '-') {
       effSurgeDice = 'D6';
     }
     if (atkOpts.overrideSurgeDice) effSurgeDice = atkOpts.overrideSurgeDice;
 
-    // Effective Precision, Crit, Dodge, Tough
-    const effPrecision = Math.max(kw.precision, atkTraits.precision, Number(atkOpts.precision) || 0);
+    // Effective Precision, Crit, Dodge, Tough (incl. Adrenal Glands, Ares-Class Targeting, For the Ancients)
+    let upgradePrec = 0;
+    if (atkTraits.adrenalGlandsPrec2 && /claws/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 2);
+    if (atkTraits.aresTargetingPrec1 && /autocannon|underbelly/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 1);
+    if (atkTraits.forTheAncientsPrec && phase === 'assault' && (distance == null || distance > 8)) upgradePrec = Math.max(upgradePrec, 1);
+    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, Number(atkOpts.precision) || 0);
     const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0);
     const effDodge = Math.max(defTraits.dodge, Number(defOpts.dodge) || 0);
     const effTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
@@ -460,9 +521,12 @@
     const armMod = Number(defOpts.armorMod) || 0;
     const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - armMod, ov);
 
-    // Effective Evade
+    // Effective Evade (incl. Guidance ANTI-EVADE (2) & Slugthrower ANTI-EVADE (1) within 8")
+    let upgradeAntiEvade = 0;
+    if (atkTraits.guidanceAntiEvade2 && /glaive cannon/i.test(weapon.name || '')) upgradeAntiEvade = Math.max(upgradeAntiEvade, 2);
+    if (atkTraits.slugthrowerAntiEvade && /c-14/i.test(weapon.name || '') && (distance == null || distance <= 8)) upgradeAntiEvade = Math.max(upgradeAntiEvade, 1);
     const evadeCheck = isEvadeEligible(defender, phase, kw, atkOpts, defOpts, ov);
-    const evadeMod = (Number(defOpts.evadeMod) || 0) - kw.antiEvade;
+    const evadeMod = (Number(defOpts.evadeMod) || 0) - Math.max(kw.antiEvade, upgradeAntiEvade);
     const effEvadeTN = evadeCheck.eligible && defender.stats.evade != null
       ? clampTN(Number(defender.stats.evade) - evadeMod, ov)
       : null;
@@ -517,7 +581,7 @@
    * Apply a total damage amount against defender squad state (mutates a clone and returns detailed result).
    */
   function applyDamageToSquad(defender, state, incomingDamage, concentratedCap) {
-    const hp = Math.max(1, Number(defender.stats.hp) || 1);
+    const hp = Math.max(1, Number(state.hpPerModel || (defender.stats && defender.stats.hp)) || 1);
     let modelsAlive = Math.max(0, Number(state.modelsAlive));
     let remainingShield = Math.max(0, Number(state.remainingShield) || 0);
     let damageMarker = Math.max(0, Number(state.damageMarker) || 0);
@@ -725,13 +789,15 @@
     const ov = o.overrides || DEFAULT_OVERRIDES;
     const atkOpts = o.attackerOpts || {};
     const defOpts = o.defenderOpts || {};
+    if (isFlyingUnit(attacker) || isFlyingUnit(defender)) return null; // Part 11 FLYING: cannot Charge or be Charged
     const traits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
     if (!traits.impact) return null;
     if (ov.hiddenImmuneToImpact && defOpts.hidden) return null;
     const modelsAlive = Math.max(0, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
     if (modelsAlive <= 0) return null;
 
-    const totalDice = modelsAlive * traits.impact.dicePerModel;
+    const dicePerModel = traits.impact.dicePerModel + (traits.impactExtraDice || 0);
+    const totalDice = modelsAlive * dicePerModel;
     const effHitTN = clampTN(traits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0), ov);
     const hitRolls = [];
     let hits = 0;
@@ -782,7 +848,7 @@
     const outcome = applyDamageToSquad(defender, defState, finalDice, 0);
     return {
       isImpact: true,
-      label: `IMPACT (${traits.impact.dicePerModel}) ${effHitTN}+`,
+      label: `IMPACT (${dicePerModel}) ${effHitTN}+`,
       totalDice,
       hitRolls,
       hits,
@@ -801,9 +867,12 @@
     const size = o.size === 'large' && unit.large ? unit.large : (unit.small || { models: 1, cost: 0, supply: 0 });
     const models = Math.max(1, Number(o.modelsAlive != null ? o.modelsAlive : size.models) || 1);
     const shield = Math.max(0, Number(unit.stats && unit.stats.shield) || 0);
+    const traits = extractUnitPassiveTraits(unit, o.upgrades);
+    const hpPerModel = Math.max(1, (Number(unit.stats && unit.stats.hp) || 1) + (traits.kineticFoamHpBonus || 0));
     return {
       modelsMax: models,
       modelsAlive: models,
+      hpPerModel,
       remainingShield: o.shieldBroken ? 0 : shield,
       shieldMax: shield,
       shielded: shield > 0 && !o.shieldBroken,
@@ -912,7 +981,7 @@
     const atkTraits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
     const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
     const ov = o.overrides || DEFAULT_OVERRIDES;
-    const hasImpact = phasesToRun.includes('impact') && atkTraits.impact && !(ov.hiddenImmuneToImpact && defOpts.hidden);
+    const hasImpact = phasesToRun.includes('impact') && atkTraits.impact && !(ov.hiddenImmuneToImpact && defOpts.hidden) && !isFlyingUnit(attacker) && !isFlyingUnit(defender);
     const atkModels = Math.max(1, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
 
     const killsHist = new Array(maxModels + 1).fill(0);
@@ -997,7 +1066,7 @@
     };
 
     const impactHitTN = hasImpact ? clampTN(atkTraits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0), ov) : 6;
-    const impactDice = hasImpact ? atkModels * atkTraits.impact.dicePerModel : 0;
+    const impactDice = hasImpact ? atkModels * (atkTraits.impact.dicePerModel + (atkTraits.impactExtraDice || 0)) : 0;
     const impactArmTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0), ov);
     const impactTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
     const impactEvadeCheck = isEvadeEligible(defender, 'combat', null, atkOpts, defOpts, ov);
@@ -1218,13 +1287,14 @@
 
     const order = first === 'A' ? ['A', 'B'] : ['B', 'A'];
 
+    const anyFlying = isFlyingUnit(unitA) || isFlyingUnit(unitB);
     if (mode === 'shooting') {
       doStrike('A', 'assault', 1, false);
     } else if (mode === 'fighting') {
-      doStrike('A', 'combat', 1, false);
+      if (!anyFlying) doStrike('A', 'combat', 1, false);
     } else if (mode === 'both') {
       doStrike('A', 'assault', 1, false);
-      doStrike('A', 'combat', 1, true);
+      if (!anyFlying) doStrike('A', 'combat', 1, true);
     } else if (mode === 'shoot-wipe') {
       for (round = 1; round <= maxRounds && stB.modelsAlive > 0; round++) {
         const before = steps.length;
@@ -1234,18 +1304,19 @@
     } else {
       for (round = 1; round <= maxRounds && stA.modelsAlive > 0 && stB.modelsAlive > 0; round++) {
         const before = steps.length;
-        if (mode === 'shoot-duel') {
+        if (mode === 'melee-duel') {
+          if (!anyFlying) {
+            for (const s of order) doStrike(s, 'combat', round, round === 1);
+          }
+        } else if (mode === 'shoot-duel' || anyFlying) {
           for (const s of order) doStrike(s, 'assault', round, false);
-        } else if (mode === 'melee-duel') {
-          for (const s of order) doStrike(s, 'combat', round, round === 1);
         } else {
-          // 'duel' — Round 1 Assault + Charge/Impact + Combat; subsequent rounds Combat (or Assault if flying/unengaged)
+          // 'duel' — Round 1 Assault + Charge/Impact + Combat; subsequent rounds Combat (or Assault if no melee)
           if (round === 1) {
             for (const s of order) doStrike(s, 'assault', round, false);
             for (const s of order) doStrike(s, 'combat', round, true);
           } else {
             for (const s of order) doStrike(s, 'combat', round, false);
-            // If neither side has melee weapons, fall back to assault
             if (steps.length === before) {
               for (const s of order) doStrike(s, 'assault', round, false);
             }
@@ -1568,6 +1639,8 @@
     extractUnitPassiveTraits,
     getCurrentSupply,
     getEffectiveWeapons,
+    getMultiProfileChoices,
+    isFlyingUnit,
     targetTagMatches,
     surgeTagMatches,
     isEvadeEligible,

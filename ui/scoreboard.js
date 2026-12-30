@@ -202,8 +202,8 @@
                 <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.resource|1">+</button>
               </div>
             </div>
-            <div class="sb-counter">
-              <span>📦 Supply On Board (Avail: <b>${avail}</b>)</span>
+            <div class="sb-counter ${pool !== Infinity && p.supplyOnBoard > pool ? 'sb-over-supply' : ''}">
+              <span>📦 Supply On Board (Avail: <b>${avail}</b>)${pool !== Infinity && p.supplyOnBoard > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
               <div class="sb-step-row">
                 <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1">−</button>
                 <strong class="sb-val-big">${p.supplyOnBoard}</strong>

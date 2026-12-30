@@ -48,6 +48,12 @@ html[data-colorblind] {
 }
 
 * { box-sizing: border-box; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.28); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.5); }
+.sb-over-supply { border-color: rgba(239, 68, 68, 0.75) !important; background: rgba(239, 68, 68, 0.14) !important; }
 body {
   margin: 0;
   font-family: var(--font-sans);

@@ -847,11 +847,12 @@
     if (!containerEl || !unitA || !unitB || !duel) return;
     const { stateA, stateB } = getCurrentStates();
     const renderSide = (u, st, opts, sideLabel, cls) => {
-      const hpPer = (u.stats && u.stats.hp) || 1;
+      const hpPer = st.hpPerModel || (u.stats && u.stats.hp) || 1;
       const totalHpMax = st.modelsMax * hpPer + (st.shieldMax || 0);
       const curHp = st.modelsAlive > 0 ? Math.max(0, st.modelsAlive * hpPer + (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
       const hpPct = totalHpMax > 0 ? Math.round((curHp / totalHpMax) * 100) : 0;
-      const shPct = st.shieldMax > 0 ? Math.round(((st.remainingShield || 0) / st.shieldMax) * 100) : 0;
+      const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
+      const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
 
       return `
@@ -869,10 +870,10 @@
             </div>
           </div>
           <div class="hud-bar-track"><div class="hud-bar-fill hp-fill" style="width:${hpPct}%"></div></div>
-          ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
+          ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields (${liveShield}/${st.shieldMax})"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
           <div class="hud-sub-meta">
             <span>HP: <strong>${curHp}/${totalHpMax}</strong>${st.damageMarker > 0 ? ` (${st.damageMarker} Dmg Marker)` : ''}</span>
-            ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${st.remainingShield})` : '💠 Shield Broken'}</span>` : ''}
+            ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${liveShield}/${st.shieldMax})` : '💠 Shield Broken'}</span>` : ''}
             <span>ARM ${u.stats.armorRaw} · EVA ${u.stats.evadeRaw} · SIZ ${u.stats.sizeRaw}</span>
           </div>
         </div>

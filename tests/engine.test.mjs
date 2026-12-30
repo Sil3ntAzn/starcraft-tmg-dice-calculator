@@ -341,4 +341,140 @@ test('Weapon & Ability VFX classifier matches animations to guns, blades, storms
   assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'C-14 rifle', phase: 'assault' }, { id: 'marine', faction: 'Terran' }).kind, 'gauss_burst');
 });
 
+// 5. Regression Tests for Engine Polish, Multi-Profile Melee, Flying Restrictions, Passive Upgrades & Sub-Faction Rules
+test('Artanis multi-profile melee picks ONLY 1 of Strike/Sweep per Part 8.7.3 (and other 58 units never mix phases)', () => {
+  const artanis = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'artanis');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const choices = ENGINE.getMultiProfileChoices(artanis, null, {});
+  assert.deepEqual(choices, ['Twilight Blades Strike', 'Twilight Blades Sweep']);
+  assert.deepEqual(ENGINE.getMultiProfileChoices(marine, null, {}), [], 'Marine must NOT show multi-profile switcher across Assault/Combat');
+
+  const defW = ENGINE.getEffectiveWeapons(artanis, [], 'combat', {});
+  assert.equal(defW.length, 1, 'Artanis must attack with only ONE Twilight Blades profile by default');
+  assert.equal(defW[0].name, 'Twilight Blades Strike');
+
+  const sweepW = ENGINE.getEffectiveWeapons(artanis, [], 'combat', { selectedPrimaryWeapon: 'Twilight Blades Sweep' });
+  assert.equal(sweepW.length, 1);
+  assert.equal(sweepW[0].name, 'Twilight Blades Sweep');
+});
+
+test('Flying units (Raven / Point Defense Drone) cannot Charge, suffer Impact, or engage in Combat', () => {
+  const raven = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'raven');
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  assert.equal(ENGINE.isFlyingUnit(raven), true);
+  assert.equal(ENGINE.isFlyingUnit(zealot), false);
+
+  const stRaven = ENGINE.createInitialSquadState(raven, { size: 'small' });
+  assert.equal(ENGINE.rollImpactHits(zealot, raven, stRaven, {}), null, 'Zealot cannot roll Impact hits against Flying Raven');
+
+  const psiBlade = zealot.weapons.find((w) => w.phase === 'combat');
+  const ctx = ENGINE.computeWeaponContext(zealot, psiBlade, raven, {});
+  assert.equal(ctx.eligible, false, 'Melee weapon must be ineligible vs Flying unit');
+
+  const meleeDuel = ENGINE.runFullDuel(zealot, raven, 'melee-duel', { distance: 6 });
+  assert.equal(meleeDuel.steps.length, 0, 'Melee-only duel involving Flying unit produces 0 melee steps');
+
+  const fullDuel = ENGINE.runFullDuel(marine, raven, 'duel', { distance: 10 });
+  assert.ok(fullDuel.steps.every((s) => s.phase === 'assault'), 'Full duel with Flying unit stays strictly in Assault phase');
+});
+
+test('Official Passive Ability Upgrades auto-wire into stats, range, surge, precision, anti-evade & impact', () => {
+  const marauder = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marauder');
+  const roach = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'roach');
+  const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
+  const adept = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'adept');
+  const hydralisk = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'hydralisk');
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+
+  // Marauder Kinetic Foam (+1 HP/model) & Laser Targeting Systems (LONG RANGE 16")
+  const mStateBase = ENGINE.createInitialSquadState(marauder, { size: 'small', upgrades: [] });
+  const mStateFoam = ENGINE.createInitialSquadState(marauder, { size: 'small', upgrades: ['Kinetic Foam'] });
+  assert.equal(mStateFoam.hpPerModel, mStateBase.hpPerModel + 1, 'Kinetic Foam adds +1 HP per Marauder');
+  const quadK12 = marauder.weapons.find((w) => /quad k12/i.test(w.name));
+  assert.equal(ENGINE.computeWeaponContext(marauder, quadK12, stalker, { distance: 15, attackerOpts: { upgrades: [] } }).eligible, false);
+  assert.equal(ENGINE.computeWeaponContext(marauder, quadK12, stalker, { distance: 15, attackerOpts: { upgrades: ['Laser Targeting Systems'] } }).eligible, true);
+
+  // Roach Hydriodic Bile (Surge Light + D3+1 on Acid Saliva)
+  const acid = roach.weapons.find((w) => /acid saliva/i.test(w.name));
+  const rCtx = ENGINE.computeWeaponContext(roach, acid, marine, { distance: 8, attackerOpts: { upgrades: ['Hydriodic Bile'] } });
+  assert.equal(rCtx.surgeMatches, true, 'Hydriodic Bile triggers Surge vs Light Marine');
+  assert.equal(rCtx.effSurgeDice, 'D3+1');
+
+  // Zergling Adrenal Glands (PRECISION 2 on Claws)
+  const claws = zergling.weapons.find((w) => /claws/i.test(w.name));
+  const zCtx = ENGINE.computeWeaponContext(zergling, claws, marine, { attackerOpts: { upgrades: ['Adrenal Glands'] } });
+  assert.ok(zCtx.effPrecision >= 2, 'Adrenal Glands grants PRECISION (2)');
+
+  // Adept Guidance (ANTI-EVADE 2 on Glaive Cannon, which natively has ANTI-EVADE 1 -> vs Zergling Evade 4+: 5+ -> 6+)
+  const glaive = adept.weapons.find((w) => /glaive cannon/i.test(w.name));
+  const aBase = ENGINE.computeWeaponContext(adept, glaive, zergling, { distance: 8, defenderOpts: { highGround: true } });
+  const aGuid = ENGINE.computeWeaponContext(adept, glaive, zergling, { distance: 8, attackerOpts: { upgrades: ['Guidance'] }, defenderOpts: { highGround: true } });
+  assert.equal(aBase.effEvadeTN, 5, 'Base Glaive Cannon ANTI-EVADE (1) pushes Zergling 4+ Evade to 5+');
+  assert.equal(aGuid.effEvadeTN, 6, 'Guidance upgrades Glaive Cannon to ANTI-EVADE (2), pushing Zergling Evade to 6+');
+
+  // Hydralisk Grooved Spines (LONG RANGE 16") & Lurking (Stationary Evade)
+  const spines = hydralisk.weapons.find((w) => /needle spines/i.test(w.name));
+  assert.equal(ENGINE.computeWeaponContext(hydralisk, spines, marine, { distance: 15, attackerOpts: { upgrades: ['Grooved Spines'] } }).eligible, true);
+  const hEv = ENGINE.isEvadeEligible(hydralisk, 'assault', ENGINE.parseWeaponKeywords(glaive), {}, { stationary: true, upgrades: ['Lurking'] });
+  assert.equal(hEv.eligible, true, 'Hydralisk Lurking grants Evade when Stationary vs Assault');
+
+  // Zealot My Life for Aiur (+1 IMPACT die/model)
+  const zSt = ENGINE.createInitialSquadState(marine, { size: 'small' });
+  const impBase = ENGINE.rollImpactHits(zealot, marine, zSt, { attackerOpts: { modelsAlive: 3, upgrades: [] } });
+  const impUp = ENGINE.rollImpactHits(zealot, marine, zSt, { attackerOpts: { modelsAlive: 3, upgrades: ['My Life for Aiur'] } });
+  assert.equal(impUp.totalDice, impBase.totalDice + 3, 'My Life for Aiur adds +1 IMPACT die per Zealot model');
+});
+
+test('Army Builder enforces sub-faction restrictedTo and mutual exclusion (excludes)', () => {
+  const novaFc = CARDS_MOD.FACTION_CARDS.find((c) => /nova/i.test(c.name));
+  const raynorMarine = UNITS_MOD.OFFICIAL_UNITS.find((u) => Array.isArray(u.restrictedTo) && u.restrictedTo.length > 0 && u.faction === 'Terran');
+  assert.ok(novaFc && raynorMarine, 'Need Nova Faction Card and a sub-faction restricted Terran unit');
+
+  const wrongSub = ARMY.validateArmy({
+    name: 'Invalid Sub-Faction Test',
+    faction: 'Terran',
+    mineralLimit: 1000,
+    gasLimit: 100,
+    factionCardId: novaFc.id,
+    tacticalCardIds: [],
+    units: [{ uid: 'u1', unitId: raynorMarine.id, size: 'small', upgrades: [] }],
+  });
+  assert.equal(wrongSub.valid, false);
+  assert.ok(wrongSub.errors.some((e) => /requires Faction Card/i.test(e)), `Expected sub-faction error, got: ${wrongSub.errors.join('; ')}`);
+
+  const novaA = UNITS_MOD.OFFICIAL_UNITS.find((u) => Array.isArray(u.excludes) && u.excludes.length > 0);
+  assert.ok(novaA, 'Need a unit with mutual exclusion');
+  const novaB = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.name.toLowerCase() === novaA.excludes[0].toLowerCase());
+  assert.ok(novaB, 'Need excluded counterpart unit');
+
+  const exclRes = ARMY.validateArmy({
+    name: 'Mutual Exclusion Test',
+    faction: novaA.faction,
+    mineralLimit: 1000,
+    gasLimit: 100,
+    factionCardId: novaFc.id,
+    tacticalCardIds: [],
+    units: [
+      { uid: 'n1', unitId: novaA.id, size: 'small', upgrades: [] },
+      { uid: 'n2', unitId: novaB.id, size: 'small', upgrades: [] },
+    ],
+  });
+  assert.equal(exclRes.valid, false);
+  assert.ok(exclRes.errors.some((e) => /cannot be fielded in the same army/i.test(e)), `Expected exclusion error, got: ${exclRes.errors.join('; ')}`);
+});
+
+test('Crash-free stress audit: all 59 official units run Assault, Combat & Full Duel without throwing', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
+    const mc = ENGINE.runMonteCarlo(u, stalker, 'both', { distance: 10 }, 200);
+    assert.ok(Number.isFinite(mc.avgDamage) && Number.isFinite(mc.avgKills), `NaN Monte Carlo for ${u.id}`);
+    const duel = ENGINE.runFullDuel(u, marine, 'duel', { distance: 10 });
+    assert.ok(['A', 'B', 'DRAW'].includes(duel.winner), `Invalid duel winner for ${u.id}`);
+  }
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
