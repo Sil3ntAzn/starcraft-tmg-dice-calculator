@@ -679,15 +679,18 @@
     c.restore();
   }
 
-  function drawTerrainProps(c, cx, cy, side, opts, time) {
+  function drawTerrainProps(c, cx, cy, side, opts, time, squadHalfW, squadHalfH) {
     if (!opts) return;
     const dir = side === 'A' ? 1 : -1;
+    const halfW = Math.max(46, Number(squadHalfW) || 52);
+    const halfH = Math.max(14, Number(squadHalfH) || 18);
     // 1. Elevated Koprulu High Ground Cliff Plateau
     if (opts.highGround) {
       c.save();
-      const pw = 88;
-      const ph = 24;
-      const topY = cy + 8;
+      const pw = Math.max(82, halfW + 30);
+      const ph = Math.max(22, halfH + 10);
+      const topY = cy + 6;
+      const wallBottom = topY + ph + 14;
       // Cliff side wall
       c.fillStyle = '#1e293b';
       c.strokeStyle = 'rgba(56, 189, 248, 0.55)';
@@ -695,8 +698,8 @@
       c.beginPath();
       c.moveTo(cx - pw, topY);
       c.lineTo(cx + pw, topY);
-      c.lineTo(cx + pw + 12, topY + 22);
-      c.lineTo(cx - pw - 12, topY + 22);
+      c.lineTo(cx + pw + 10, wallBottom);
+      c.lineTo(cx - pw - 10, wallBottom);
       c.closePath();
       c.fill();
       c.stroke();
@@ -706,18 +709,18 @@
       c.ellipse(cx, topY, pw, ph, 0, 0, Math.PI * 2);
       c.fill();
       c.stroke();
-      // Telemetry label
+      // Telemetry label clearly below front boots on cliff front face!
       c.fillStyle = '#7dd3fc';
       c.font = '800 9.5px Bahnschrift, system-ui, sans-serif';
       c.textAlign = 'center';
-      c.fillText('▲ HIGH GROUND', cx, topY + 18);
+      c.fillText('▲ HIGH GROUND', cx, wallBottom - 3);
       c.restore();
     }
 
-    // 2. Tactical Cover Barricade / Crystal Outcrop positioned toward the enemy
+    // 2. Tactical Cover Barricade positioned cleanly in front of squad edge (never overlaps models!)
     if (opts.evadeGranted) {
       c.save();
-      const bx = cx + dir * 64;
+      const bx = cx + dir * Math.max(66, halfW + 26);
       const by = cy + 4;
       c.fillStyle = 'rgba(15, 23, 42, 0.88)';
       c.strokeStyle = '#38bdf8';
@@ -847,16 +850,20 @@
 
   function drawSquad(c, cx, cy, unit, state, side, opts, time) {
     if (!unit || !state) return;
-    const elevY = (opts && opts.highGround) ? -20 : 0;
+    const elevY = (opts && opts.highGround) ? -22 : 0;
     const squadY = cy + elevY;
-    drawTerrainProps(c, cx, squadY, side, opts, time);
 
     const alive = Math.max(0, state.modelsAlive || 0);
     const maxM = Math.max(1, state.modelsMax || 1);
     const dead = Math.max(0, maxM - alive);
     const cols = maxM <= 2 ? maxM : (maxM <= 6 ? 3 : (maxM <= 12 ? 4 : 6));
+    const rows = Math.ceil(maxM / cols);
     const spacingX = maxM >= 12 ? 28 : (maxM >= 6 ? 40 : (maxM >= 3 ? 52 : 68));
     const spacingY = maxM >= 12 ? 22 : (maxM >= 6 ? 28 : 34);
+    const squadHalfW = ((cols - 1) * spacingX) * 0.5 + 16;
+    const squadHalfH = ((rows - 1) * spacingY) * 0.5 + 8;
+
+    drawTerrainProps(c, cx, squadY, side, opts, time, squadHalfW, squadHalfH);
 
     // Draw back-to-front by row for proper HD-2D depth overlap!
     for (let i = 0; i < maxM; i++) {

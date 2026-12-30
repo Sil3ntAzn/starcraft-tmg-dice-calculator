@@ -1221,6 +1221,8 @@ html[data-theme="light"] .base-svg-wrap { background: #0f172a; color: #e2e8f0; }
   .app-shell { padding: 8px 8px calc(78px + env(safe-area-inset-bottom, 0px)); }
   .app-view-tabs { display: none; }
   .top-bar { padding: 8px 10px; }
+  .top-utility-actions { gap: 4px; }
+  .top-utility-actions .btn-sm { padding: 5px 7px; font-size: 11.5px; }
   .brand-title { font-size: 15px; }
   .arena-canvas-wrap { height: 230px; }
   .btn { min-height: 36px; }
@@ -1282,8 +1284,25 @@ html[data-theme="light"] .base-svg-wrap { background: #0f172a; color: #e2e8f0; }
   display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; flex-shrink: 0;
 }
 .ff-slot-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 12px; }
+.ff-slot-meta select { max-width: 100%; }
+.ff-slot-meta .input-xs { width: auto; min-width: 88px; }
 .ff-slot-tag { font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; color: var(--primary); }
-.ff-contrib-stat { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.ff-contrib-list .funnel-row {
+  grid-template-columns: minmax(135px, 195px) minmax(90px, 1fr) auto;
+  gap: 10px;
+}
+.ff-contrib-stat { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-align: right; }
+@media (max-width: 760px) {
+  .ff-contrib-list .funnel-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 6px 8px;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .ff-contrib-stat { white-space: normal; text-align: left; }
+}
 
 .card-buff-chip.active {
   border-color: rgba(250, 204, 21, 0.72) !important;
@@ -1467,6 +1486,25 @@ html[data-theme="light"] .htp-mistake-no { color: #b91c1c; }
   .htp-anatomy-card, .htp-mini-table { grid-template-columns: 1fr; }
   .htp-pf-arrow { display: none; }
 }
+
+/* High-contrast Light Theme polish for pills, Surge badges, Kill-Curve & Beginner Academy */
+html[data-theme="light"] .surge-active {
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+  border-color: #d97706;
+}
+html[data-theme="light"] .combat-tag-pill {
+  background: #e2e8f0;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+}
+html[data-theme="light"] .kc-bin-pill.kc-supply strong,
+html[data-theme="light"] .kc-bin-pill.kc-supply small { color: #b45309; }
+html[data-theme="light"] .kc-bin-pill.kc-wipe strong,
+html[data-theme="light"] .kc-bin-pill.kc-wipe small { color: #be123c; }
+html[data-theme="light"] .print-shld-chk { color: #0369a1; border-color: #0284c7; }
+html[data-theme="light"] .htp-claimed { color: #15803d !important; border-color: #16a34a !important; }
+html[data-theme="light"] .app-view-tab.active { color: #0369a1 !important; transition: none; }
 
 @media print {
   .top-bar, .no-print, .ab-header-bar, .koprulu-footer, .mobile-bottom-nav, .welcome-strip { display: none !important; }

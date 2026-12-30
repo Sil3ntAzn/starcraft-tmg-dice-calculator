@@ -7,6 +7,8 @@
   const PHOTOS_KEY = 'sctmg_custom_photos_v1';
   const OVERRIDES_KEY = 'sctmg_rule_overrides_v1';
   const UI_MODE_KEY = 'sctmg_ui_mode_v1';
+  const THEME_KEY = 'sctmg_theme_v1';
+  const COLORBLIND_KEY = 'sctmg_colorblind_v1';
   const WELCOME_KEY = 'sctmg_welcome_dismissed_v1';
   const SAVED_MATCHUPS_KEY = 'sctmg_saved_matchups_v1';
 
@@ -113,6 +115,15 @@
       appState.welcomeDismissed = localStorage.getItem(WELCOME_KEY) === '1';
       const sm = localStorage.getItem(SAVED_MATCHUPS_KEY);
       if (sm) appState.savedMatchups = JSON.parse(sm);
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === 'dark' || savedTheme === 'oled' || savedTheme === 'light') {
+        appState.theme = savedTheme;
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+      if (localStorage.getItem(COLORBLIND_KEY) === '1') {
+        appState.colorblind = true;
+        document.documentElement.setAttribute('data-colorblind', '');
+      }
     } catch { /* ignore */ }
 
     // Check URL params (?a=marine&b=zergling&mode=duel&v=arena)
@@ -1038,28 +1049,32 @@
     const bw = Math.max(8, (W - padL - padR) / Math.max(1, trimmed.length) - 4);
     const supBefore = (E && def) ? E.getCurrentSupply(def, defO.modelsAlive) : 1;
 
+    const isLight = typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light';
+    const axisCol = isLight ? '#334155' : '#94a3b8';
+    const valCol = isLight ? '#0f172a' : '#e2e8f0';
+
     trimmed.forEach((row, i) => {
       const x = padL + i * ((W - padL - padR) / Math.max(1, trimmed.length)) + 2;
       const bh = (row.prob / maxP) * (H - padT - padB);
       const y = H - padB - bh;
-      let fillCol = '#38bdf8';
+      let fillCol = isLight ? '#0284c7' : '#38bdf8';
       if (appState.chartMetric !== 'damage') {
         const rem = Math.max(0, defO.modelsAlive - row.val);
         const supAfter = (E && def) ? E.getCurrentSupply(def, rem) : supBefore;
-        if (rem <= 0) fillCol = '#f43f5e';
-        else if (supAfter < supBefore) fillCol = '#f59e0b';
-        else fillCol = '#facc15';
+        if (rem <= 0) fillCol = isLight ? '#e11d48' : '#f43f5e';
+        else if (supAfter < supBefore) fillCol = isLight ? '#d97706' : '#f59e0b';
+        else fillCol = isLight ? '#ca8a04' : '#facc15';
       }
       c.fillStyle = fillCol;
       c.beginPath();
       c.roundRect(x, y, bw, bh, [4, 4, 0, 0]);
       c.fill();
-      c.fillStyle = '#94a3b8';
-      c.font = '600 10px monospace';
+      c.fillStyle = axisCol;
+      c.font = '700 10px monospace';
       c.textAlign = 'center';
       c.fillText(String(row.val), x + bw * 0.5, H - 10);
       if (row.prob >= 0.05) {
-        c.fillStyle = '#e2e8f0';
+        c.fillStyle = valCol;
         c.fillText(`${Math.round(row.prob * 100)}%`, x + bw * 0.5, y - 4);
       }
     });
@@ -1623,6 +1638,10 @@
       appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
       appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
       appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
+      appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
+      appState.aOpts.siegeMode = false; appState.bOpts.siegeMode = false;
+      appState.aOpts.metabolicBoost = false; appState.bOpts.metabolicBoost = false;
+      appState.aOpts.selectedPrimaryWeapon = ''; appState.bOpts.selectedPrimaryWeapon = '';
       document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
       recomputeAndRender(true);
     }));
@@ -1652,7 +1671,12 @@
       const b = fighters[Math.floor(Math.random() * fighters.length)];
       appState.unitAId = a.id; appState.unitBId = b.id;
       appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+      appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
       appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
+      appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
+      appState.aOpts.siegeMode = false; appState.bOpts.siegeMode = false;
+      appState.aOpts.metabolicBoost = false; appState.bOpts.metabolicBoost = false;
+      appState.aOpts.selectedPrimaryWeapon = ''; appState.bOpts.selectedPrimaryWeapon = '';
       recomputeAndRender(true);
     });
     quickHost.querySelector('#btnSaveMatchup').addEventListener('click', () => {
@@ -1666,8 +1690,8 @@
         b: appState.unitBId,
         mode: appState.combatMode,
         distance: appState.distance,
-        aOpts: { size: appState.aOpts.size, upgrades: [...(appState.aOpts.upgrades || [])], activeAbilities: [...(appState.aOpts.activeAbilities || [])], siegeMode: Boolean(appState.aOpts.siegeMode) },
-        bOpts: { size: appState.bOpts.size, upgrades: [...(appState.bOpts.upgrades || [])], activeAbilities: [...(appState.bOpts.activeAbilities || [])], siegeMode: Boolean(appState.bOpts.siegeMode) },
+        aOpts: { size: appState.aOpts.size, upgrades: [...(appState.aOpts.upgrades || [])], activeAbilities: [...(appState.aOpts.activeAbilities || [])], cardBoosts: [...(appState.aOpts.cardBoosts || [])], siegeMode: Boolean(appState.aOpts.siegeMode), metabolicBoost: Boolean(appState.aOpts.metabolicBoost) },
+        bOpts: { size: appState.bOpts.size, upgrades: [...(appState.bOpts.upgrades || [])], activeAbilities: [...(appState.bOpts.activeAbilities || [])], cardBoosts: [...(appState.bOpts.cardBoosts || [])], siegeMode: Boolean(appState.bOpts.siegeMode), metabolicBoost: Boolean(appState.bOpts.metabolicBoost) },
       });
       if (appState.savedMatchups.length > 6) appState.savedMatchups = appState.savedMatchups.slice(0, 6);
       try { localStorage.setItem(SAVED_MATCHUPS_KEY, JSON.stringify(appState.savedMatchups)); } catch { /* ignore */ }
@@ -1884,12 +1908,15 @@
     on('btnColorblindToggle', 'click', () => {
       appState.colorblind = !appState.colorblind;
       document.documentElement.toggleAttribute('data-colorblind', appState.colorblind);
+      try { localStorage.setItem(COLORBLIND_KEY, appState.colorblind ? '1' : '0'); } catch { /* ignore */ }
       toast(appState.colorblind ? '👁️ Colorblind-Safe Palette ON' : '👁️ Default Palette restored');
     });
     on('btnThemeToggle', 'click', () => {
       const order = ['dark', 'oled', 'light'];
       appState.theme = order[(order.indexOf(appState.theme) + 1) % order.length];
       document.documentElement.setAttribute('data-theme', appState.theme);
+      try { localStorage.setItem(THEME_KEY, appState.theme); } catch { /* ignore */ }
+      if (appState.deckTab === 'chart') drawProbChart();
       toast(`🎨 Theme: ${appState.theme.toUpperCase()}`);
     });
 
@@ -1912,8 +1939,21 @@
     document.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.closeModal)));
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); }));
 
-    // Keyboard shortcuts
+    // Keyboard shortcuts (Escape closes modals/tours; Arena hotkeys paused while any modal is open)
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const openModals = document.querySelectorAll('.modal-backdrop.open');
+        if (openModals.length) {
+          openModals.forEach((m) => m.classList.remove('open'));
+          return;
+        }
+        const tourEl = document.getElementById('tourOverlay');
+        if (tourEl && !tourEl.hidden) {
+          tourEl.hidden = true;
+          return;
+        }
+      }
+      if (document.querySelector('.modal-backdrop.open')) return;
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if (e.code === 'Space' && appState.view === 'arena') { e.preventDefault(); root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay(); }
       else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep(); }
@@ -1971,8 +2011,16 @@
           }
         },
         onSendToArena: (side, unitId, size, upgrades) => {
-          if (side === 'A') { appState.unitAId = unitId; appState.aOpts.size = size; appState.aOpts.modelsAlive = null; appState.aOpts.upgrades = [...upgrades]; }
-          else { appState.unitBId = unitId; appState.bOpts.size = size; appState.bOpts.modelsAlive = null; appState.bOpts.upgrades = [...upgrades]; }
+          const target = side === 'A' ? appState.aOpts : appState.bOpts;
+          if (side === 'A') appState.unitAId = unitId; else appState.unitBId = unitId;
+          target.size = size;
+          target.modelsAlive = null;
+          target.upgrades = [...(upgrades || [])];
+          target.activeAbilities = [];
+          target.cardBoosts = [];
+          target.siegeMode = false;
+          target.metabolicBoost = false;
+          target.selectedPrimaryWeapon = '';
           switchView('arena');
           recomputeAndRender(true);
           toast(`⚔️ Loaded unit into Unit ${side} on Dice Arena!`);

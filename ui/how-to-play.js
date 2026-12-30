@@ -142,41 +142,43 @@
 
   function renderTerrainLosSvg() {
     return `
-      <svg class="htp-svg" viewBox="0 0 640 205" role="img" aria-label="2D Line of Sight and High Ground Diagram">
-        <rect x="6" y="6" width="628" height="193" rx="12" fill="#0b1222" stroke="#38bdf8" stroke-opacity="0.4"/>
+      <svg class="htp-svg" viewBox="0 0 640 228" role="img" aria-label="2D Line of Sight and High Ground Diagram">
+        <rect x="6" y="6" width="628" height="216" rx="12" fill="#0b1222" stroke="#38bdf8" stroke-opacity="0.4"/>
         <!-- Ground floor -->
-        <line x1="26" y1="162" x2="614" y2="162" stroke="#64748b" stroke-width="2"/>
-        <text x="320" y="184" fill="#94a3b8" font-size="10" text-anchor="middle">HORIZONTAL BASE-TO-BASE MEASUREMENT ONLY — NEVER MEASURE DIAGONALLY UP CLIFFS!</text>
+        <line x1="26" y1="158" x2="614" y2="158" stroke="#64748b" stroke-width="2"/>
 
         <!-- High Ground Cliff (Size 3) on Left -->
-        <rect x="44" y="102" width="128" height="60" rx="5" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.8"/>
-        <text x="108" y="130" fill="#bae6fd" font-size="10.5" font-weight="800" text-anchor="middle">HIGH GROUND</text>
-        <text x="108" y="144" fill="#7dd3fc" font-size="9.5" text-anchor="middle">Terrain Size 3</text>
+        <rect x="38" y="96" width="136" height="62" rx="6" fill="#1e3a5f" stroke="#38bdf8" stroke-width="2"/>
+        <text x="106" y="124" fill="#bae6fd" font-size="12" font-weight="800" text-anchor="middle">HIGH GROUND</text>
+        <text x="106" y="141" fill="#7dd3fc" font-size="10.5" text-anchor="middle">Terrain Size 3</text>
 
         <!-- Marine on High Ground -->
-        <rect x="86" y="68" width="44" height="34" rx="6" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.5"/>
-        <text x="108" y="84" fill="#fff" font-size="9.5" font-weight="800" text-anchor="middle">Marine</text>
-        <text x="108" y="96" fill="#e0f2fe" font-size="8.5" text-anchor="middle">Sz 2+3 = 5</text>
+        <rect x="74" y="56" width="64" height="40" rx="6" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.6"/>
+        <text x="106" y="73" fill="#fff" font-size="11.5" font-weight="800" text-anchor="middle">Marine</text>
+        <text x="106" y="88" fill="#e0f2fe" font-size="10" font-weight="700" text-anchor="middle">Sz 2+3 = 5</text>
 
         <!-- Mid Wall (Size 3) -->
-        <rect x="276" y="106" width="54" height="56" rx="4" fill="#475569" stroke="#cbd5e1" stroke-width="1.5"/>
-        <text x="303" y="132" fill="#f1f5f9" font-size="10" font-weight="800" text-anchor="middle">WALL</text>
-        <text x="303" y="146" fill="#cbd5e1" font-size="9" text-anchor="middle">Size 3</text>
+        <rect x="272" y="102" width="62" height="56" rx="5" fill="#475569" stroke="#cbd5e1" stroke-width="1.6"/>
+        <text x="303" y="127" fill="#f1f5f9" font-size="11.5" font-weight="800" text-anchor="middle">WALL</text>
+        <text x="303" y="143" fill="#cbd5e1" font-size="10.5" text-anchor="middle">Size 3</text>
 
         <!-- Ground Zergling on Right -->
-        <rect x="478" y="130" width="66" height="32" rx="6" fill="#7e22ce" stroke="#d8b4fe" stroke-width="1.5"/>
-        <text x="511" y="145" fill="#fff" font-size="9.5" font-weight="800" text-anchor="middle">Zergling</text>
-        <text x="511" y="157" fill="#f3e8ff" font-size="8.5" text-anchor="middle">Size 1 (Ground)</text>
+        <rect x="464" y="120" width="96" height="38" rx="6" fill="#7e22ce" stroke="#d8b4fe" stroke-width="1.6"/>
+        <text x="512" y="137" fill="#fff" font-size="11.5" font-weight="800" text-anchor="middle">Zergling</text>
+        <text x="512" y="151" fill="#f3e8ff" font-size="10" text-anchor="middle">Size 1 (Ground)</text>
 
         <!-- Clear Line of Sight over Wall (Effective Size 5 > Wall Size 3) -->
-        <line x1="130" y1="84" x2="478" y2="142" stroke="#22c55e" stroke-width="2.2" stroke-dasharray="6 4"/>
-        <rect x="218" y="42" width="214" height="36" rx="7" fill="#052e16" stroke="#22c55e"/>
-        <text x="325" y="57" fill="#86efac" font-size="10" font-weight="800" text-anchor="middle">✔ VISIBLE! Marine Eff. Size 5 &gt; Wall Size 3</text>
-        <text x="325" y="70" fill="#bbf7d0" font-size="9" text-anchor="middle">AND Marine gets EVADE vs lower shooters!</text>
+        <line x1="138" y1="76" x2="464" y2="136" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="7 4"/>
+        <rect x="196" y="22" width="248" height="44" rx="8" fill="#052e16" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="320" y="40" fill="#86efac" font-size="11.5" font-weight="800" text-anchor="middle">✔ VISIBLE! Marine Eff. Size 5 &gt; Wall 3</text>
+        <text x="320" y="56" fill="#bbf7d0" font-size="10.5" text-anchor="middle">AND Marine gets EVADE vs lower shots!</text>
 
-        <!-- Horizontal measurement arrow -->
-        <line x1="130" y1="168" x2="478" y2="168" stroke="#facc15" stroke-width="1.8"/>
-        <text x="304" y="175" fill="#fde047" font-size="9.5" font-weight="800" text-anchor="middle" dy="-9">◄──── Measure flat horizontal distance ────►</text>
+        <!-- Flat Horizontal Measurement Rail (cleanly separated from text below!) -->
+        <line x1="138" y1="174" x2="464" y2="174" stroke="#facc15" stroke-width="2.2"/>
+        <line x1="138" y1="168" x2="138" y2="180" stroke="#facc15" stroke-width="2"/>
+        <line x1="464" y1="168" x2="464" y2="180" stroke="#facc15" stroke-width="2"/>
+        <text x="301" y="195" fill="#fde047" font-size="11.5" font-weight="800" text-anchor="middle">◄ Measure flat horizontal base-to-base distance only ►</text>
+        <text x="320" y="213" fill="#94a3b8" font-size="10" text-anchor="middle">Never measure diagonally up cliffs · Pre-measuring is always allowed!</text>
       </svg>
     `;
   }
@@ -225,10 +227,11 @@
     }
     runSurgeDemo('light');
 
-    function render(tab) {
+    function render(tab, keepScroll) {
       const activeTab = TABS.some((t) => t.id === tab) ? tab : 'overview';
       visited.add(activeTab);
       const pct = Math.round((visited.size / TABS.length) * 100);
+      if (!keepScroll && typeof bodyEl.scrollTop === 'number') bodyEl.scrollTop = 0;
 
       bodyEl.innerHTML = `
         <div class="guide-banner-top htp-hero">
@@ -826,7 +829,7 @@
       const kwInp = bodyEl.querySelector('#htpKwSearch');
       if (kwInp) kwInp.addEventListener('input', () => {
         kwSearch = kwInp.value;
-        render('mistakes');
+        render('mistakes', true);
         const nextInp = bodyEl.querySelector('#htpKwSearch');
         if (nextInp) { nextInp.focus(); nextInp.selectionStart = nextInp.selectionEnd = nextInp.value.length; }
       });
