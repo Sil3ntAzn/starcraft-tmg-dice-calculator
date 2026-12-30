@@ -723,7 +723,7 @@
           <span class="muted">Synced from sc.starcraft-tmg.com Tools of War</span>
         </div>
         <div class="beginner-helper-strip" style="margin:8px 0 0;">
-          🌱 <strong>Table Setup Tip:</strong> Try <strong>🤖 Solo Skirmish (vs AI)</strong> to practice deploying from Reserves, moving &amp; capturing Sticky Objectives on a 36"×36" table, or test terrain sightlines with <strong>👁️ 2D LoS Tester</strong>!
+          <div>🌱 <strong>Table Setup Tip:</strong> Try <strong>🤖 Solo Skirmish (vs AI)</strong> to practice deploying from Reserves, moving &amp; capturing Sticky Objectives on a 36"×36" table, or test terrain sightlines with <strong>👁️ 2D LoS Tester</strong>!</div>
         </div>
       </div>
       ${subTab === 'editor' ? renderEditor() : (
