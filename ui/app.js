@@ -618,6 +618,7 @@
         <div title="Model Size (1–5): Size 3+ grants High Ground cover &amp; interacts with terrain / anti-titan weapons"><span>${appState.uiMode === 'beginner' ? 'Size' : 'SIZ'}</span><strong>${esc(unit.stats.sizeRaw)}</strong></div>
       </div>
 
+      ${appState.uiMode === 'beginner' ? `<div class="stat-mini-legend muted">💡 <strong>Reading stats:</strong> Lower Armour/Evade = tougher · Speed <code>4/7</code> = 7" lone survivor · Tags below trigger enemy <strong>SURGE</strong> &amp; <strong>PIERCE</strong>!</div>` : ''}
       ${appState.uiMode === 'beginner' ? `<div class="unit-beginner-blurb">${buildUnitQuickRead(unit, opts)}</div>` : ''}
 
       <div class="tags-row" title="Combat Tags — enemy weapons with matching SURGE or PIERCE tags deal extra damage to these!">
@@ -745,12 +746,13 @@
 
       <!-- TACTICAL CONDITIONS & BUFFS (Signature toggles always visible; situational modifiers neatly tucked in Beginner Mode) -->
       ${(() => {
+        const isActiveAtkSide = (side === (appState.firstStrike === 'B' ? 'B' : 'A'));
         const activeModCount = [opts.highGround, opts.evadeGranted, opts.engaged, opts.hidden, opts.burrowed, opts.stationary].filter(Boolean).length
           + [opts.hitMod, opts.armorMod, opts.precision, opts.tough, opts.dodge].filter((n) => Number(n) !== 0).length;
         const sigBtns = `
-          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template &amp; Siege Mode sprite!">💣 Siege Mode</button>` : ''}
-          ${isZergling ? `<button type="button" class="status-chip ${opts.metabolicBoost ? 'active' : ''}" data-side-bool="${side}|metabolicBoost" title="Swap Zergling squad to official Archon Studio Winged Speedling visual form!">🦋 Winged Speedling</button>` : ''}
-          ${isA ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack" title="Adds +1 Rate of Attack die per model (e.g. Terran Stimpack)">💉 Stimpack (+1 RoA)</button>` : ''}
+          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template &amp; Siege Mode sprite (Speed becomes 0&quot; while deployed)!">💣 Siege Mode</button>` : ''}
+          ${isZergling ? `<button type="button" class="status-chip ${opts.metabolicBoost ? 'active' : ''}" data-side-bool="${side}|metabolicBoost" title="Winged Speedling upgrade: +2&quot; Movement Speed and Winged Zergling sprite!">🦋 Winged Speedling</button>` : ''}
+          ${isActiveAtkSide ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack" title="Adds +1 Rate of Attack die per model on ranged attacks (e.g. Terran Stimpack)">💉 Stimpack (+1 RoA)</button>` : ''}
         `;
         const sitControls = `
           <div class="status-chips">
@@ -774,22 +776,30 @@
         }
         return `
           <div class="unit-subsec">
-            ${(hasSiege || isZergling || isA) ? `<div class="status-chips" style="margin-bottom:6px;">${sigBtns}</div>` : ''}
+            ${(hasSiege || isZergling || isActiveAtkSide) ? `<div class="status-chips" style="margin-bottom:6px;">${sigBtns}</div>` : ''}
             <details class="beginner-mods-drawer" ${activeModCount > 0 ? 'open' : ''}>
-              <summary>⚙️ Terrain, Cover &amp; Buffs <span class="muted">(Optional)</span>${activeModCount > 0 ? ` <span class="tag-pill">${activeModCount} Active</span>` : ''}</summary>
+              <summary>⚙️ Terrain, Cover &amp; Buffs <span class="muted">(High Ground, Evade, Hidden...)</span>${activeModCount > 0 ? ` <span class="tag-pill">${activeModCount} Active</span>` : ''}</summary>
               <div style="margin-top:8px;">${sitControls}</div>
             </details>
           </div>
         `;
       })()}
 
-      ${appState.uiMode === 'full' && (unit.abilities || []).length ? `
+      ${(unit.abilities || []).length ? (appState.uiMode === 'full' ? `
         <div class="unit-subsec">
           <div class="subsec-lbl">Special Abilities</div>
           <div class="abilities-mini">
             ${unit.abilities.map((ab) => `<div class="ab-line"><strong>${esc(ab.name)}</strong> <span class="tag-pill">${esc(ab.state)}${ab.energy ? ` · ${esc(ab.energy)}` : ''}</span> — ${esc(ab.text)}</div>`).join('')}
           </div>
-        </div>` : ''}
+        </div>` : `
+        <div class="unit-subsec">
+          <details class="beginner-mods-drawer">
+            <summary>✨ Special Abilities <span class="tag-pill">${unit.abilities.length}</span> <span class="muted">(Read what this unit’s rules do)</span></summary>
+            <div class="abilities-mini" style="margin-top:8px;">
+              ${unit.abilities.map((ab) => `<div class="ab-line"><strong>${esc(ab.name)}</strong> <span class="tag-pill">${esc(ab.state)}${ab.energy ? ` · ${esc(ab.energy)}` : ''}</span> — ${esc(ab.text)}</div>`).join('')}
+            </div>
+          </details>
+        </div>`) : ''}
     `;
 
     bindUnitCardEvents(host);
@@ -944,7 +954,19 @@
       const strips = E.computeD6ProbStrips(uA, uB, simMode, opts);
       const rootEl = document.getElementById('d6ProbStrips');
       if (rootEl) {
-        rootEl.innerHTML = strips.length ? strips.map((st) => `
+        const d6Guide = `
+          <div class="beginner-mech-strip">
+            <div>
+              <strong>🎲 How StarCraft TMG Dice Work (No Wound Roll!):</strong>
+              <span><b>1. Hit</b> (roll <code>RoA</code> D6/model; 6 always hits, 1 always misses) → <b>2. Surge</b> (if target matches Surge Tag, colored Surge Die hits <em>skip Armour</em>!) → <b>3. Armour</b> (remaining hits save on <code>ARM+</code>) → <b>4. Evade</b> (rolled <em>only</em> in High Ground, Cover, Hidden, Burrowed, or Ability).</span>
+            </div>
+            <div class="inline-controls">
+              <button type="button" class="btn btn-xs" data-open-academy="combat">🎓 Dice &amp; Surge Guide</button>
+              <button type="button" class="btn btn-xs" data-open-academy="terrain">⛰️ Cover &amp; Evade Guide</button>
+            </div>
+          </div>
+        `;
+        rootEl.innerHTML = d6Guide + (strips.length ? strips.map((st) => `
           <div class="d6-strip-card">
             <div class="d6-strip-head">
               <strong>${esc(st.weaponName)}</strong>
@@ -972,7 +994,8 @@
           </div>
         `).join('') : ((uA.weapons && uA.weapons.length)
           ? '<p class="muted">No active weapons in this combat mode. Switch combat mode (e.g., Full Duel or Close Combat) to see D6 strips.</p>'
-          : `<p class="muted">🏗️ <strong>${esc(uA.name)}</strong> has no weapons (pure support / structure unit).</p>`);
+          : `<p class="muted">🏗️ <strong>${esc(uA.name)}</strong> has no weapons (pure support / structure unit).</p>`));
+        rootEl.querySelectorAll('[data-open-academy]').forEach((b) => b.addEventListener('click', () => openNewcomerModal(b.dataset.openAcademy)));
       }
     } else if (appState.deckTab === 'chart') {
       drawProbChart(uA, uB, aO, bO);
@@ -1113,13 +1136,14 @@
         </div>
         ${objFlip ? `
           <div class="obj-flip-card" style="margin-top:12px;">
-            <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
               <strong>🎯 Sticky Objective Flip Calculator (Part 8.9.1)</strong>
               <div class="inline-controls">
                 <label style="font-size:12px;">Your Supply within 3": <input type="number" id="inpObjFlipSup" class="input-xs" min="0" max="12" value="${appState.objFlipSupply}" /></label>
                 <label class="chk-inline" style="font-size:12px;" title="Checked: Enemy holds Sticky Marker (ties stay Enemy). Unchecked: You already hold Sticky Marker (ties stay Yours)."><input type="checkbox" id="chkObjFlipSticky" ${appState.objFlipSticky ? 'checked' : ''} /> Enemy holds Sticky (ties stay Enemy)</label>
               </div>
             </div>
+            <div class="muted" style="font-size:11.5px;margin-bottom:8px;line-height:1.4;">💡 <strong>How Sticky Markers work:</strong> In Phase 4 Scoring, compare total <em>Current Supply</em> of models within <strong>3"</strong> of a Mission Marker. Ties <strong>never</strong> flip control — shoot enemies first to drop their Dynamic Supply, then walk onto the 3" ring!</div>
             <div class="kpi-strip">
               <div class="kpi-tile"><span>${appState.objFlipSticky ? '🎯 Flip / Steal Odds' : '🛡️ Hold Marker Odds'}</span><strong class="${objFlip.stealProbPct >= 70 ? 'txt-good' : (objFlip.stealProbPct >= 40 ? 'txt-accent' : 'txt-danger')}">${objFlip.stealProbPct}%</strong><small>With ${objFlip.attackerBoardSupply} Supply within 3" (${appState.objFlipSticky ? 'must beat enemy' : 'ties stay yours'})</small></div>
               <div class="kpi-tile"><span>Enemy Supply Erosion</span><strong>${objFlip.defSupBefore} → ${objFlip.avgDefSupAfter} Sup</strong><small>-${objFlip.avgSupplyEroded} avg eroded (${objFlip.supplyDropProbPct}% drop)</small></div>
@@ -1234,6 +1258,13 @@
         const res = E.computeChargeOdds(spd, appState.chargeDist, appState.chargeMode);
         const table = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
         rootEl.innerHTML = `
+          <div class="beginner-mech-strip" style="margin-bottom:10px;">
+            <div>
+              <strong>⚡ How Charging Works:</strong>
+              <span>Formula is <code>Unit Speed + 1D6 + 1" Engagement Range</code> (no Line of Sight needed!). <strong>Zealots / Zerglings</strong> roll <code>2D6 keep highest</code>; <strong>Swarm Raptors</strong> add <code>+2" Leap</code>. Landing a Charge triggers free <strong>IMPACT</strong> hits before melee!</span>
+            </div>
+            <button type="button" class="btn btn-xs" id="btnChargeLearnRules">🎓 Charge &amp; Melee Rules</button>
+          </div>
           <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
             <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}${hasMetabolic ? ' <span class="tag-pill">🦠 Metabolic Boost (+2")</span>' : ''}</span>
             <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
@@ -1250,6 +1281,8 @@
         `;
         rootEl.querySelector('#chgDistInp').addEventListener('change', (e) => { appState.chargeDist = Number(e.target.value) || 8; renderActiveDeck(uA, uB, aO, bO); });
         rootEl.querySelector('#chgModeSel').addEventListener('change', (e) => { appState.chargeMode = e.target.value; renderActiveDeck(uA, uB, aO, bO); });
+        const chLearn = rootEl.querySelector('#btnChargeLearnRules');
+        if (chLearn) chLearn.addEventListener('click', () => openNewcomerModal('phases'));
       }
     }
   }
@@ -1338,6 +1371,12 @@
     if (bpHost && kc) {
       const cumBins = kc.bins.filter((b) => b.kills >= 1 && b.cumAtLeastPct >= 2).slice(0, 10);
       bpHost.innerHTML = `
+        <div class="beginner-mech-strip" style="margin-bottom:8px;">
+          <div>
+            <strong>📈 Reading the Chart &amp; Breakpoints:</strong>
+            <span>Each bar shows how likely that exact outcome is across 8,000 simulated rolls. <strong class="txt-accent">Amber bars</strong> drop enemy Dynamic Supply (helping you steal Sticky Objectives!); <strong class="txt-danger">Red bars</strong> wipe the squad! The table below shows how moving closer or claiming Size 3+ High Ground changes the odds.</span>
+          </div>
+        </div>
         <div class="kc-legend muted" style="font-size:11.5px;margin-bottom:8px;">
           Chart Key: <span class="kc-key-slain">■</span> Models Slain · <span class="kc-key-supply">■</span> Triggers Supply Drop · <span class="kc-key-wipe">■</span> Full Squad Wipe
         </div>

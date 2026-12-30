@@ -835,6 +835,14 @@
           </div>
         </div>
         <div class="card-body">
+          <details class="beginner-guide-pill" style="margin-bottom:8px;">
+            <summary>💡 New to 2D Line of Sight &amp; Fair Maps? Click for a 30-second plain-English guide</summary>
+            <div class="muted" style="font-size:12px;margin-top:6px;line-height:1.45;">
+              <strong>• 2D Top-Down LoS:</strong> Pick <b>👁️ 2D LoS Tester</b> and drag the Blue (A) &amp; Red (B) tokens — terrain blocks LoS if its Size ≥ Effective Size (<em>Model Size + Terrain Size</em>).<br/>
+              <strong>• High Ground &amp; Dead Zone:</strong> Standing atop Size 3+ High Ground grants an <b>Evade Roll</b> vs lower shooters — while hiding within 1" of the cliff base puts you in the <b>Elevation Dead Zone</b> (unless within 3" <em>Close Quarters</em>!).<br/>
+              <strong>• Fair Maps &amp; Blueprints:</strong> Tap <b>🎲 Fair Map</b> to auto-generate a balanced 180°-symmetrical board (≥3" spacing between pieces), then tap <b>📐 Setup Sheet</b> to print exact inch coordinates for your real table!
+            </div>
+          </details>
           <div class="map-toolbar">
             ${[
               ['select', '👆 Select / Drag'],

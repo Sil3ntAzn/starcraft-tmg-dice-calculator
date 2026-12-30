@@ -669,9 +669,9 @@
         <div class="sb-beginner-reminders">
           <span>🌱 <strong>First-Game Reminders:</strong></span>
           <span>• All units start OFF the table in Reserves</span>
-          <span>• Measure strictly base-to-base</span>
+          <span>• Tap <strong>📥 Load Army</strong> → <strong>🚀 Deploy</strong> → <strong>−1m</strong> to auto-track Dynamic Supply</span>
           <span>• 1st to Pass in Phase 1/2 takes 1st Player next phase</span>
-          <span>• Objectives stay Sticky on ties</span>
+          <span>• Objectives stay Sticky on ties (Final Round = ∞ Supply!)</span>
         </div>
       </div>
 

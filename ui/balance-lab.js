@@ -241,6 +241,12 @@
         </div>
 
         ${activeTab === 'lab' ? `
+          <div class="beginner-mech-strip" style="margin-bottom:10px;">
+            <div>
+              <strong>🧪 How the What-If Lab Works:</strong>
+              <span>Experiment with custom balance tweaks or campaign bosses! Remember: lower <strong>ARM</strong> / <strong>Hit</strong> = stronger (<code>3+</code> beats <code>5+</code>), <strong>RoA</strong> = dice rolled per model, and <strong>Surge</strong> skips Armour against matching tags. Changes stay strictly temporary — click <strong>↺ Official Stats</strong> anytime!</span>
+            </div>
+          </div>
           <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
             <label style="font-size:12px;">Unit to Tweak:
               <select id="blUnitSel" class="input-sm">
@@ -288,6 +294,12 @@
           ` : ''}
           <p class="muted" style="font-size:11.5px;margin:10px 0 0;">💡 Patches stay strictly in memory for theorycrafting &amp; custom campaign bosses — reload or click <strong>Reset</strong> anytime to return to official Archon Studio stats.</p>
         ` : `
+          <div class="beginner-mech-strip" style="margin-bottom:10px;">
+            <div>
+              <strong>📊 Reading the 59-Unit Leaderboard:</strong>
+              <span><strong>Anti-Arm / 100m</strong> = damage per 100 Minerals vs heavy Armoured targets (Immortal/Tank); <strong>Anti-Light / 100m</strong> = swarm clear vs Light squads (Zergling/Marine); <strong>Tankiness / 100m</strong> = effective wounds per 100 Minerals; <strong>Power / $10</strong> = tabletop strength per $10 spent at ThriftHammer!</span>
+            </div>
+          </div>
           <div class="picker-toolbar" style="margin-bottom:10px;">
             <div class="tab-strip">
               ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${metaFac === f ? 'active' : ''}" data-ml-fac="${f}">${f === 'All' ? 'All Races' : f}</button>`).join('')}

@@ -179,6 +179,8 @@
     { wrong: 'Shooting into a close-combat melee fight', right: 'Normal ranged weapons CANNOT shoot Engaged enemies unless the weapon specifically has the PINPOINT keyword.' },
     { wrong: 'Charging a Flying unit (or Charging with one)', right: 'FLYING units (like Raven or PDD) can NEVER declare a Charge, can NEVER be Charged, and can NEVER suffer IMPACT hits.' },
     { wrong: 'Attacking with BOTH melee profiles on a Hero (like Artanis)', right: 'When a unit has two melee profiles (e.g., Twilight Blades Strike vs Sweep), pick ONLY ONE per activation — never roll both together!' },
+    { wrong: 'Trying to move or Charge a Siege Tank while deployed in Siege Mode', right: 'Deployed Siege Tanks are locked in place (Speed 0") to fire their huge 18" Blast Shock Cannon — pack back into Tank Mode first if you need to move or Charge!' },
+    { wrong: 'Mixing up SURGE (skips Armour) with PIERCE (boosts Damage)', right: 'SURGE [Tag] skips the enemy Armour roll using your colored Surge Die; PIERCE [Tag] (X) increases the Damage dealt by EVERY unsaved hit to X!' },
   ];
 
   function esc(s) {
@@ -460,6 +462,16 @@
           </div>
 
           <div class="guide-step">
+            <h4>🧭 Quick Tour of This App (4 Main Workspaces)</h4>
+            <div class="htp-pillars-grid">
+              <div class="htp-pillar"><strong>⚔️ Dice Arena</strong><span>Drag units left/right to test distance, tap <em>Attack with Unit B</em> to swap who fires, and watch every roll narrated in plain English.</span></div>
+              <div class="htp-pillar"><strong>🛡️ Army &amp; $ Prices</strong><span>1-click Starter Armies, List Doctor gap check, magnet counts &amp; lowest US retail box prices from ThriftHammer.</span></div>
+              <div class="htp-pillar"><strong>🗺️ Maps &amp; Solo AI</strong><span>Test 2D Line of Sight, generate 180° fair maps with setup coordinates, or play a solo practice match vs AI.</span></div>
+              <div class="htp-pillar"><strong>🏆 Live Scoreboard</strong><span>Track Rounds, 4 Phases, Dynamic Supply, Sticky Markers &amp; chess clocks on your phone or tablet at game night.</span></div>
+            </div>
+          </div>
+
+          <div class="guide-step">
             <h4>🎒 What You Need for Your First Tabletop Game</h4>
             <div class="htp-kit-row">
               <span>📦 <strong>1 Starter Box</strong> (~$94–$100 for a full 1,000-Min army)</span>
@@ -636,6 +648,17 @@
           </div>
 
           <div class="guide-step">
+            <h4>⚡ Deep-Dive: How Charging, IMPACT &amp; Melee Work</h4>
+            <p class="muted" style="margin-top:0;font-size:12.5px;">Charging is how melee units sprint across the battlefield and slam into close combat:</p>
+            <div class="htp-diff-grid">
+              <div><strong>📏 Charge Formula:</strong> <code>Unit Speed + 1D6 + 1" Engagement Range</code> (no Line of Sight needed!). If total reach ≥ distance, you slam into melee!</div>
+              <div><strong>⚡ Special Chargers:</strong> <strong>Zealots</strong> (<em>Charge</em>) &amp; <strong>Zerglings</strong> (<em>Metabolic Boost</em>) roll <strong>2D6 keep highest</strong>; <strong>Kerrigan Swarm Raptors</strong> (<em>Leap</em>) add <strong>+2"</strong>!</div>
+              <div><strong>💥 IMPACT (X) Y+ Bonus:</strong> Immediately on a successful Charge, roll X dice per model hitting on Y+ for instant DMG-1 hits <em>before</em> regular melee attacks!</div>
+              <div><strong>🚫 Who Cannot Charge:</strong> <strong>FLYING</strong> units (Part 11), deployed <strong>SIEGE MODE</strong> tanks (Speed 0"), and <strong>Immobile</strong> structures (<code>-</code> Speed) can never Charge.</div>
+            </div>
+          </div>
+
+          <div class="guide-step">
             <h4>Phase 3 — Combat &amp; Phase 4 — Scoring &amp; Cleanup</h4>
             <ul class="guide-list">
               <li><strong>⚔️ Phase 3 (Combat — Mandatory!):</strong> Alternate activating every Engaged Ground Unit. First, you may <strong>Close Ranks</strong> up to 3" closer. Then models in the <strong>Fighting Rank</strong> (within 1" of an enemy) + <strong>Supporting Rank</strong> (base-to-base with a friendly Fighting Rank model) attack with Combat weapons!</li>
@@ -690,6 +713,22 @@
           </div>
 
           <div class="guide-step">
+            <h4>🎯 Never Mix These Up: SURGE vs PIERCE vs CRITICAL HIT vs PRECISION</h4>
+            <p class="muted" style="margin-top:0;font-size:12.5px;">These 4 offensive keywords do completely different jobs — here is the plain-English cheat table:</p>
+            <div class="table-scroll">
+              <table class="audit-table">
+                <thead><tr><th>Keyword</th><th>Which Pool?</th><th>Needs Tag Match?</th><th>What It Actually Does in Plain English</th></tr></thead>
+                <tbody>
+                  <tr><td><strong class="txt-accent">PRECISION (X)</strong></td><td>1. Attack</td><td>No</td><td>Flips up to <strong>X missed Attack dice</strong> into Hits before Armour!</td></tr>
+                  <tr><td><strong class="txt-accent">SURGE [Tag]</strong></td><td>1 → 3 Bypass</td><td><strong>Yes</strong> (e.g. Light)</td><td>Roll your colored Surge Die — that many Hits <strong>skip Armour completely</strong>!</td></tr>
+                  <tr><td><strong class="txt-accent">CRITICAL HIT (X)</strong></td><td>1 → 3 Bypass</td><td>No</td><td>Pushes <strong>X Hits straight past Armour</strong> (even without a Surge Tag match!).</td></tr>
+                  <tr><td><strong class="txt-accent">PIERCE [Tag] (X)</strong></td><td>3. Damage</td><td><strong>Yes</strong> (e.g. Armoured)</td><td>Upgrades your weapon’s <strong>DMG stat to X</strong> on every unsaved hit!</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="guide-step">
             <h4>💠 Special Case Quickies: Protoss Shields &amp; Templates</h4>
             <ul class="guide-list">
               <li><strong>Protoss Plasma Shields (<code>SHLD</code>):</strong> Add <code>SHLD</code> onto the 1st model's HP (e.g., an Immortal with 8 HP + 6 SHLD takes 14 damage to kill!). The moment cumulative damage exceeds <code>SHLD</code> (7+ dmg), its <strong>Shielded</strong> status breaks.</li>
@@ -709,6 +748,7 @@
               <div><strong>🧱 Full Cover (Blocks LoS):</strong> Terrain Effective Size ≥ Effective Size of <em>BOTH</em> attacker AND target → neither can see over it!</div>
               <div><strong>🛡️ Direct Cover (Hiding Behind):</strong> Attacker or target is within 1" of terrain ≥ their own Effective Size → blocks LoS <em>unless</em> both models are within 1" of the same wall &amp; within 3" (Close Quarters!).</div>
               <div><strong>⛰️ High Ground Cover (Size 3+):</strong> If all models stand on Size 3+ terrain, they gain an <strong>Evade Roll</strong> against all lower ranged attacks!</div>
+              <div><strong>🕶️ Elevation Dead Zone &amp; Close Quarters (Part 7.1.1):</strong> A Ground model hugging within <strong>1" of a Size 3+ cliff base</strong> hides in the cliff's Dead Zone (blocks shots from atop the cliff!) — <em>EXCEPT</em> when both models are within 1" of the terrain AND within <strong>3"</strong> of each other (<strong>Close Quarters</strong> overrides Dead Zone &amp; Direct Cover!).</div>
               <div><strong>✈️ Flying Units:</strong> Ignore Full Cover &amp; terrain movement — treat their Effective Size as taller than all terrain, and they NEVER receive High Ground Evade.</div>
             </div>
           </div>
@@ -739,7 +779,7 @@
         const filteredKws = TOP_KEYWORDS.filter((k) => !q || k.kw.toLowerCase().includes(q) || k.plain.toLowerCase().includes(q) || k.ex.toLowerCase().includes(q));
         return `
           <div class="guide-step">
-            <h4>⚠️ Top 8 Rookie Mistakes (Read Once — Save Hours at the Table!)</h4>
+            <h4>⚠️ Top ${ROOKIE_MISTAKES.length} Rookie Mistakes (Read Once — Save Hours at the Table!)</h4>
             <div class="htp-mistakes-grid">
               ${ROOKIE_MISTAKES.map((m, i) => `
                 <div class="htp-mistake-card">

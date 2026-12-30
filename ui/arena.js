@@ -1584,6 +1584,14 @@
       containerEl.innerHTML = `
         <div class="dice-console-empty">
           👆 Press <strong>▶ Play</strong> above to watch the battle animate, or press <strong>⏭ Step</strong> to walk through each StarCraft TMG dice roll one step at a time (Attack → Surge → Armour → Evade → Damage).
+          <div class="dice-legend-bar" style="margin-top:6px;">
+            <span><i class="die-dot dot-hit"></i>Hit</span>
+            <span><i class="die-dot dot-prec"></i>Precision</span>
+            <span><i class="die-dot dot-save"></i>Armour Save</span>
+            <span><i class="die-dot dot-tough"></i>Tough Save</span>
+            <span><i class="die-dot dot-evade"></i>Evade Save</span>
+            <span><i class="die-dot dot-fail"></i>Miss / Fail</span>
+          </div>
         </div>
       `;
       return;
@@ -1600,8 +1608,8 @@
       const ci = activeStep.chargeInfo;
       const diceHtml = (ci.diceRolled || []).map((v) => `<span class="die-pip ${v === ci.dieUsed ? 'die-hit' : 'die-miss'}">${v}</span>`).join('');
       const narration = ci.succeeded
-        ? `⚡ <strong>${atkName}</strong> declares a <strong>Charge</strong> across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + ${ci.is2D6High ? `2D6 keep highest (<strong>${ci.dieUsed}"</strong>)` : `1D6 (<strong>${ci.dieUsed}"</strong>)`}${ci.bonus ? ` + ${ci.bonus}" Leap` : ''} + 1" ER = <strong>${ci.totalReach}"</strong>${ci.assistedAdvance ? ' (auto-closed for Assault+Charge showcase)' : ''} → <strong>SLAMMED INTO ENGAGEMENT RANGE (1")!</strong>`
-        : `💨 <strong>${atkName}</strong> charges across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + Roll <strong>${ci.dieUsed}"</strong> + 1" ER = <strong>${ci.totalReach}"</strong> — short of engagement, dashing forward to <strong>${ci.endDist}"</strong>!`;
+        ? `⚡ <strong>${atkName}</strong> declares a <strong>Charge</strong> across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + ${ci.is2D6High ? `2D6 keep highest (<strong>${ci.dieUsed}"</strong>)` : `1D6 (<strong>${ci.dieUsed}"</strong>)`}${ci.bonus ? ` + ${ci.bonus}" Leap` : ''} + 1" Engagement Range = <strong>${ci.totalReach}"</strong>${ci.assistedAdvance ? ' (auto-closed for Assault+Charge showcase)' : ''} → <strong>SLAMMED INTO CLOSE COMBAT (1")!</strong>`
+        : `💨 <strong>${atkName}</strong> charges across ${ci.startDist}"! Speed <strong>${ci.speed}"</strong> + Roll <strong>${ci.dieUsed}"</strong> + 1" Engagement Range = <strong>${ci.totalReach}"</strong> — short of engagement, dashing forward to <strong>${ci.endDist}"</strong>!`;
       containerEl.innerHTML = `
         <div class="dice-console-head">
           <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${escHtml(activeStep.weaponName)}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
@@ -1669,8 +1677,16 @@
         </div>
         <div class="pool-box">
           <div class="pool-title">3. Damage &amp; Evade (${b.finalDamageDice} Dice × ${b.ctx ? b.ctx.effDmg : 1} DMG = ${b.rawDamage})</div>
-          <div class="dice-strip">${evaHtml || `<span class="muted">${b.ctx && b.ctx.evadeEligible ? '0 dice reached Evade' : 'Evade not triggered'}</span>`}</div>
+          <div class="dice-strip">${evaHtml || `<span class="muted">${b.ctx && b.ctx.evadeEligible ? '0 dice reached Evade' : 'Not triggered (Evade only rolls in High Ground, Cover, Hidden, Burrowed, or Ability)'}</span>`}</div>
         </div>
+      </div>
+      <div class="dice-legend-bar">
+        <span><i class="die-dot dot-hit"></i>Hit</span>
+        <span><i class="die-dot dot-prec"></i>Precision</span>
+        <span><i class="die-dot dot-save"></i>Armour Save</span>
+        <span><i class="die-dot dot-tough"></i>Tough</span>
+        <span><i class="die-dot dot-evade"></i>Evade</span>
+        <span><i class="die-dot dot-fail"></i>Miss / Fail</span>
       </div>
     `;
   }

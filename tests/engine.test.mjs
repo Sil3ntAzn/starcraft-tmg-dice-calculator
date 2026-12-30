@@ -721,11 +721,11 @@ test('Faction Tactical Alert SFX & Scoreboard Career Analytics compute cleanly',
   assert.equal(stats.topMvps[0].count, 2);
 });
 
-test('Beginner Academy (How to Play) exposes all 9 chapters (incl. Judge Quiz), 18 plain-English keywords, 8 rookie mistakes & renders cleanly', () => {
+test('Beginner Academy (How to Play) exposes all 9 chapters (incl. Judge Quiz), 18 plain-English keywords, 10 rookie mistakes & renders cleanly', () => {
   const HTP = require('../ui/how-to-play.js');
   assert.equal(HTP.TABS.length, 9, 'Beginner Academy must provide all 9 guided chapters including Judge Quiz');
   assert.equal(HTP.TOP_KEYWORDS.length, 18, 'Must explain top 18 essential keywords in plain English');
-  assert.equal(HTP.ROOKIE_MISTAKES.length, 8, 'Must cover top 8 rookie mistakes');
+  assert.ok(HTP.ROOKIE_MISTAKES.length >= 10, 'Must cover top 10 rookie mistakes');
   assert.equal(HTP.JUDGE_QUIZ.length, 10, 'Tabletop Judge Quiz must include 10 official scenario questions');
   for (const q of HTP.JUDGE_QUIZ) {
     assert.ok(q.q && q.ruleRef && q.explain, 'Each quiz question needs prompt, rule citation, and explanation');
@@ -1750,6 +1750,30 @@ test('v5.0.2 Range Profile, Best Play Advisor & Sticky Objective Flip tie-handli
   const TMAP = require('../ui/tactical-map.js');
   const safeLos = TMAP.evaluate2dLos({ x: NaN, y: 10, size: 2 }, { x: 20, y: 10, size: 2 }, []);
   assert.ok(Number.isFinite(safeLos.distanceInches), 'evaluate2dLos must guard NaN coordinates');
+});
+
+test('v5.1.0 Beginner Mechanics Guides cover Charge+IMPACT, SURGE vs PIERCE, Elevation Dead Zone & Dice Color Legend', () => {
+  const HTP = require('../ui/how-to-play.js');
+  const stub = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  HTP.renderInto(stub, 'overview', {});
+  assert.ok(stub.innerHTML.includes('Quick Tour of This App'), 'Overview must explain the 4 app workspaces');
+  HTP.renderInto(stub, 'phases', {});
+  assert.ok(stub.innerHTML.includes('How Charging, IMPACT &amp; Melee Work') && stub.innerHTML.includes('2D6 keep highest'), 'Phases must include Charge & IMPACT deep-dive');
+  HTP.renderInto(stub, 'combat', {});
+  assert.ok(stub.innerHTML.includes('SURGE vs PIERCE vs CRITICAL HIT vs PRECISION'), 'Combat chapter must include SURGE vs PIERCE comparison table');
+  HTP.renderInto(stub, 'terrain', {});
+  assert.ok(stub.innerHTML.includes('Elevation Dead Zone') && stub.innerHTML.includes('Close Quarters'), 'Terrain chapter must explain Elevation Dead Zone & Close Quarters');
+  assert.ok(HTP.ROOKIE_MISTAKES.some((m) => /Siege Mode/i.test(m.wrong)) && HTP.ROOKIE_MISTAKES.some((m) => /SURGE/i.test(m.wrong)), 'Rookie Mistakes must include Siege Mode & SURGE/PIERCE pitfalls');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
+  const duel = ENGINE.runFullDuel(marine, zergling, 'shooting', { distance: 10 });
+  ARENA.loadDuel(marine, zergling, duel, { size: 'small', modelsAlive: 6 }, { size: 'small', modelsAlive: 12 }, false);
+  const consoleStub = { innerHTML: '' };
+  ARENA.renderDiceConsole(consoleStub);
+  assert.ok(consoleStub.innerHTML.includes('dice-legend-bar') && consoleStub.innerHTML.includes('Armour Save'), 'Idle Arena Dice Console must display plain-English Dice Color Legend');
+  ARENA.advanceStep();
+  ARENA.renderDiceConsole(consoleStub);
+  assert.ok(consoleStub.innerHTML.includes('dice-legend-bar') && consoleStub.innerHTML.includes('TACTICAL FEED'), 'Active Arena Dice Console step must display Tactical Feed & Dice Color Legend');
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
