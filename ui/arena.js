@@ -939,7 +939,7 @@
       const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
       const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
-      const sprPath = customPhotos[u.id] || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
+      const sprPath = (photoCache[u.id] && photoCache[u.id].src) || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
       const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
 
       return `

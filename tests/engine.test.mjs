@@ -478,4 +478,22 @@ test('Crash-free stress audit: all 59 official units run Assault, Combat & Full 
   assert.equal(typeof ARMY.loadStarterByFaction, 'function', 'Army Builder must expose 1-click loadStarterByFaction for beginners');
 });
 
+test('Arena Commander HUD & Dice Console render cleanly without ReferenceError (portraits, shields & narration)', () => {
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const hydralisk = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'hydralisk');
+  const duel = ENGINE.runFullDuel(zealot, hydralisk, 'duel', { distance: 10 });
+  ARENA.loadDuel(zealot, hydralisk, duel, { size: 'small', modelsAlive: 3 }, { size: 'small', modelsAlive: 2 }, false);
+  const hudMock = { innerHTML: '' };
+  const consoleMock = { innerHTML: '' };
+  ARENA.renderWoundsHud(hudMock);
+  assert.ok(hudMock.innerHTML.includes('hud-portrait-frame'), 'Commander HUD must render miniature portrait medallions');
+  assert.ok(hudMock.innerHTML.includes('hud-faction-protoss') && hudMock.innerHTML.includes('hud-faction-zerg'), 'Commander HUD must apply faction styling');
+  assert.ok(hudMock.innerHTML.includes('shield-fill'), 'Protoss Commander HUD must render Plasma Shield bar');
+
+  ARENA.advanceStep();
+  ARENA.renderDiceConsole(consoleMock);
+  assert.ok(consoleMock.innerHTML.includes('dice-plain-narration'), 'Dice Console must render plain-English play-by-play narration');
+  assert.ok(consoleMock.innerHTML.includes('TACTICAL FEED'), 'Dice Console must include Adjutant Tactical Feed tag');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
