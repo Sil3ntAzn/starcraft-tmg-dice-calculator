@@ -1090,8 +1090,8 @@
     if (mtxA && mtxB) {
       for (let i = 0; i < mtxA.threats.length; i++) {
         const th = mtxA.threats[i];
-        const bestA = Math.max(0, ...mtxA.rows.map((r) => (r.cells[i] ? r.cells[i].pct : 0)));
-        const bestB = Math.max(0, ...mtxB.rows.map((r) => (r.cells[i] ? r.cells[i].pct : 0)));
+        const bestA = Math.max(0, ...mtxA.rows.map((r) => (r.cells[i] ? (Number(r.cells[i].pctPool) || 0) : 0)));
+        const bestB = Math.max(0, ...mtxB.rows.map((r) => (r.cells[i] ? (Number(r.cells[i].pctPool) || 0) : 0)));
         threatDiffs.push({
           threatName: th.name,
           faction: th.faction,
@@ -1607,7 +1607,7 @@
             <div class="ab-metrics-grid" style="margin-bottom:10px;">
               <div class="metric-tile">
                 <span>🩺 List Doctor Score</span>
-                <strong>${lastAbDiff.doctorGradeA} (${lastAbDiff.doctorScoreA}) vs ${lastAbDiff.doctorGradeB} (${lastAbDiff.doctorScoreB})</strong>
+                <strong>Grade ${lastAbDiff.doctorGradeA} (${lastAbDiff.doctorScoreA}) vs Grade ${lastAbDiff.doctorGradeB} (${lastAbDiff.doctorScoreB})</strong>
                 <div class="muted" style="font-size:11px;">List A delta: <strong class="${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? 'txt-good' : 'txt-danger'}">${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? '+' : ''}${lastAbDiff.doctorScoreA - lastAbDiff.doctorScoreB} pts</strong></div>
               </div>
               <div class="metric-tile">

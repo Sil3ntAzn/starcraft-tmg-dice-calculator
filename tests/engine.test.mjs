@@ -1351,11 +1351,18 @@ test('v4.0.0 Army List A/B Tester compares List Doctor, ThriftHammer $ delta, 12
   const makeArm = (st, pfx) => ({
     id: st.id, name: st.name, faction: st.faction, mineralLimit: 1000, gasLimit: 100,
     factionCardId: st.factionCardId, tacticalCardIds: st.tacticalCardIds || [],
-    units: (st.units || []).map((u, i) => ({ uid: pfx + i, ...u })),
+    units: (st.units || []).map((u, i) => {
+      const def = UNITS_MOD.OFFICIAL_UNITS.find((x) => x.id === u.unitId || x.name.toLowerCase() === String(u.name || '').toLowerCase());
+      return { uid: pfx + i, unitId: def ? def.id : u.unitId, size: u.size || 'small', upgrades: u.upgrades || [] };
+    }),
   });
   const diff = ARMY.compareTwoArmyLists(makeArm(stT, 'a'), makeArm(stZ, 'b'), 80);
   assert.ok(diff && diff.doctorScoreA > 0 && diff.doctorScoreB > 0);
   assert.equal(diff.threatDiffs.length, 12, 'A/B diff must compare all 12 tournament threats');
+  for (const td of diff.threatDiffs) {
+    assert.ok(Number.isFinite(td.pctA) && Number.isFinite(td.pctB) && Number.isFinite(td.delta), `Threat ${td.threatName} must have finite percentages, got ${JSON.stringify(td)}`);
+  }
+  assert.ok(diff.threatDiffs.some((td) => td.pctA > 0 && td.pctB > 0), 'At least one threat must have positive kill % for both armies');
   assert.ok(diff.clashWinPctA >= 0 && diff.clashWinPctB >= 0 && (diff.clashWinPctA + diff.clashWinPctB) <= 101);
   assert.ok(Number.isFinite(diff.costDelta));
 });

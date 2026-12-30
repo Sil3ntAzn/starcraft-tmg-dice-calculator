@@ -2328,6 +2328,12 @@ body.obs-overlay-mode .mobile-bottom-nav { display: none !important; }
   display: flex; flex-direction: column; justify-content: space-between;
   padding: 14px 20px 24px;
 }
+.obs-overlay-stage[hidden] { display: none !important; }
+.obs-overlay-toolbar .btn-danger {
+  background: rgba(220, 38, 38, 0.85) !important;
+  border-color: #ef4444 !important;
+  color: #ffffff !important;
+}
 .obs-overlay-stage.overlay-bg-dark { background: radial-gradient(circle at 50% 0%, #0f172a, #020617); }
 .obs-overlay-stage.overlay-bg-chroma { background: #00b140 !important; }
 .obs-overlay-stage.overlay-bg-transparent { background: transparent !important; }

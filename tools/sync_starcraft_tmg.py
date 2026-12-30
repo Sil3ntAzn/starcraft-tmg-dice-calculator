@@ -162,11 +162,14 @@ def parse_target_num(val):
 
 
 def parse_tags_list(raw):
+    def norm_tag(x):
+        t = str(x).strip()
+        return "Armoured" if t.lower() == "armored" else t
     if isinstance(raw, list):
-        return [str(x).strip() for x in raw if str(x).strip()]
+        return [norm_tag(x) for x in raw if str(x).strip()]
     if not raw:
         return []
-    return [t.strip() for t in re.split(r"[,•|]+", str(raw)) if t.strip() and t.strip() != "-"]
+    return [norm_tag(t) for t in re.split(r"[,•|]+", str(raw)) if t.strip() and t.strip() != "-"]
 
 
 def parse_range_val(raw):

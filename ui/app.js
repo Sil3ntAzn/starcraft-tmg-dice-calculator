@@ -2941,6 +2941,8 @@
         () => {
           obsOverlayActive = false;
           host.hidden = true;
+          host.innerHTML = '';
+          host.className = 'obs-overlay-stage';
           document.body.classList.remove('obs-overlay-mode');
           switchView('scoreboard');
         },
