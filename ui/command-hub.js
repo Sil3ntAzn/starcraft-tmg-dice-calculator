@@ -785,24 +785,67 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 
-    const rangedPool = units.filter((u) => (u.weapons || []).some((w) => w.phase === 'assault') && u.small && u.small.cost > 0);
-    const defPool = units.filter((u) => u.small && u.small.cost > 0 && !(E.isFlyingUnit && E.isFlyingUnit(u)));
-    if (rangedPool.length < 4 || !defPool.length) return null;
+    const defPool = units.filter((u) => {
+      if (!u.small || u.small.cost <= 0) return false;
+      if (E.isFlyingUnit && E.isFlyingUnit(u)) return false;
+      const totalHpPool = (Number(u.small.models) || 1) * (Number(u.stats && u.stats.hp) || 1) + (Number(u.stats && u.stats.shield) || 0);
+      return totalHpPool >= 8;
+    });
+    if (!defPool.length) return null;
 
     const defender = defPool[Math.floor(nextRand() * defPool.length)];
     const dist = [8, 10, 12][Math.floor(nextRand() * 3)];
 
-    const shuffled = [...rangedPool].sort(() => nextRand() - 0.5);
-    const picks = [];
-    for (const cand of shuffled) {
-      if (cand.id === defender.id) continue;
-      if (picks.length < 4) picks.push(cand);
-      else break;
+    const estimateExpectedVolleyDmg = (u) => {
+      const strips = E.computeD6ProbStrips ? E.computeD6ProbStrips(u, defender, 'shooting', { distance: dist }) : [];
+      const defPoolHp = (Number(defender.small && defender.small.models) || 1) * (Number(defender.stats && defender.stats.hp) || 1) + (Number(defender.stats && defender.stats.shield) || 0);
+      let totalExp = 0;
+      for (const s of strips) {
+        if (!s.eligible || s.totalDice <= 0) continue;
+        const rawHits = s.totalDice * s.hitProb;
+        const expHits = Math.min(s.totalDice, rawHits + Math.min(s.totalDice - rawHits, s.effPrecision || 0));
+        const rawBypass = (s.expectedSurge || 0) + (s.effCrit || 0);
+        const bypass = Math.min(expHits, Math.max(0, rawBypass - (s.effDodge || 0)));
+        const armPool = Math.max(0, expHits - bypass);
+        const armFail = Math.max(0, armPool * (1 - s.armorSaveProb) - (s.effTough || 0));
+        let unsaved = bypass + armFail;
+        if (s.evadeEligible && s.effEvadeTN != null) {
+          unsaved *= (1 - (7 - s.effEvadeTN) / 6);
+        }
+        totalExp += unsaved * s.effDmg;
+      }
+      return Math.min(defPoolHp, totalExp);
+    };
+
+    const eligible = units
+      .filter((u) => u.id !== defender.id && u.small && u.small.cost > 0)
+      .map((u) => ({ unit: u, estDmg: estimateExpectedVolleyDmg(u) }))
+      .filter((x) => x.estDmg >= 0.4);
+    if (eligible.length < 4) return null;
+
+    // Deterministic Fisher-Yates draws (zero Math.random()) to pick 4 distinct options with a clear unambiguous #1 winner!
+    let bestPicks = null;
+    let bestMargin = -1;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const pool = eligible.slice();
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(nextRand() * (i + 1));
+        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      const cand = pool.slice(0, 4);
+      const sortedEst = cand.slice().sort((a, b) => b.estDmg - a.estDmg);
+      const margin = sortedEst[0].estDmg - sortedEst[1].estDmg;
+      const ratio = sortedEst[0].estDmg / Math.max(0.1, sortedEst[1].estDmg);
+      if (sortedEst[0].estDmg >= 2.0 && margin > bestMargin) {
+        bestMargin = margin;
+        bestPicks = cand.map((x) => x.unit);
+      }
+      if (sortedEst[0].estDmg >= 2.5 && margin >= 2.0 && ratio >= 1.30) break;
     }
-    if (picks.length < 4) return null;
+    const picks = bestPicks || eligible.slice(0, 4).map((x) => x.unit);
 
     const scored = picks.map((u, idx) => {
-      const sim = E.runMonteCarlo(u, defender, 'shooting', { distance: dist }, 450);
+      const sim = E.runMonteCarlo(u, defender, 'shooting', { distance: dist }, 750);
       return { idx, unit: u, avgDamage: sim.avgDamage, avgKills: sim.avgKills, wipePct: Math.round(sim.wipeProb * 100) };
     });
     scored.sort((a, b) => (b.avgDamage - a.avgDamage) || (b.avgKills - a.avgKills));

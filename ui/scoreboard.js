@@ -325,6 +325,7 @@
           p3: { ...state.p3, ...(parsed.p3 || {}) },
           p4: { ...state.p4, ...(parsed.p4 || {}) },
           mode: parsed.mode === '2v2' ? '2v2' : '1v1',
+          timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
         };
       }
     } catch { /* ignore */ }
@@ -1197,6 +1198,8 @@
       if (state.p3) { state.p3.supplyOnBoard = 0; state.p3.resource = 2; }
       if (state.p4) { state.p4.supplyOnBoard = 0; state.p4.resource = 2; }
       state.priorityResult = null;
+      state.timeline = [];
+      state.mvpUnit = '';
       for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const c of (state.p1.cards || [])) c.exhausted = false;

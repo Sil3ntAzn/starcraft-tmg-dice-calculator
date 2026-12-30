@@ -25,6 +25,23 @@
     return (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
   }
 
+  function sanitizeRoa(raw, fallback) {
+    const fb = String(fallback || '1').trim() || '1';
+    const s = String(raw == null ? '' : raw).trim().toUpperCase();
+    if (!s) return fb;
+    if (s === 'BT' || s === 'FT' || s === 'D3' || s === 'D6') return s;
+    const tpl = s.match(/^(BT|FT)\s*\+\s*(\d+)$/);
+    if (tpl) {
+      const bonus = Math.max(0, Math.min(12, parseInt(tpl[2], 10)));
+      return bonus > 0 ? `${tpl[1]}+${bonus}` : tpl[1];
+    }
+    if (/^-?\d+(\.\d+)?$/.test(s)) {
+      const n = Math.round(Number(s));
+      if (Number.isFinite(n)) return String(Math.max(1, Math.min(24, n)));
+    }
+    return fb;
+  }
+
   /**
    * Builds a deep-cloned "What-If" patched copy of a unit without mutating official data.
    */
@@ -60,7 +77,7 @@
     if (clone.weapons && clone.weapons.length) {
       const wIdx = Math.max(0, Math.min(clone.weapons.length - 1, Number(p.weaponIdx) || 0));
       const w = clone.weapons[wIdx];
-      if (p.roa != null && String(p.roa).trim() !== '') w.roa = String(p.roa).trim();
+      if (p.roa != null && String(p.roa).trim() !== '') w.roa = sanitizeRoa(p.roa, w.roa);
       if (p.hit != null) {
         const h = Math.max(2, Math.min(6, Math.round(Number(p.hit) || 3)));
         w.hit = h;
@@ -353,7 +370,7 @@
           }
           render();
         });
-        onEl('blRoa', 'change', (e) => { draft.roa = e.target.value.trim() || '1'; render(); });
+        onEl('blRoa', 'change', (e) => { draft.roa = sanitizeRoa(e.target.value, wSel ? wSel.roa : '1'); render(); });
         onEl('blHit', 'change', (e) => { draft.hit = Number(e.target.value) || 3; render(); });
         onEl('blDmg', 'change', (e) => { draft.dmg = Math.max(1, Math.min(12, Number(e.target.value) || 1)); render(); });
         onEl('blSDie', 'change', (e) => { draft.surgeDice = e.target.value; render(); });

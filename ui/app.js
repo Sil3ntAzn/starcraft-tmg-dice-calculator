@@ -2404,7 +2404,11 @@
     if (!uA || !uB) return;
     const aO = { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(uA, appState.aOpts) };
     const bO = { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(uB, appState.bOpts) };
-    const spec = buildMatchupCardSpec(uA, uB, aO, bO, lastSim, lastWinRate, appState.distance, appState.combatMode);
+    const act = getActiveCombatants(uA, uB, aO, bO);
+    const wrForCard = (lastWinRate && act.bAtk)
+      ? { ...lastWinRate, winRateA: lastWinRate.winRateB, winRateB: lastWinRate.winRateA }
+      : lastWinRate;
+    const spec = buildMatchupCardSpec(act.atkUnit, act.defUnit, act.atkOpts, act.defOpts, lastSim, wrForCard, appState.distance, appState.combatMode);
 
     const [imgA, imgB] = await Promise.all([
       loadSpriteImageSafe(spec.attacker.spritePath),

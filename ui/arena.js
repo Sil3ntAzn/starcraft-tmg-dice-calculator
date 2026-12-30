@@ -145,8 +145,9 @@
 
   function setDistance(d) {
     const val = Math.max(0, Math.min(24, Math.round(Number(d) || 0)));
+    const changed = val !== distanceInches;
     distanceInches = val;
-    if (stepIdx < 0) {
+    if (stepIdx < 0 || changed) {
       liveDist = val;
       chargeProgressA = 0;
       chargeProgressB = 0;
@@ -195,6 +196,10 @@
         const nextDist = Math.round(frac * 24);
         if (nextDist !== distanceInches) {
           distanceInches = nextDist;
+          liveDist = nextDist;
+          chargeProgressA = 0;
+          chargeProgressB = 0;
+          chargeAnim = null;
           if (onDistanceChange) onDistanceChange(nextDist);
         }
         return;
@@ -444,11 +449,14 @@
     if (step.phase === 'charge') {
       const ci = step.chargeInfo || {};
       const startD = Math.max(1, Number(distanceInches) || 10);
+      const stepStartD = Math.max(1, Number(ci.startDist != null ? ci.startDist : (liveDist != null ? liveDist : startD)));
       const endD = Math.max(1, Number(ci.endDist != null ? ci.endDist : (step.distanceAfter || 1)));
-      const targetFrac = startD > 1 ? Math.max(0, Math.min(1, (startD - endD) / Math.max(1, startD - 1))) : 1;
+      const deltaFrac = startD > 1 ? Math.max(0, Math.min(1, (stepStartD - endD) / Math.max(1, startD - 1))) : 1;
       const otherFrac = isA ? chargeProgressB : chargeProgressA;
-      const clampedTo = Math.max(0, Math.min(1 - otherFrac, targetFrac));
       const fromFrac = isA ? chargeProgressA : chargeProgressB;
+      const clampedTo = ci.succeeded
+        ? Math.max(fromFrac, 1 - otherFrac)
+        : Math.max(fromFrac, Math.min(1 - otherFrac, fromFrac + deltaFrac));
 
       chargeAnim = {
         side: isA ? 'A' : 'B',
@@ -1002,12 +1010,13 @@
     }
     c.stroke();
 
-    // Unit A range bracket markers along bottom floor (Charge / Base / Long)
+    // Active attacker range bracket markers along bottom floor (Charge / Base / Long)
     if (rp && dist > 0) {
       const pxPerInch = span / dist;
       const drawBracketDot = (inchVal, col, tag) => {
         if (!inchVal || inchVal <= 0 || inchVal > dist + 3) return;
-        const bx = Math.min(W - 22, x1 + inchVal * pxPerInch);
+        const rawBx = isBAtk ? (x2 - inchVal * pxPerInch) : (x1 + inchVal * pxPerInch);
+        const bx = Math.max(22, Math.min(W - 22, rawBx));
         c.fillStyle = col;
         c.beginPath();
         c.arc(bx, yLine, 3.2, 0, Math.PI * 2);

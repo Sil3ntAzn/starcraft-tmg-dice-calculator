@@ -1507,8 +1507,9 @@
 
   function getEffectiveSpeed(unit, opts, modelsAlive) {
     if (!unit || !unit.stats) return 0;
-    if (String(unit.stats.speedRaw || '').trim() === '-' || Number(unit.stats.speed) <= 0) return 0;
     const o = opts || {};
+    if (o.siegeMode) return 0; // Deployed Siege Mode units are immobile and cannot Charge
+    if (String(unit.stats.speedRaw || '').trim() === '-' || Number(unit.stats.speed) <= 0) return 0;
     const mAlive = modelsAlive != null ? modelsAlive : (o.modelsAlive != null ? o.modelsAlive : (unit.small ? unit.small.models : 1));
     let spd = (mAlive === 1 && unit.stats.speedSingle && unit.stats.speedSingle > 0)
       ? Number(unit.stats.speedSingle)
@@ -2729,7 +2730,10 @@
     const defOpts = defenderOpts || {};
     const initDef = createInitialSquadState(defender, defOpts);
     const defSupBefore = getCurrentSupply(defender, initDef.modelsAlive);
-    const attackerBoardSupply = Math.max(0, Number(o.attackerBoardSupply != null ? o.attackerBoardSupply : 1));
+    const rawAttSup = Number(o.attackerBoardSupply);
+    const attackerBoardSupply = (o.attackerBoardSupply != null && Number.isFinite(rawAttSup))
+      ? Math.max(0, Math.round(rawAttSup))
+      : 1;
     const defenderControls = o.defenderControls !== false; // Sticky by default
     const specs = (attackersSpec || []).filter((s) => s && s.unit);
 

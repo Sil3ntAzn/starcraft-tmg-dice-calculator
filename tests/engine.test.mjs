@@ -1645,4 +1645,43 @@ test('v5.0.0 Scoreboard Match Timeline, Battle Report Markdown & PNG Export API 
   assert.equal(typeof SCOREBOARD.exportBattleReportPng, 'function');
 });
 
+test('v5.0.1 Stress Hardening: Sieged Tank immobility, Objective Flip NaN guard, Balance Lab RoA clamp & Daily Puzzle separation', () => {
+  const LAB = require('../ui/balance-lab.js');
+  const tank = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'siege_tank');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+
+  // 1. Deployed Siege Tank must have 0 Speed and NEVER emit a charge step
+  assert.equal(ENGINE.getEffectiveSpeed(tank, { siegeMode: true }, 1), 0, 'Sieged Tank must be immobile (Speed 0)');
+  const siegeDuel = ENGINE.runFullDuel(tank, marine, 'both', { distance: 10, aOpts: { siegeMode: true }, firstStrike: 'A' });
+  assert.equal(siegeDuel.steps.some((s) => s.attackerSide === 'A' && s.phase === 'charge'), false, 'Sieged Tank must NEVER charge');
+
+  // 2. Sticky Objective Flip must survive NaN / negative attackerBoardSupply cleanly
+  const nanFlip = ENGINE.computeObjectiveFlipOdds(
+    [{ unit: marine, mode: 'assault', opts: { size: 'small', modelsAlive: 6 } }],
+    immortal, { size: 'small', modelsAlive: 1 },
+    { distance: 10, attackerBoardSupply: Number.NaN }, 250
+  );
+  assert.equal(nanFlip.attackerBoardSupply, 1, 'NaN attackerBoardSupply must fall back safely to 1');
+  assert.ok(Number.isFinite(nanFlip.stealProbPct) && Number.isFinite(nanFlip.avgDefSupAfter));
+
+  // 3. Balance Lab must clamp extreme RoA ("999" -> "24") and reject garbage ("abc" -> fallback)
+  const clamped = LAB.buildPatchedUnit(marine, { roa: '999' });
+  assert.equal(clamped.weapons[0].roa, '24', 'Numeric RoA must clamp strictly to 24');
+  const rejected = LAB.buildPatchedUnit(marine, { roa: 'not-a-number' });
+  assert.equal(rejected.weapons[0].roa, marine.weapons[0].roa, 'Garbage RoA must preserve weapon fallback');
+  const tplClamped = LAB.buildPatchedUnit(marine, { roa: 'BT+99' });
+  assert.equal(tplClamped.weapons[0].roa, 'BT+12', 'Template bonus must clamp to BT+12');
+
+  // 4. 30 consecutive Daily Koprulu Puzzles must be deterministic, non-zero & clearly separated
+  for (let day = 1; day <= 30; day++) {
+    const ds = `2026-07-${String(day).padStart(2, '0')}`;
+    const p1 = CMD_HUB.generateDailyPuzzle(ds);
+    const p2 = CMD_HUB.generateDailyPuzzle(ds);
+    assert.ok(p1 && p2, `Daily puzzle failed for ${ds}`);
+    assert.equal(p1.options.join('|'), p2.options.join('|'), `Daily puzzle options must be deterministic on ${ds}`);
+    assert.ok(p1.breakdown[0].avgDamage >= 1.0, `Daily puzzle winner had low damage (${p1.breakdown[0].avgDamage}) on ${ds}`);
+  }
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
