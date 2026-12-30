@@ -485,10 +485,15 @@
               const tier = (row.size === 'large' && u.large) ? u.large : u.small;
               const stage = paintProgress[row.uid] || 'Unbuilt';
               const price = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, tier.models) : null;
+              const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+              const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
               return `
                 <div class="roster-unit-card">
                   <div class="roster-mini-head">
-                    <strong>${esc(u.name)} <span class="tag-pill">${esc(u.unitType)}</span></strong>
+                    <div class="inline-controls">
+                      ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="mini-sprite-icon" loading="lazy" />` : ''}
+                      <strong>${esc(u.name)} <span class="tag-pill">${esc(u.unitType)}</span> <span class="base-size-pill">⭕ ${esc(baseStr)}</span></strong>
+                    </div>
                     <span>${tier.models}m · ${tier.supply} Sup · ${tier.cost} Min</span>
                   </div>
                   <div class="stat-strip-6">
@@ -540,17 +545,26 @@
           <div class="catalog-grid">
             ${units.map((u) => {
               const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
+              const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+              const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
               return `
                 <div class="catalog-card">
                   <div class="catalog-card-head">
                     <div>
                       <span class="faction-pill faction-${u.faction.toLowerCase()}">${esc(u.faction)}</span>
                       <span class="tag-pill">${esc(u.unitType)}</span>
+                      <span class="base-size-pill">⭕ ${esc(baseStr)}</span>
                       ${u.unique ? '<span class="unique-pill">UNIQUE</span>' : ''}
                     </div>
                     <strong class="mineral-cost">${u.small.cost}${u.large ? ` / ${u.large.cost}` : ''} Min</strong>
                   </div>
-                  <h4 style="margin:6px 0 4px;">${esc(u.name)}</h4>
+                  <div class="catalog-sprite-row">
+                    ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="catalog-sprite-img" loading="lazy" />` : ''}
+                    <div>
+                      <h4 style="margin:4px 0;">${esc(u.name)}</h4>
+                      <div class="muted" style="font-size:11.5px;">${esc((u.tags || []).join(' · '))}</div>
+                    </div>
+                  </div>
                   <div class="stat-strip-6">
                     <span>SHLD <b>${esc(u.stats.shieldRaw)}</b></span>
                     <span>SPD <b>${esc(u.stats.speedRaw)}</b></span>
@@ -559,7 +573,6 @@
                     <span>HP <b>${u.stats.hp}</b></span>
                     <span>SIZ <b>${esc(u.stats.sizeRaw)}</b></span>
                   </div>
-                  <div class="muted" style="font-size:11.5px;margin:4px 0;">${esc((u.tags || []).join(' · '))}</div>
                   ${pr ? `<div class="th-inline-pill">💰 $${pr.price.toFixed(2)} <span class="muted">(MSRP $${pr.msrp.toFixed(2)}${pr.pctOff ? `, -${pr.pctOff}%` : ''})</span></div>` : '<div class="th-inline-pill muted">📦 Wave 3/4 Upcoming / Summon</div>'}
                   <div class="catalog-actions">
                     <button type="button" class="btn btn-xs" data-send-arena-a="${esc(u.id)}">⚔️ Load Unit A</button>
@@ -709,14 +722,19 @@
               <div class="unit-picker-list">
                 ${facUnits.map((u) => {
                   const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
+                  const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+                  const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
                   return `
                     <div class="unit-picker-row">
-                      <div class="unit-picker-info">
-                        <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span>${u.unique ? ' <span class="unique-pill">UNIQUE</span>' : ''}
-                        <div class="muted" style="font-size:11.5px;">
-                          Small: ${u.small.models}m / ${u.small.supply} Sup / <strong>${u.small.cost} Min</strong>
-                          ${u.large ? ` · Large: ${u.large.models}m / ${u.large.supply} Sup / <strong>${u.large.cost} Min</strong>` : ''}
-                          ${pr ? ` · 💰 $${pr.price.toFixed(2)}` : ''}
+                      <div class="inline-controls">
+                        ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="mini-sprite-icon" loading="lazy" />` : ''}
+                        <div class="unit-picker-info">
+                          <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span> <span class="base-size-pill">⭕ ${esc(baseStr)}</span>${u.unique ? ' <span class="unique-pill">UNIQUE</span>' : ''}
+                          <div class="muted" style="font-size:11.5px;">
+                            Small: ${u.small.models}m / ${u.small.supply} Sup / <strong>${u.small.cost} Min</strong>
+                            ${u.large ? ` · Large: ${u.large.models}m / ${u.large.supply} Sup / <strong>${u.large.cost} Min</strong>` : ''}
+                            ${pr ? ` · 💰 $${pr.price.toFixed(2)}` : ''}
+                          </div>
                         </div>
                       </div>
                       <button type="button" class="btn btn-xs btn-primary" data-ab-add-unit="${esc(u.id)}">+ Add</button>
@@ -742,14 +760,19 @@
                 const tier = (row.size === 'large' && u.large) ? u.large : u.small;
                 const allUpgrades = [...(u.weaponUpgrades || []), ...(u.abilityUpgrades || [])];
                 const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, tier.models) : null;
+                const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+                const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
                 const stage = paintProgress[row.uid] || 'Unbuilt';
                 return `
                   <div class="roster-entry-card">
                     <div class="roster-entry-top">
-                      <div>
-                        <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span>
-                        <span class="muted"> · ${tier.models}m · ${tier.supply} Sup · <strong>${tier.cost} Min</strong></span>
-                        ${pr ? ` · <a class="th-link-mini" href="${esc(pr.url)}" target="_blank" rel="noopener">💰 $${pr.totalPrice.toFixed(2)} (${pr.boxes} box${pr.boxes > 1 ? 'es' : ''})</a>` : ''}
+                      <div class="inline-controls">
+                        ${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" class="mini-sprite-icon" loading="lazy" />` : ''}
+                        <div>
+                          <strong>${esc(u.name)}</strong> <span class="tag-pill">${esc(u.unitType)}</span> <span class="base-size-pill">⭕ ${esc(baseStr)}</span>
+                          <span class="muted"> · ${tier.models}m · ${tier.supply} Sup · <strong>${tier.cost} Min</strong></span>
+                          ${pr ? ` · <a class="th-link-mini" href="${esc(pr.url)}" target="_blank" rel="noopener">💰 $${pr.totalPrice.toFixed(2)} (${pr.boxes} box${pr.boxes > 1 ? 'es' : ''})</a>` : ''}
+                        </div>
                       </div>
                       <div class="inline-controls">
                         ${u.large ? `

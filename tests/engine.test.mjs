@@ -6,6 +6,9 @@
  * Army Builder validation & Seed Codec, ThriftHammer Starter-Set Optimizer, Live Sync & QR!
  */
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -15,7 +18,9 @@ const RULES_MOD = require('../data/sc-rules.js');
 const MAPS_MOD = require('../data/sc-missions-maps.js');
 const COMM_MOD = require('../data/sc-community.js');
 const PRICES_MOD = require('../data/sc-prices-thrifthammer.js');
+const MODELS_MOD = require('../data/sc-unit-models.js');
 const ENGINE = require('../engine/sc-dice-engine.js');
+const ARENA = require('../ui/arena.js');
 const LIVE_SYNC = require('../ui/live-sync.js');
 const QR = require('../ui/qr.js');
 const ARMY = require('../ui/army-builder.js');
@@ -27,6 +32,7 @@ globalThis.SCTMG_RULES = RULES_MOD;
 globalThis.SCTMG_MISSIONS_MAPS = MAPS_MOD;
 globalThis.SCTMG_COMMUNITY = COMM_MOD;
 globalThis.SCTMG_PRICES = PRICES_MOD;
+globalThis.SCTMG_MODELS = MODELS_MOD;
 globalThis.SCTMG_ENGINE = ENGINE;
 
 let passed = 0;
@@ -297,6 +303,42 @@ test('Live Sync MQTT codec, Room Codes & Organised Play Priority Tiebreaker work
 test('Offline ISO QR Code generator renders valid SVG matrix', () => {
   const svg = QR.renderSvg('https://sc.starcraft-tmg.com/?room=KOPR-42', 180);
   assert.ok(svg.startsWith('<svg') && svg.includes('<rect') && svg.endsWith('</svg>'));
+});
+
+test('All 59 official units (+ Siege Mode = 60 sprites) have unique HD-2D PNGs (0 duplicates) & official Base Sizes', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1')), '..');
+  const hashes = new Set();
+  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
+    const meta = MODELS_MOD.getModelMeta(u);
+    assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta / base size for ${u.id}`);
+    const abs = path.join(rootDir, meta.sprite);
+    assert.ok(fs.existsSync(abs), `Missing HD-2D sprite PNG on disk: ${meta.sprite}`);
+    const buf = fs.readFileSync(abs);
+    assert.ok(buf.length > 5000, `Sprite too small: ${meta.sprite}`);
+    // Verify PNG header & uniform 256px height
+    assert.equal(buf.readUInt32BE(20), 256, `Sprite ${meta.sprite} height must be 256px`);
+    hashes.add(crypto.createHash('md5').update(buf).digest('hex'));
+  }
+  // Verify Siege Tank Deployed Siege Mode swap sprite
+  const siegeMeta = MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true });
+  assert.equal(siegeMeta.sprite, 'assets/sprites/siege_tank_siege_mode.png');
+  const siegeBuf = fs.readFileSync(path.join(rootDir, siegeMeta.sprite));
+  hashes.add(crypto.createHash('md5').update(siegeBuf).digest('hex'));
+  assert.equal(hashes.size, 60, `Expected 60 unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
+});
+
+test('Weapon & Ability VFX classifier matches animations to guns, blades, storms, flames & artillery', () => {
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Perdition Flamethrower', phase: 'assault' }, { id: 'firebat', faction: 'Terran' }).kind, 'flamethrower');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Shock Cannon', phase: 'assault' }, { id: 'siege_tank', faction: 'Terran' }).kind, 'artillery_blast');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Psi Blades', phase: 'combat' }, { id: 'zealot', faction: 'Protoss' }).kind, 'psi_blade_melee');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Warp Blade', phase: 'combat' }, { id: 'zeratul', faction: 'Protoss' }).color, '#22c55e');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Psi Blades', phase: 'combat' }, { id: 'alarak', faction: 'Protoss' }).color, '#ef4444');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Psionic Storm', phase: 'assault' }, { id: 'high_templar', faction: 'Protoss' }).kind, 'psionic_storm');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Needle Spines', phase: 'assault' }, { id: 'hydralisk', faction: 'Zerg' }).kind, 'needle_spines');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Acid Saliva', phase: 'assault' }, { id: 'roach', faction: 'Zerg' }).kind, 'acid_spit');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Claws', phase: 'combat' }, { id: 'zergling', faction: 'Zerg' }).kind, 'claw_pounce');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'IMPACT (3) 4+', phase: 'impact' }, { id: 'zealot', faction: 'Protoss' }).kind, 'impact_charge');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'C-14 rifle', phase: 'assault' }, { id: 'marine', faction: 'Terran' }).kind, 'gauss_burst');
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

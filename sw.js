@@ -2,7 +2,8 @@
  * StarCraft TMG — Offline-First Progressive Web App Service Worker
  * Network-First for core app & data files so real-time updates apply immediately while staying 100% offline-capable.
  */
-const CACHE_NAME = 'sctmg-arena-v1-202612300219';
+const CACHE_NAME = 'sctmg-arena-v110-20261230';
+const SPRITE_CACHE_NAME = 'sctmg-sprites-v110';
 
 const CORE_ASSETS = [
   './',
@@ -18,6 +19,7 @@ const CORE_ASSETS = [
   './data/sc-missions-maps.js',
   './data/sc-community.js',
   './data/sc-prices-thrifthammer.js',
+  './data/sc-unit-models.js',
   './engine/sc-dice-engine.js',
   './ui/live-feed.js',
   './ui/sfx.js',
@@ -43,7 +45,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== SPRITE_CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -54,6 +56,23 @@ self.addEventListener('fetch', (event) => {
   let url;
   try { url = new URL(req.url); } catch { return; }
   if (url.origin !== self.location.origin) return;
+
+  // Cache-first persistent offline storage for all 60 bespoke HD-2D sprites & icons
+  if (url.pathname.includes('/assets/sprites/') || url.pathname.includes('/assets/icons/')) {
+    event.respondWith(
+      caches.match(req, { ignoreSearch: true }).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((resp) => {
+          if (resp && resp.ok) {
+            const cp = resp.clone();
+            caches.open(SPRITE_CACHE_NAME).then((c) => c.put(url.origin + url.pathname, cp)).catch(() => {});
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
 
   if (req.mode === 'navigate') {
     event.respondWith(

@@ -260,32 +260,40 @@
     const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(unit.id, opts.modelsAlive) : null;
     const allUpgrades = [...(unit.weaponUpgrades || []), ...(unit.abilityUpgrades || [])];
     const hasSiege = (unit.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
+    const sprPath = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : '';
+    const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(unit, opts) : '32mm';
 
     host.innerHTML = `
-      <div class="unit-selector-row">
-        <select class="input-full unit-sel" data-side-unit="${side}" aria-label="Select Unit ${side}">
-          ${Object.entries(byFac).map(([fac, list]) => `
-            <optgroup label="${fac} (${list.length})">
-              ${list.map((u) => `<option value="${esc(u.id)}" ${u.id === unit.id ? 'selected' : ''}>${esc(u.name)} (${u.unitType} · ${u.small.cost} Min)</option>`).join('')}
-            </optgroup>
-          `).join('')}
-        </select>
-        ${unit.large ? `
-          <div class="tab-strip">
-            <button type="button" class="tab-btn ${opts.size === 'small' ? 'active' : ''}" data-side-size="${side}|small">S (${unit.small.models})</button>
-            <button type="button" class="tab-btn ${opts.size === 'large' ? 'active' : ''}" data-side-size="${side}|large">L (${unit.large.models})</button>
-          </div>` : ''}
-      </div>
+      <div class="unit-hero-header">
+        ${sprPath ? `<div class="unit-sprite-thumb-box"><img src="${esc(sprPath)}" alt="${esc(unit.name)} HD-2D miniature" class="unit-sprite-thumb" loading="lazy" /></div>` : ''}
+        <div class="unit-hero-controls">
+          <div class="unit-selector-row">
+            <select class="input-full unit-sel" data-side-unit="${side}" aria-label="Select Unit ${side}">
+              ${Object.entries(byFac).map(([fac, list]) => `
+                <optgroup label="${fac} (${list.length})">
+                  ${list.map((u) => `<option value="${esc(u.id)}" ${u.id === unit.id ? 'selected' : ''}>${esc(u.name)} (${u.unitType} · ${u.small.cost} Min)</option>`).join('')}
+                </optgroup>
+              `).join('')}
+            </select>
+            ${unit.large ? `
+              <div class="tab-strip">
+                <button type="button" class="tab-btn ${opts.size === 'small' ? 'active' : ''}" data-side-size="${side}|small">S (${unit.small.models})</button>
+                <button type="button" class="tab-btn ${opts.size === 'large' ? 'active' : ''}" data-side-size="${side}|large">L (${unit.large.models})</button>
+              </div>` : ''}
+          </div>
 
-      <div class="unit-meta-row">
-        <span class="faction-pill faction-${unit.faction.toLowerCase()}">${esc(unit.faction)}</span>
-        <span class="tag-pill">${esc(unit.unitType)}</span>
-        <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
-        <span>💎 <strong>${curMin}</strong> Min</span>
-        <span>📦 <strong>${curSup}</strong> Sup</span>
-        <label class="btn btn-xs photo-upload-lbl" title="Upload photo of your painted miniature to show in the HD-2D Arena!">
-          📸 Photo <input type="file" accept="image/*" data-side-photo="${side}" hidden />
-        </label>
+          <div class="unit-meta-row">
+            <span class="faction-pill faction-${unit.faction.toLowerCase()}">${esc(unit.faction)}</span>
+            <span class="tag-pill">${esc(unit.unitType)}</span>
+            <span class="base-size-pill" title="Official Archon Studio Base Size (5×2mm magnet slot under base)">⭕ ${esc(baseStr)} Base</span>
+            <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
+            <span>💎 <strong>${curMin}</strong> Min</span>
+            <span>📦 <strong>${curSup}</strong> Sup</span>
+            <label class="btn btn-xs photo-upload-lbl" title="Upload photo of your own painted miniature to show in the HD-2D Arena!">
+              📸 Photo <input type="file" accept="image/*" data-side-photo="${side}" hidden />
+            </label>
+          </div>
+        </div>
       </div>
 
       ${pr ? `
@@ -880,23 +888,174 @@
     openModal('shareModal');
   }
 
-  function openNewcomerModal() {
-    document.getElementById('guideModalBody').innerHTML = `
-      <div class="guide-cards">
-        <div class="guide-step">
-          <h4>1️⃣ How StarCraft TMG Combat Works (Three-Pool Dice System)</h4>
-          <p>Every attack moves standard D6 dice through three pools: <strong>Attack Pool</strong> (Roll RoA dice ≥ Hit, plus a colored <strong>Surge Die</strong>) → <strong>Armour Pool</strong> (if target's Combat Tag matches weapon Surge, Surge Die dice immediately bypass Armour straight to Damage!) → <strong>Damage Pool</strong> (only eligible defenders roll <strong>Evade</strong>, such as High Ground, Burrowed, Hidden, or Engaged vs Ranged).</p>
+  const TOUR_STEPS = [
+    { view: 'arena', selector: '.arena-card', title: '1 / 7 · HD-2D Koprulu Battlefield Arena', text: 'Watch all 59 unique StarCraft TMG units fight in real time with weapon-matched VFX (Gauss bursts, Siege artillery blasts, Psi Blades, Psionic Storm, Acid Spit & Flamethrowers), proportional official base sizes, and live Three-Pool D6 + Surge dice rolls!' },
+    { view: 'arena', selector: '#arenaPhaseSwitcher', title: '2 / 7 · 7 Combat Modes & Engagement Distance', text: 'Test Full Duels, Assault-only gunfights, Close Combat brawls, Assault → Charge (+ IMPACT) → Combat, or Shoot to Wipe. Drag the Distance slider to auto-check Burst Fire, Long Range (-1 Hit), and Hidden (4")!' },
+    { view: 'arena', selector: '.matchup-grid', title: '3 / 7 · Official Unit Cards, Base Sizes & ThriftHammer Prices', text: 'Pick any Terran, Zerg, or Protoss unit, inspect its official Archon Studio Base Size (32mm–150mm), toggle Small/Large squad sizes, equip Card Upgrades, flip Siege Mode / High Ground / Burrowed, and see live US street prices & multi-retailer deals from ThriftHammer.com!' },
+    { view: 'arena', selector: '#analyticsDeckTabs', title: '4 / 7 · 9-Tab Deep-Dive Mathhammer Analytics', text: 'Switch across D6 & Surge face strips, 8,000-trial probability charts, Three-Pool Funnel & Dynamic Supply drop, 7-Profile Target Benchmarks, 2–3v1 Focus Fire, Upgrade Comparisons, 3-Round Attrition, Resource ROI, and Charge Odds!' },
+    { view: 'army', selector: '#armyBuilderRoot', title: '5 / 7 · Command Center Army Builder & Starter Optimizer', text: 'Muster legal StarCraft TMG forces with Minerals, 10% Vespene Gas, Faction + Tactical Cards, and 5 Army Slots (Hero/Core/Elite/Support/Air). See exact ThriftHammer buy cost AND how much a Faction Starter Set saves you!' },
+    { view: 'map', selector: '#tacticalMapRoot', title: '6 / 7 · Tools of War: Maps, Deployments & Missions', text: 'Browse all 14 official Missions, 14 Deployment Maps, and 59 approved Battlefield Maps, or design custom 36"×36" / 54"×36" / 72"×36" layouts with High Ground, Grass, Creep Tumors, 3" Control Rings, 6" Zone of Influence & Inch Ruler!' },
+    { view: 'scoreboard', selector: '#scoreboardRoot', title: '7 / 7 · Live 4-Phase Game-Day Scoreboard & Phone Sync', text: 'Play real tabletop games step-by-step across all 4 official phases (Movement, Assault, Combat, Scoring & Cleanup), track Dynamic Supply Pool, First-to-Pass initiative, Sticky Mission Markers, Organised Play Priority, Three-Pool Dice Tray, and QR Phone-to-Phone Sync!' },
+  ];
+
+  let tourIdx = -1;
+
+  function renderTourStep() {
+    const ov = document.getElementById('tourOverlay');
+    if (!ov) return;
+    if (tourIdx < 0 || tourIdx >= TOUR_STEPS.length) {
+      ov.hidden = true;
+      ov.innerHTML = '';
+      document.querySelectorAll('.tour-highlight').forEach((el) => el.classList.remove('tour-highlight'));
+      return;
+    }
+    const step = TOUR_STEPS[tourIdx];
+    switchView(step.view);
+    document.querySelectorAll('.tour-highlight').forEach((el) => el.classList.remove('tour-highlight'));
+    setTimeout(() => {
+      const target = document.querySelector(step.selector);
+      if (target) {
+        target.classList.add('tour-highlight');
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      ov.hidden = false;
+      ov.innerHTML = `
+        <div class="tour-card">
+          <div class="tour-head">
+            <strong>${esc(step.title)}</strong>
+            <button type="button" class="btn btn-xs" id="btnTourClose">✕</button>
+          </div>
+          <p class="tour-text">${esc(step.text)}</p>
+          <div class="tour-footer">
+            <button type="button" class="btn btn-sm" id="btnTourPrev" ${tourIdx === 0 ? 'disabled' : ''}>← Back</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnTourNext">${tourIdx === TOUR_STEPS.length - 1 ? '✅ Finish Tour!' : 'Next →'}</button>
+          </div>
         </div>
-        <div class="guide-step">
-          <h4>2️⃣ Dynamic Supply, Shields &amp; Alternating Activations</h4>
-          <p>Units begin in Reserves and deploy using <strong>Available Supply</strong>. As models die, a unit's <strong>Current Supply Value</strong> drops immediately, freeing Supply and changing Mission Marker control! Protoss <strong>SHLD</strong> adds directly to the first model's HP until broken.</p>
+      `;
+      ov.querySelector('#btnTourClose').addEventListener('click', () => { tourIdx = -1; renderTourStep(); });
+      ov.querySelector('#btnTourPrev').addEventListener('click', () => { tourIdx = Math.max(0, tourIdx - 1); renderTourStep(); });
+      ov.querySelector('#btnTourNext').addEventListener('click', () => {
+        if (tourIdx >= TOUR_STEPS.length - 1) tourIdx = -1; else tourIdx++;
+        renderTourStep();
+      });
+    }, 80);
+  }
+
+  function openNewcomerModal(initialTab) {
+    const body = document.getElementById('guideModalBody');
+    const renderTab = (tab) => {
+      body.innerHTML = `
+        <div class="guide-banner-top">
+          <div>
+            <strong>Brand new to StarCraft: Tabletop Miniatures Game?</strong>
+            <div class="muted" style="font-size:12px;">Every step below is verified against Archon Studio's official Rulebook (Parts 1–12).</div>
+          </div>
+          <button type="button" id="btnStartLiveTour" class="btn btn-sm btn-primary">🎯 Launch 60-Second Live App Tour</button>
         </div>
-        <div class="guide-step">
-          <h4>3️⃣ Real-Time Command Center Sync + Live ThriftHammer Model Costs</h4>
-          <p>Click <strong>📡 Live Sync</strong> in the top bar anytime to pull live unit/card/rule updates straight from <strong>sc.starcraft-tmg.com</strong>, or open <strong>🛡️ Army Builder &amp; Prices</strong> to build legal Mineral/Gas/Slot rosters with live US street prices &amp; Starter-Set savings from <strong>ThriftHammer.com</strong>!</p>
+        <div class="tab-strip" style="margin-bottom:12px;width:100%;">
+          <button type="button" class="tab-btn ${tab === 'setup' ? 'active' : ''}" data-gd-tab="setup">1️⃣ Setup &amp; Armies</button>
+          <button type="button" class="tab-btn ${tab === 'phases' ? 'active' : ''}" data-gd-tab="phases">2️⃣ The 4 Round Phases</button>
+          <button type="button" class="tab-btn ${tab === 'combat' ? 'active' : ''}" data-gd-tab="combat">3️⃣ Three-Pool Dice</button>
+          <button type="button" class="tab-btn ${tab === 'example' ? 'active' : ''}" data-gd-tab="example">4️⃣ Round-1 Playthrough</button>
         </div>
-      </div>
-    `;
+        ${tab === 'setup' ? `
+          <div class="guide-step">
+            <h4>Step 1 — Pick Your Scale, Race &amp; Build Your Army (Part 9.1)</h4>
+            <p>Choose an Engagement Scale: <strong>Skirmish</strong> (1,000 Minerals / 100 Gas · 36"×36"), <strong>Standard</strong> (2,000 Minerals / 200 Gas · 54"×36"), or <strong>Grand Offensive</strong> (3,000 Minerals / 300 Gas · 72"×36").</p>
+            <ul class="guide-list">
+              <li>Pick 1 Race — <strong>Terran</strong> (Command Points), <strong>Zerg</strong> (Biomass), or <strong>Protoss</strong> (Psionic Energy) — and 1 <strong>Faction Card</strong> (sets your starting Army Slots &amp; resource income).</li>
+              <li>Spend <strong>Vespene Gas (10% of Minerals)</strong> on <strong>Tactical Cards</strong> to unlock extra Hero, Core, Elite, Support &amp; Air slots plus tactical powers.</li>
+              <li>Spend <strong>Minerals</strong> on <strong>Units</strong> (Small or Large size) and <strong>Upgrades</strong>. Every Unit's starting <strong>Supply Value</strong> fills that many Army Slots of its role.</li>
+            </ul>
+          </div>
+          <div class="guide-step">
+            <h4>Step 2 — Pre-Game Draft &amp; Tabletop Setup (Part 9.2–9.3)</h4>
+            <ul class="guide-list">
+              <li>Draft <strong>1 Mission Card</strong> (sets Round count, Starting Supply, Extra Supply/Round, and VP scoring) and <strong>1 Deployment Card</strong> (sets Entry Edges and 5 numbered 32mm Mission Markers: 1 &amp; 3 Red, 2 &amp; 4 Blue, 5 Neutral).</li>
+              <li>Each Entry Edge creates a <strong>6" Zone of Influence (ZoI)</strong> — enemies can never deploy from Reserves inside your ZoI.</li>
+              <li><strong>Crucial StarCraft Rule:</strong> All Units start the game OFF the table in <strong>Reserves</strong> (nothing starts on the board!). Roll-off (2D6) to assign the <strong>First Player Marker</strong> for Round 1.</li>
+              <li><strong>Bases Matter (Part 2.3):</strong> All measurements, Line of Sight (top-down 2D), and Engagement Range (1") are strictly base-to-base! Every unit card in this app shows its exact official <strong>Base Size (25mm–150mm)</strong>.</li>
+            </ul>
+          </div>
+        ` : (tab === 'phases' ? `
+          <div class="guide-step">
+            <h4>Start of Every Round — Refresh &amp; Supply Pool Escalation</h4>
+            <p>Every Unit on the table gains <strong>STATIONARY</strong> status (lost the moment any model moves). Your <strong>Supply Pool</strong> increases per the Mission Card (e.g., 6 → 8 → 10 → 12 → <strong>Unlimited in the Final Round!</strong>). You may only deploy Units whose Current Supply ≤ <strong>Available Supply</strong> (Supply Pool − Total Current Supply of your on-board units).</p>
+          </div>
+          <div class="guide-step">
+            <h4>Alternating Activations &amp; The "First-to-Pass" Rule!</h4>
+            <p>Players take turns activating <strong>ONE Unit at a time</strong>! Whenever you have no eligible units left (or choose to stop activating), you <strong>Pass</strong>. <strong>The FIRST player to Pass in Phase 1 or Phase 2 immediately claims the First Player Marker for the next Phase!</strong></p>
+          </div>
+          <div class="guide-step">
+            <h4>Phase 1: Movement · Choose 1 Action per Unit</h4>
+            <ul class="guide-list">
+              <li><strong>Deploy:</strong> Bring a Unit from Reserves onto your Entry Edge (requires Available Supply; cannot end in Enemy 6" ZoI).</li>
+              <li><strong>Move:</strong> Pick a <em>Leading Model</em>, move it up to its <strong>SPD</strong> (use the second number like <code>4/7</code> when 1 model remains!), then place the rest in <strong>3" Coherency</strong>.</li>
+              <li><strong>Disengage:</strong> Leave 1" Engagement Range (cannot Shoot or Charge in Phase 2 unless your Supply &gt; Enemy Combined Supply = <em>Tactical Mass</em>).</li>
+              <li><strong>Hold:</strong> Stay put (keeps <code>STATIONARY</code> status).</li>
+            </ul>
+          </div>
+          <div class="guide-step">
+            <h4>Phase 2: Assault · Choose 1 Action per Unit</h4>
+            <ul class="guide-list">
+              <li><strong>Ranged Attack:</strong> Shoot an Unengaged Enemy (unless weapon has <code>PINPOINT</code>) within Range &amp; LoS whose Combat Tag matches <code>TGT</code>.</li>
+              <li><strong>Charge:</strong> Unengaged Ground Units only (Flying units can never Charge or be Charged). Roll <strong>1D6 + SPD</strong> (no LoS needed!) to move within 1" Engagement Range, then immediately trigger any <code>IMPACT (X) Y+</code> hits!</li>
+              <li><strong>Run / Hold:</strong> Extra movement action or hold position.</li>
+            </ul>
+          </div>
+          <div class="guide-step">
+            <h4>Phase 3: Combat &amp; Phase 4: Scoring &amp; Cleanup</h4>
+            <ul class="guide-list">
+              <li><strong>Phase 3 (Combat):</strong> Mandatory! Alternate activating Engaged Ground Units. Optionally <strong>Close Ranks</strong> up to 3" closer, then models in the <strong>Fighting Rank</strong> (within 1") + <strong>Supporting Rank</strong> (Base-to-Base with Fighting Rank) strike with Combat Phase weapons.</li>
+              <li><strong>Phase 4 (Scoring &amp; Cleanup):</strong> Compare Total Supply within <strong>3"</strong> of each Mission Marker (<strong>Control is Sticky</strong> — ties never flip control!). Score Mission VP → resolve End-of-Round effects → refresh all Exhausted Faction/Tactical Cards → <strong>player with FEWER VP takes the First Player Marker</strong> for next Round (tie = 2D6 Roll-Off)!</li>
+            </ul>
+          </div>
+        ` : (tab === 'combat' ? `
+          <div class="guide-step">
+            <h4>The Three-Pool Attack Sequence (Part 8.7.4 &amp; 8.8.1)</h4>
+            <ol class="guide-list">
+              <li><strong>Pool 1 — Attack Pool (Roll to Hit):</strong> Roll <code>RoA</code> D6 per eligible model + <strong>1 colored Surge Die</strong> (<code>D3</code>, <code>D3+1</code>, or <code>D6</code>). Modifiers adjust the Target Number (strictly clamped <strong>2+ to 6+</strong>; natural 6 always succeeds, natural 1 always fails). Hits move to the <strong>Armour Pool</strong>. (<code>PRECISION (X)</code> salvages up to X misses!)</li>
+              <li><strong>Resolve Surge &amp; Critical Hit:</strong> If the target has a matching <strong>Combat Tag</strong> (e.g., <em>Light</em> or <em>Armoured</em>), pluck up to the Surge Die result (plus <code>CRITICAL HIT (X)</code>, minus defender <code>DODGE (X)</code>) directly out of the Armour Pool into the <strong>Damage Pool</strong> — bypassing Armour completely!</li>
+              <li><strong>Pool 2 — Armour Pool (Armour Saves):</strong> Defender rolls remaining Armour Pool dice vs <strong>ARM</strong>. Results ≥ ARM are saved; failures move to the <strong>Damage Pool</strong>. (<code>TOUGH (X)</code> converts up to X failed saves into successes!)</li>
+              <li><strong>Pool 3 — Conditional Evade Roll:</strong> Rolled ONLY if defender has an <strong>EVA</strong> stat AND is granted Evade by <strong>HIGH GROUND (Size 3+)</strong> vs lower shooters, <strong>Engaged</strong> vs Ranged, <strong>HIDDEN</strong>, <strong>BURROWED</strong>, <strong>INDIRECT FIRE (No LoS)</strong>, or an Ability (e.g. Combat Shield / Precognition). <code>ANTI-EVADE (X)</code> worsens Evade by X.</li>
+              <li><strong>Damage, Shields &amp; Dynamic Supply:</strong> Multiply surviving dice by <strong>DMG</strong> (note: <code>PIERCE [Tag] (X)</code> upgrades weapon DMG to X against matching tags!). Protoss <strong>SHLD</strong> adds to the 1st model's HP until broken. Remove Visible models (or Priority 1→2→3 when Engaged) and immediately update the unit's <strong>Current Supply Value</strong>!</li>
+            </ol>
+          </div>
+        ` : `
+          <div class="guide-step">
+            <h4>Worked Round-1 Example: Terran (Raynor) vs Zerg (Kerrigan)</h4>
+            <p><strong>Mission:</strong> Supply Drop (5 Rounds · Starting Supply: 6 · +2 Supply/Round). Terran wins the 2D6 Roll-Off and holds the First Player Marker.</p>
+            <ol class="guide-list">
+              <li><strong>Phase 1 (Movement):</strong> Terran activates first and <strong>Deploys</strong> a 6-model Marine squad (1 Supply, 5 Available) from the Red Entry Edge toward Center Marker #5. Zerg responds by Deploying 12 Zerglings (1 Supply) and 2 Hydralisks (2 Supply) across the midfield. Terran runs out of units to deploy first and <strong>Passes</strong> → Terran keeps the First Player Marker for Phase 2!</li>
+              <li><strong>Phase 2 (Assault):</strong> Terran activates Marines (10" away) and shoots <strong>C-14 Rifles</strong> (6 models × RoA 2 = 12D6 hitting on <code>3+</code> + Surge <code>D3</code> vs <em>Light</em>). 8 dice hit; Surge rolls a <code>2</code>, immediately bypassing Zergling Armour (<code>6+</code>) straight to Damage! Zerg rolls 6 Armour dice, saves 1, taking 2 + 5 = <strong>7 Damage</strong> → 7 Zerglings (1 HP each) die immediately! Their Supply drops from <strong>1 → 0</strong>!</li>
+              <li><strong>Zerg Counter-Charge:</strong> The 5 surviving Zerglings activate and declare a <strong>Charge</strong> (SPD 4" + D6 roll of 5 = 9" + 1" ER = 10" — success!). Their passive <strong>Devastating Charge</strong> triggers <code>IMPACT (1) 5+</code> (5 dice, 2 hits → Marines save 1 on 5+ → 1 Damage Marker).</li>
+              <li><strong>Phase 3 (Combat):</strong> Both squads are now Engaged! Zerglings strike with <strong>Claws</strong> (5 models × RoA 2 = 10D6 on 4+ + Surge D3 vs Light), slaying 2 Marines. Surviving 4 Marines strike back with <strong>Strike</strong>.</li>
+              <li><strong>Phase 4 (Scoring &amp; Cleanup):</strong> Marines still have 4 models (Supply 1) within 3" of Marker #5 vs Zerglings' 5 models (Supply 0) — Terran claims Sticky Control of Marker #5 and scores VP! Exhausted cards flip Ready, and Zerg (trailing in VP) takes the <strong>First Player Marker</strong> for Round 2 (Supply Pool rises to 8)!</li>
+            </ol>
+            <div style="margin-top:8px;">
+              <button type="button" id="btnLoadWorkedExample" class="btn btn-sm btn-primary">⚔️ Play This Exact Marines vs Zerglings Duel in the HD-2D Arena!</button>
+            </div>
+          </div>
+        `))}
+      `;
+
+      body.querySelectorAll('[data-gd-tab]').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.gdTab)));
+      const startTour = body.querySelector('#btnStartLiveTour');
+      if (startTour) startTour.addEventListener('click', () => { closeModal('guideModal'); tourIdx = 0; renderTourStep(); });
+      const loadEx = body.querySelector('#btnLoadWorkedExample');
+      if (loadEx) loadEx.addEventListener('click', () => {
+        closeModal('guideModal');
+        appState.unitAId = 'marine';
+        appState.unitBId = 'zergling';
+        appState.combatMode = 'duel';
+        appState.distance = 10;
+        appState.aOpts.size = 'small'; appState.aOpts.modelsAlive = 6;
+        appState.bOpts.size = 'small'; appState.bOpts.modelsAlive = 12;
+        switchView('arena');
+        recomputeAndRender(true);
+      });
+    };
+    renderTab(initialTab || 'setup');
     openModal('guideModal');
   }
 

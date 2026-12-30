@@ -157,11 +157,19 @@
     render();
   }
 
+  const PHASE_GUIDANCE = [
+    'Phase 1 (Movement): All Units start STATIONARY. Alternate activating 1 Unit at a time (Deploy from Reserves using Available Supply, Move Leading Model + 3" Coherency, Disengage, or Hold). First player to Pass takes First Player Marker for Phase 2!',
+    'Phase 2 (Assault): Alternate activating 1 Unit (Ranged Attack, Charge = Speed + D6 + 1" ER → IMPACT, Run, or Hold). First player to Pass takes First Player Marker for Phase 3!',
+    'Phase 3 (Combat): Mandatory for ALL Engaged Ground Units! Alternate activating: optional 3" Close Ranks → Fighting Rank (1") + Supporting Rank (B2B) strike with Combat Phase weapons.',
+    'Phase 4 (Scoring & Cleanup): Compare Total Supply within 3" of each Mission Marker (Sticky Control — ties never flip!) → Score Mission VP → Refresh Exhausted Cards → Fewer VP takes First Player Marker for next Round!',
+  ];
+
   function renderMatchTab() {
     const pool = getSupplyPoolForRound(state.round);
     const poolLabel = pool === Infinity ? '∞ (Final Round Unlimited)' : String(pool);
     const p1Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p1.supplyOnBoard);
     const p2Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p2.supplyOnBoard);
+    const canFirstPass = state.phaseIdx === 0 || state.phaseIdx === 1;
 
     const renderPlayer = (key, tag) => {
       const p = state[key];
@@ -174,6 +182,7 @@
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${p.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
             </select>
             ${state.firstPlayer === tag ? '<span class="unique-pill">⭐ FIRST PLAYER</span>' : `<button type="button" class="btn btn-xs" data-sb-first="${tag}">Take 1st</button>`}
+            ${canFirstPass ? `<button type="button" class="btn btn-xs" data-sb-pass="${tag}" title="Official First-to-Pass rule: first player to Pass in Phase 1 or 2 claims First Player Marker for next Phase!">🏳️ Pass 1st</button>` : ''}
           </div>
 
           <div class="sb-big-counters">
@@ -233,6 +242,7 @@
             <button type="button" id="btnSbReset" class="btn btn-sm">↺ Reset</button>
           </div>
         </div>
+        <div class="sb-phase-guide-strip">🧭 <strong>Official Step Guide:</strong> ${esc(PHASE_GUIDANCE[state.phaseIdx] || PHASE_GUIDANCE[0])}</div>
       </div>
 
       <div class="sb-players-grid">
@@ -423,6 +433,15 @@
       state.firstPlayer = b.dataset.sbFirst;
       saveState(true);
       render();
+    }));
+    container.querySelectorAll('[data-sb-pass]').forEach((b) => b.addEventListener('click', () => {
+      pushUndo();
+      const tag = b.dataset.sbPass;
+      state.firstPlayer = tag;
+      state.phaseIdx = Math.min(3, state.phaseIdx + 1);
+      saveState(true);
+      render();
+      if (callbacks.onToast) callbacks.onToast(`🏳️ ${tag} passed first → claimed First Player Marker & advanced to ${PHASES[state.phaseIdx]}!`);
     }));
     container.querySelectorAll('[data-sb-delta]').forEach((b) => b.addEventListener('click', () => {
       const [path, deltaStr] = b.dataset.sbDelta.split('|');

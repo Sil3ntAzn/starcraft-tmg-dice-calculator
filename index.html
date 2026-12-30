@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=1.0.0" />
+  <link rel="stylesheet" href="styles.css?v=1.1.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -72,7 +72,7 @@
           <label class="chk-watch" title="Automatically check sc.starcraft-tmg.com every 60 seconds for balance/card updates">
             <input type="checkbox" id="chkLiveWatch" /> 60s
           </label>
-          <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Quick guide to StarCraft TMG Three-Pool Dice &amp; Command Center">🧭 Guide</button>
+          <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Brand new to StarCraft TMG? Full How-to-Play Beginner Guide + 60-Second Live App Tour!">🧭 How to Play</button>
           <button type="button" id="btnRulesGlossary" class="btn" title="Searchable 15-part Official Rulebook, 76 Keywords &amp; Day-0 Overrides">📖 Rules</button>
           <button type="button" id="btnShareApp" class="btn" title="Offline QR Share &amp; Full Profile Backup">🔗 Share</button>
           <button type="button" id="btnInstallPwa" class="btn btn-primary" style="display:none;" title="Install StarCraft TMG Arena onto your Phone or PC Home Screen">📲 Install</button>
@@ -271,34 +271,38 @@
   </div>
 
   <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal-panel">
+    <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h3>🧭 Quick Guide to StarCraft: Tabletop Miniatures Game</h3>
+        <h3>🧭 Beginner's Guide: How to Play StarCraft: Tabletop Miniatures Game</h3>
         <button type="button" class="btn btn-sm" data-close-modal="guideModal">✕ Close</button>
       </div>
       <div class="modal-body" id="guideModalBody"></div>
     </div>
   </div>
 
+  <!-- Live 7-Step Interactive Guided Spotlight Tour Overlay -->
+  <div id="tourOverlay" class="tour-overlay" hidden aria-live="polite" role="dialog" aria-label="StarCraft TMG Guided Tour"></div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Classic zero-bundler script loading (runs offline, file://, Windows launcher, & GitHub Pages!) -->
-  <script src="data/sc-units.js?v=1.0.0"></script>
-  <script src="data/sc-cards.js?v=1.0.0"></script>
-  <script src="data/sc-rules.js?v=1.0.0"></script>
-  <script src="data/sc-missions-maps.js?v=1.0.0"></script>
-  <script src="data/sc-community.js?v=1.0.0"></script>
-  <script src="data/sc-prices-thrifthammer.js?v=1.0.0"></script>
-  <script src="engine/sc-dice-engine.js?v=1.0.0"></script>
-  <script src="ui/live-feed.js?v=1.0.0"></script>
-  <script src="ui/sfx.js?v=1.0.0"></script>
-  <script src="ui/qr.js?v=1.0.0"></script>
-  <script src="ui/arena.js?v=1.0.0"></script>
-  <script src="ui/army-builder.js?v=1.0.0"></script>
-  <script src="ui/tactical-map.js?v=1.0.0"></script>
-  <script src="ui/fast-roller.js?v=1.0.0"></script>
-  <script src="ui/live-sync.js?v=1.0.0"></script>
-  <script src="ui/scoreboard.js?v=1.0.0"></script>
-  <script src="ui/app.js?v=1.0.0"></script>
+  <script src="data/sc-units.js?v=1.1.0"></script>
+  <script src="data/sc-cards.js?v=1.1.0"></script>
+  <script src="data/sc-rules.js?v=1.1.0"></script>
+  <script src="data/sc-missions-maps.js?v=1.1.0"></script>
+  <script src="data/sc-community.js?v=1.1.0"></script>
+  <script src="data/sc-prices-thrifthammer.js?v=1.1.0"></script>
+  <script src="data/sc-unit-models.js?v=1.1.0"></script>
+  <script src="engine/sc-dice-engine.js?v=1.1.0"></script>
+  <script src="ui/live-feed.js?v=1.1.0"></script>
+  <script src="ui/sfx.js?v=1.1.0"></script>
+  <script src="ui/qr.js?v=1.1.0"></script>
+  <script src="ui/arena.js?v=1.1.0"></script>
+  <script src="ui/army-builder.js?v=1.1.0"></script>
+  <script src="ui/tactical-map.js?v=1.1.0"></script>
+  <script src="ui/fast-roller.js?v=1.1.0"></script>
+  <script src="ui/live-sync.js?v=1.1.0"></script>
+  <script src="ui/scoreboard.js?v=1.1.0"></script>
+  <script src="ui/app.js?v=1.1.0"></script>
 </body>
 </html>
