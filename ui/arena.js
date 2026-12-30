@@ -499,7 +499,8 @@
 
     // Prefer custom user-uploaded painted mini photo -> Bespoke HD-2D transparent PNG sprite -> clean fallback
     const customImg = unit && photoCache[unit.id];
-    const spriteImg = meta.sprite ? getSpriteImage(meta.sprite) : null;
+    const spriteUrl = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : meta.sprite;
+    const spriteImg = spriteUrl ? getSpriteImage(spriteUrl) : null;
 
     if (customImg && customImg.complete && customImg.naturalWidth > 0) {
       const sz = drawH * 0.88;

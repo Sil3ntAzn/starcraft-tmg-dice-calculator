@@ -89,8 +89,11 @@
     return MODEL_META[id] || { sprite: `assets/sprites/${id}.png`, heightMm: 38, baseMm: '32mm', baseWidthMm: 32 };
   }
 
+  const SPRITE_VERSION = '2';
+
   function getSpritePath(unitOrId, opts) {
-    return getModelMeta(unitOrId, opts).sprite;
+    const p = getModelMeta(unitOrId, opts).sprite;
+    return p ? `${p}?v=${SPRITE_VERSION}` : p;
   }
 
   function getBaseSize(unitOrId, opts) {
@@ -99,6 +102,7 @@
 
   return {
     MODEL_META,
+    SPRITE_VERSION,
     TOTAL_SPRITES: Object.keys(MODEL_META).length,
     getModelMeta,
     getSpritePath,

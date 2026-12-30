@@ -20,7 +20,7 @@ OUT_DIR = ROOT / "assets" / "sprites"
 SHEETS = [
     (
         "sheet1",
-        "sc_sheet1_terran_infantry*.*",
+        "sc_v2_sheet1_terran_infantry*.*",
         3, 3, "green",
         [
             "jim_raynor", "nova_assault_mode", "nova_stealth_mode",
@@ -30,7 +30,7 @@ SHEETS = [
     ),
     (
         "sheet2",
-        "sc_sheet2_terran_mech_artanis*.*",
+        "sc_v2_sheet2_terran_mech_artanis*.*",
         3, 3, "magenta",
         [
             "goliath", "siege_tank", "siege_tank_siege_mode",
@@ -40,7 +40,7 @@ SHEETS = [
     ),
     (
         "sheet3",
-        "sc_sheet3_protoss_warriors*.*",
+        "sc_v2_sheet3_protoss_warriors*.*",
         3, 3, "magenta",
         [
             "alarak", "tassadar", "zeratul",
@@ -50,7 +50,7 @@ SHEETS = [
     ),
     (
         "sheet4",
-        "sc_sheet4_protoss_mechs*.*",
+        "sc_v2_sheet4_protoss_mechs*.*",
         3, 3, "magenta",
         [
             "immortal", "reaver", "stalker",
@@ -60,7 +60,7 @@ SHEETS = [
     ),
     (
         "sheet5",
-        "sc_sheet5_zerg_heroes*.*",
+        "sc_v2_sheet5_zerg_heroes*.*",
         3, 3, "white",
         [
             "solarite_scarab", "kerrigan", "stukov",
@@ -70,7 +70,7 @@ SHEETS = [
     ),
     (
         "sheet6",
-        "sc_sheet6_zerg_swarm*.*",
+        "sc_v2_sheet6_zerg_swarm*.*",
         3, 3, "white",
         [
             "zergling", "swarmling__zergling_", "raptor__zergling_",
@@ -80,7 +80,7 @@ SHEETS = [
     ),
     (
         "sheet7",
-        "sc_sheet7_zerg_infested*.*",
+        "sc_v2_sheet7_zerg_infested*.*",
         2, 3, "white",
         [
             "roachling", "infested_marine", "infested_trooper",
@@ -193,7 +193,8 @@ def chroma_key_sheet(img_rgb, key_color):
 
     if key_color == "green":
         score = G - np.maximum(R, B)
-        pure_bg = (score > 78.0) & (G > 140.0)
+        # Include darker green cast-shadows on green screen cleanly (Terran sheet has zero green armor!)
+        pure_bg = (score > 46.0) & (G > 90.0)
     elif key_color == "magenta":
         score = np.minimum(R, B) - G
         pure_bg = (score > 78.0) & (R > 140.0) & (B > 140.0)
