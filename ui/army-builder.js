@@ -28,8 +28,10 @@
   let budgetFaction = 'Terran';
   let budgetAmount = 150;
   let clashOpponentId = 'zerg-starter-1000';
+  let clashOppUserPicked = false;
   let lastClashResult = null;
   let abCompareId = 'zerg-starter-1000';
+  let abCompareUserPicked = false;
   let lastAbDiff = null;
   let compareIds = ['marine', 'hydralisk', 'zealot'];
   let hobbyRecipeFilter = 'All';
@@ -1568,6 +1570,15 @@
       return '<div class="card"><div class="card-body"><p class="muted">Add units to your army list first to run the Army vs Army Clash Simulator &amp; Whole-Army Lethality Auditor.</p></div></div>';
     }
     const starters = getStarterLists();
+    const isSameStarter = (id) => {
+      if (!id || !activeArmy) return true;
+      if (id === 'saved:' + activeArmy.id) return true;
+      const st = starters.find((s) => s.id === id);
+      return Boolean(st && st.faction === activeArmy.faction && st.name === activeArmy.name);
+    };
+    const fallbackOpp = starters.find((s) => s.faction !== activeArmy.faction) || starters[0];
+    if (fallbackOpp && !abCompareUserPicked && isSameStarter(abCompareId)) abCompareId = fallbackOpp.id;
+    if (fallbackOpp && !clashOppUserPicked && isSameStarter(clashOpponentId)) clashOpponentId = fallbackOpp.id;
     const oppOptions = [
       ...starters.map((s) => ({ id: s.id, label: `⚡ ${s.name}` })),
       ...savedArmies.filter((a) => a.id !== activeArmy.id).map((a) => ({ id: 'saved:' + a.id, label: `🛡️ Saved: ${a.name} (${a.faction})` })),
@@ -1606,8 +1617,8 @@
           ${!lastAbDiff ? '<p class="muted" style="margin:0;">Compare your active list (<strong>' + esc(activeArmy.name) + '</strong>) against any other saved draft or Starter List across List Doctor score, real ThriftHammer $ cost delta, 300-game head-to-head Clash win rate, and 12-Threat Tournament Matrix swings!</p>' : `
             <div class="ab-metrics-grid" style="margin-bottom:10px;">
               <div class="metric-tile">
-                <span>🩺 List Doctor Score</span>
-                <strong>Grade ${lastAbDiff.doctorGradeA} (${lastAbDiff.doctorScoreA}) vs Grade ${lastAbDiff.doctorGradeB} (${lastAbDiff.doctorScoreB})</strong>
+                <span>🩺 List Doctor Grade</span>
+                <strong style="white-space:nowrap;">${lastAbDiff.doctorGradeA} (${lastAbDiff.doctorScoreA}) vs ${lastAbDiff.doctorGradeB} (${lastAbDiff.doctorScoreB})</strong>
                 <div class="muted" style="font-size:11px;">List A delta: <strong class="${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? 'txt-good' : 'txt-danger'}">${lastAbDiff.doctorScoreA >= lastAbDiff.doctorScoreB ? '+' : ''}${lastAbDiff.doctorScoreA - lastAbDiff.doctorScoreB} pts</strong></div>
               </div>
               <div class="metric-tile">
@@ -2629,7 +2640,7 @@
 
     on('abSavedSelect', 'change', (e) => {
       const found = savedArmies.find((a) => a.id === e.target.value);
-      if (found) { activeArmy = found; persist(); render(); }
+      if (found) { activeArmy = found; abCompareUserPicked = false; clashOppUserPicked = false; lastAbDiff = null; lastClashResult = null; persist(); render(); }
     });
     on('abArmyName', 'input', (e) => { activeArmy.name = e.target.value; persist(); });
     on('abFactionSelect', 'change', (e) => {
@@ -2686,6 +2697,10 @@
         savedArmies.unshift(built);
       }
       activeArmy = built;
+      abCompareUserPicked = false;
+      clashOppUserPicked = false;
+      lastAbDiff = null;
+      lastClashResult = null;
       persist();
       render();
     });
@@ -2709,8 +2724,8 @@
       render();
       if (callbacks.onToast) callbacks.onToast('🃏 Updated army card selection!');
     }));
-    on('abClashOppSel', 'change', (e) => { clashOpponentId = e.target.value; lastClashResult = null; render(); });
-    on('abCompareListSel', 'change', (e) => { abCompareId = e.target.value; lastAbDiff = null; render(); });
+    on('abClashOppSel', 'change', (e) => { clashOpponentId = e.target.value; clashOppUserPicked = true; lastClashResult = null; render(); });
+    on('abCompareListSel', 'change', (e) => { abCompareId = e.target.value; abCompareUserPicked = true; lastAbDiff = null; render(); });
     on('btnAbRunDiff', 'click', () => {
       if (!activeArmy.units.length) {
         if (callbacks.onToast) callbacks.onToast('⚠️ Add units to your active army first!');
@@ -3092,6 +3107,10 @@
     }
     activeArmy = built;
     subTab = 'builder';
+    abCompareUserPicked = false;
+    clashOppUserPicked = false;
+    lastAbDiff = null;
+    lastClashResult = null;
     persist();
     render();
     if (callbacks.onToast) callbacks.onToast(`⚡ Loaded legal ${st.name} + ThriftHammer pricing!`);

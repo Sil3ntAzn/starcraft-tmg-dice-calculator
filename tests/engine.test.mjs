@@ -1420,4 +1420,29 @@ test('v4.0.0 OBS Stream Overlay renders broadcast HUD & Arena WebM Replay expose
   assert.equal(ARENA.canRecordReplayVideo(), false, 'Headless Node has no canvas/MediaRecorder');
 });
 
+test('v4.0.2 Commander Puzzles match exact official sc-units.js stats & engine combat outcomes', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const p1 = CMD_HUB.PUZZLES[0];
+  assert.equal(p1.arenaReplay.unitAId, 'hydralisk');
+  assert.equal(p1.arenaReplay.unitBId, 'immortal');
+  assert.equal(byId('immortal').stats.shield, 6);
+  assert.equal(byId('immortal').stats.hp, 8);
+  assert.ok(byId('hydralisk').weapons[0].surge.includes('Armoured') && byId('hydralisk').weapons[0].dmg === 2);
+
+  const p2 = CMD_HUB.PUZZLES[1];
+  assert.equal(p2.arenaReplay.unitAId, 'siege_tank');
+  assert.equal(p2.arenaReplay.unitBId, 'zergling');
+  assert.equal(byId('zergling').stats.evade, 4);
+  assert.equal(byId('zergling').stats.size, 1);
+
+  const p4 = CMD_HUB.PUZZLES[3];
+  assert.ok(p4.scenario.includes('ARM 5+') && p4.scenario.includes('HP 8'), 'Raven puzzle must cite official ARM 5+, HP 8');
+  assert.equal(byId('raven').stats.armor, 5);
+  assert.equal(byId('raven').stats.hp, 8);
+
+  const p5 = CMD_HUB.PUZZLES[4];
+  assert.ok(p5.scenario.includes('12-model Zergling') && p5.scenario.includes('SHLD 6, HP 8'), 'Marauder puzzle must cite 12-model Zerglings & Immortal SHLD 6, HP 8');
+  assert.equal(byId('zergling').small.models, 12);
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

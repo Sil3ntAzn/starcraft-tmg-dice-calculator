@@ -2746,7 +2746,7 @@
     document.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.closeModal)));
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); }));
 
-    // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals/tours; Arena hotkeys paused while any modal is open)
+    // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals, OBS overlay, or tours; Arena hotkeys paused while overlay/modal is open)
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
@@ -2761,13 +2761,17 @@
           openModals.forEach((m) => m.classList.remove('open'));
           return;
         }
+        if (obsOverlayActive && closeObsOverlayFn) {
+          closeObsOverlayFn();
+          return;
+        }
         const tourEl = document.getElementById('tourOverlay');
         if (tourEl && !tourEl.hidden) {
           tourEl.hidden = true;
           return;
         }
       }
-      if (document.querySelector('.modal-backdrop.open')) return;
+      if (obsOverlayActive || document.querySelector('.modal-backdrop.open')) return;
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if (e.code === 'Space' && appState.view === 'arena') { e.preventDefault(); root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay(); }
       else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep(); }
@@ -2777,6 +2781,8 @@
   }
 
   let lastLiveCheckMs = 0;
+  let obsOverlayActive = false;
+  let closeObsOverlayFn = null;
 
   function showLiveUpdateDiffBanner(st) {
     let banner = document.getElementById('liveUpdateDiffBanner');
@@ -2930,22 +2936,26 @@
       });
     }
 
-    let obsOverlayActive = false;
     let obsOverlayBg = 'dark';
+    const closeObsOverlay = () => {
+      const host = document.getElementById('obsOverlayWorkspace');
+      obsOverlayActive = false;
+      if (host) {
+        host.hidden = true;
+        host.innerHTML = '';
+        host.className = 'obs-overlay-stage';
+      }
+      document.body.classList.remove('obs-overlay-mode');
+      switchView('scoreboard');
+    };
+    closeObsOverlayFn = closeObsOverlay;
     const refreshObsOverlay = () => {
       const host = document.getElementById('obsOverlayWorkspace');
       if (!host || !obsOverlayActive || !root.SCTMG_SCOREBOARD || !root.SCTMG_SCOREBOARD.renderStreamOverlay) return;
       root.SCTMG_SCOREBOARD.renderStreamOverlay(
         host,
         obsOverlayBg,
-        () => {
-          obsOverlayActive = false;
-          host.hidden = true;
-          host.innerHTML = '';
-          host.className = 'obs-overlay-stage';
-          document.body.classList.remove('obs-overlay-mode');
-          switchView('scoreboard');
-        },
+        closeObsOverlay,
         (nextBg) => {
           obsOverlayBg = nextBg;
           refreshObsOverlay();

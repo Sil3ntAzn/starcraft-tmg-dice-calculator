@@ -294,33 +294,35 @@
                 <label>Evade Saves Passed<input type="number" id="rrEvaSaved" class="input-sm" min="0" max="120" value="${state.rrEvadeSaved}" /></label>
                 <label>DMG per Hit<input type="number" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
               </div>
-              <div class="kpi-strip" style="margin-top:10px;">
-                <div class="kpi-tile">
-                  <span>Unsaved Damage</span>
-                  <strong>${out.totalIncomingDmg} DMG</strong>
-                  <small>${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}</small>
-                </div>
-                <div class="kpi-tile">
-                  <span>Casualties</span>
-                  <strong class="${out.wiped ? 'txt-danger' : ''}">${out.kills} Slain ${out.wiped ? '(WIPED!)' : ''}</strong>
-                  <small>${out.modelsAfter}/${out.modelsBefore} models remain${out.damageMarkerAfter > 0 ? ` · ${out.damageMarkerAfter} Dmg marker` : ''}</small>
-                </div>
-                <div class="kpi-tile">
-                  <span>Dynamic Supply</span>
-                  <strong>${out.supplyBefore} → ${out.supplyAfter} Sup</strong>
-                  <small>${out.supplyLost > 0 ? `-${out.supplyLost} Supply eroded!` : 'No Supply drop'}</small>
-                </div>
-                ${out.shieldMax > 0 ? `
+              <div id="rrLiveOutcome">
+                <div class="kpi-strip" style="margin-top:10px;">
                   <div class="kpi-tile">
-                    <span>Plasma Shields</span>
-                    <strong class="${out.shieldBroken ? 'txt-danger' : 'txt-info'}">${out.shieldBroken ? '💥 BROKEN' : `${out.shieldAfter}/${out.shieldMax} Intact`}</strong>
-                    <small>${out.shieldBroken ? 'Shielded status removed' : 'Shields holding'}</small>
+                    <span>Unsaved Damage</span>
+                    <strong>${out.totalIncomingDmg} DMG</strong>
+                    <small>${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}</small>
+                  </div>
+                  <div class="kpi-tile">
+                    <span>Casualties</span>
+                    <strong class="${out.wiped ? 'txt-danger' : ''}">${out.kills} Slain ${out.wiped ? '(WIPED!)' : ''}</strong>
+                    <small>${out.modelsAfter}/${out.modelsBefore} models remain${out.damageMarkerAfter > 0 ? ` · ${out.damageMarkerAfter} Dmg marker` : ''}</small>
+                  </div>
+                  <div class="kpi-tile">
+                    <span>Dynamic Supply</span>
+                    <strong>${out.supplyBefore} → ${out.supplyAfter} Sup</strong>
+                    <small>${out.supplyLost > 0 ? `-${out.supplyLost} Supply eroded!` : 'No Supply drop'}</small>
+                  </div>
+                  ${out.shieldMax > 0 ? `
+                    <div class="kpi-tile">
+                      <span>Plasma Shields</span>
+                      <strong class="${out.shieldBroken ? 'txt-danger' : 'txt-info'}">${out.shieldBroken ? '💥 BROKEN' : `${out.shieldAfter}/${out.shieldMax} Intact`}</strong>
+                      <small>${out.shieldBroken ? 'Shielded status removed' : 'Shields holding'}</small>
+                    </div>` : ''}
+                </div>
+                ${!out.wiped && (out.kills > 0 || out.damageMarkerAfter !== state.rrDamageMarker || out.shieldBroken) ? `
+                  <div style="margin-top:10px;">
+                    <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary">⚡ Apply Result to Squad (Chain Next Attack)</button>
                   </div>` : ''}
               </div>
-              ${!out.wiped && (out.kills > 0 || out.damageMarkerAfter !== state.rrDamageMarker || out.shieldBroken) ? `
-                <div style="margin-top:10px;">
-                  <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary">⚡ Apply Result to Squad (Chain Next Attack)</button>
-                </div>` : ''}
             </div>
           </div>` : '';
       })()}
@@ -380,30 +382,8 @@
       render();
     });
 
-    // Bind Physical Tabletop Real-Roll Helper controls
-    const rrSel = container.querySelector('#rrUnitSel');
-    if (rrSel) rrSel.addEventListener('change', () => {
-      const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
-      const u = units.find((x) => x.id === rrSel.value);
-      state.rrUnitId = rrSel.value;
-      if (u) {
-        state.rrModelsAlive = u.small ? u.small.models : 1;
-        state.rrShielded = Boolean(u.stats && u.stats.shield > 0);
-        state.rrDamageMarker = 0;
-      }
-      render();
-    });
-    bindNum('rrModels', 'rrModelsAlive', 1, 36);
-    bindNum('rrPrevDmg', 'rrDamageMarker', 0, 20);
-    bindNum('rrHits', 'rrHits', 0, 120);
-    bindNum('rrBypass', 'rrBypass', 0, 120);
-    bindNum('rrArmSaved', 'rrArmourSaved', 0, 120);
-    bindNum('rrEvaSaved', 'rrEvadeSaved', 0, 120);
-    bindNum('rrDmgHit', 'rrDmgPerHit', 1, 12);
-    const rrSh = container.querySelector('#rrShielded');
-    if (rrSh) rrSh.addEventListener('change', () => { state.rrShielded = rrSh.checked; render(); });
-    const rrApply = container.querySelector('#btnRrApplyToSquad');
-    if (rrApply) rrApply.addEventListener('click', () => {
+    // Bind Physical Tabletop Real-Roll Helper controls (live input updates without stealing focus!)
+    const applyRrToSquad = () => {
       const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
       const def = units.find((u) => u.id === state.rrUnitId);
       if (!def) return;
@@ -423,7 +403,95 @@
         state.rrDamageMarker = out.nextState.damageMarker || 0;
         render();
       }
+    };
+    const updateRealRollLive = () => {
+      const host = container.querySelector('#rrLiveOutcome');
+      if (!host) return;
+      const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+      const def = units.find((u) => u.id === state.rrUnitId) || units[0];
+      if (!def) return;
+      const out = computePhysicalRollOutcome(def, {
+        modelsAlive: state.rrModelsAlive,
+        shielded: state.rrShielded,
+        damageMarker: state.rrDamageMarker,
+        hits: state.rrHits,
+        bypass: state.rrBypass,
+        armorSaved: state.rrArmourSaved,
+        evadeSaved: state.rrEvadeSaved,
+        dmgPerHit: state.rrDmgPerHit,
+      });
+      if (!out) return;
+      host.innerHTML = `
+        <div class="kpi-strip" style="margin-top:10px;">
+          <div class="kpi-tile">
+            <span>Unsaved Damage</span>
+            <strong>${out.totalIncomingDmg} DMG</strong>
+            <small>${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}</small>
+          </div>
+          <div class="kpi-tile">
+            <span>Casualties</span>
+            <strong class="${out.wiped ? 'txt-danger' : ''}">${out.kills} Slain ${out.wiped ? '(WIPED!)' : ''}</strong>
+            <small>${out.modelsAfter}/${out.modelsBefore} models remain${out.damageMarkerAfter > 0 ? ` · ${out.damageMarkerAfter} Dmg marker` : ''}</small>
+          </div>
+          <div class="kpi-tile">
+            <span>Dynamic Supply</span>
+            <strong>${out.supplyBefore} → ${out.supplyAfter} Sup</strong>
+            <small>${out.supplyLost > 0 ? `-${out.supplyLost} Supply eroded!` : 'No Supply drop'}</small>
+          </div>
+          ${out.shieldMax > 0 ? `
+            <div class="kpi-tile">
+              <span>Plasma Shields</span>
+              <strong class="${out.shieldBroken ? 'txt-danger' : 'txt-info'}">${out.shieldBroken ? '💥 BROKEN' : `${out.shieldAfter}/${out.shieldMax} Intact`}</strong>
+              <small>${out.shieldBroken ? 'Shielded status removed' : 'Shields holding'}</small>
+            </div>` : ''}
+        </div>
+        ${!out.wiped && (out.kills > 0 || out.damageMarkerAfter !== state.rrDamageMarker || out.shieldBroken) ? `
+          <div style="margin-top:10px;">
+            <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary">⚡ Apply Result to Squad (Chain Next Attack)</button>
+          </div>` : ''}
+      `;
+      const btn = host.querySelector('#btnRrApplyToSquad');
+      if (btn) btn.addEventListener('click', applyRrToSquad);
+    };
+    const bindRrNum = (id, key, minV, maxV) => {
+      const el = container.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const raw = el.value === '' ? minV : Number(el.value);
+        const val = Number.isFinite(raw) ? raw : minV;
+        state[key] = Math.max(minV, Math.min(maxV, Math.round(val)));
+        updateRealRollLive();
+      });
+      el.addEventListener('change', () => {
+        const raw = Number(el.value);
+        const val = Number.isFinite(raw) ? raw : minV;
+        state[key] = Math.max(minV, Math.min(maxV, Math.round(val)));
+        render();
+      });
+    };
+    const rrSel = container.querySelector('#rrUnitSel');
+    if (rrSel) rrSel.addEventListener('change', () => {
+      const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+      const u = units.find((x) => x.id === rrSel.value);
+      state.rrUnitId = rrSel.value;
+      if (u) {
+        state.rrModelsAlive = u.small ? u.small.models : 1;
+        state.rrShielded = Boolean(u.stats && u.stats.shield > 0);
+        state.rrDamageMarker = 0;
+      }
+      render();
     });
+    bindRrNum('rrModels', 'rrModelsAlive', 1, 36);
+    bindRrNum('rrPrevDmg', 'rrDamageMarker', 0, 20);
+    bindRrNum('rrHits', 'rrHits', 0, 120);
+    bindRrNum('rrBypass', 'rrBypass', 0, 120);
+    bindRrNum('rrArmSaved', 'rrArmourSaved', 0, 120);
+    bindRrNum('rrEvaSaved', 'rrEvadeSaved', 0, 120);
+    bindRrNum('rrDmgHit', 'rrDmgPerHit', 1, 12);
+    const rrSh = container.querySelector('#rrShielded');
+    if (rrSh) rrSh.addEventListener('change', () => { state.rrShielded = rrSh.checked; updateRealRollLive(); });
+    const rrApply = container.querySelector('#btnRrApplyToSquad');
+    if (rrApply) rrApply.addEventListener('click', applyRrToSquad);
   }
 
   function init(el) {

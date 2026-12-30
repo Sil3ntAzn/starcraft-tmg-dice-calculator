@@ -209,7 +209,9 @@ html[data-theme="light"] .view-tab-pts { background: rgba(2, 132, 199, 0.12); co
   padding: 8px 12px; background: var(--bg-elev); border-bottom: 1px solid var(--border);
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
-.preset-strip, .arena-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preset-strip, .arena-controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.arena-controls .btn-sm { padding: 4px 7px; font-size: 11.5px; }
+.arena-controls .input-sm { padding: 4px 6px; font-size: 11.5px; }
 .preset-pill {
   background: var(--bg); color: var(--text); border: 1px solid var(--border);
   border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
@@ -1255,6 +1257,14 @@ html[data-theme="light"] .base-svg-wrap code { background: rgba(255, 255, 255, 0
   padding: 4px 10px; font-size: 11.5px; color: var(--text);
 }
 .min-dollar-chip:hover { border-color: var(--accent); text-decoration: none; }
+
+@media (min-width: 721px) and (max-width: 1140px) {
+  .app-view-tabs { gap: 4px; }
+  .app-view-tab { padding: 6px 8px; font-size: 12px; gap: 5px; }
+  .view-tab-pts { font-size: 10px; padding: 1px 5px; }
+  .phase-switcher { gap: 2px; }
+  .phase-btn { padding: 4px 6.5px; font-size: 11.5px; }
+}
 
 @media (max-width: 960px) {
   .matchup-grid, .ab-two-col, .sb-players-grid, .arena-wounds-hud, .three-pool-row, .share-qr-layout {
@@ -2344,8 +2354,9 @@ body.obs-overlay-mode .mobile-bottom-nav { display: none !important; }
   color: #f8fafc; transition: opacity 0.2s;
 }
 .obs-overlay-stage.overlay-bg-transparent .obs-overlay-toolbar,
-.obs-overlay-stage.overlay-bg-chroma .obs-overlay-toolbar { opacity: 0.22; }
-.obs-overlay-stage .obs-overlay-toolbar:hover { opacity: 1; }
+.obs-overlay-stage.overlay-bg-chroma .obs-overlay-toolbar { opacity: 0.58; }
+.obs-overlay-stage .obs-overlay-toolbar:hover,
+.obs-overlay-stage .obs-overlay-toolbar:focus-within { opacity: 1; }
 .obs-hud-bar {
   display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center;
   max-width: 1280px; width: 100%; margin: 0 auto;
@@ -2381,4 +2392,10 @@ body.obs-overlay-mode .mobile-bottom-nav { display: none !important; }
 .obs-mk-b { border-color: #f43f5e; background: rgba(244, 63, 94, 0.25); color: #ffe4e6; }
 @media (max-width: 820px) {
   .obs-hud-bar { grid-template-columns: 1fr; padding: 10px 12px; }
+}
+@media (max-width: 540px) {
+  .obs-overlay-stage { padding: 10px 10px 16px; }
+  .obs-overlay-toolbar { padding: 6px 8px; gap: 6px; font-size: 12px; }
+  .obs-overlay-toolbar .inline-controls { gap: 4px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .obs-overlay-toolbar .btn-xs { padding: 3px 6px; font-size: 10.5px; min-height: 28px; white-space: nowrap; flex-shrink: 0; }
 }
