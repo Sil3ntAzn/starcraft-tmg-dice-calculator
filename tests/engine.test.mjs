@@ -1246,4 +1246,39 @@ test('v3.4.2 Regressions: Armored/Armoured normalization (Pylon PIERCE+SURGE), c
   assert.equal(deduped.length, 2, 'Duplicate same-faction same-name lists must be collapsed');
 });
 
+test('v3.4.3 Edge-Case Stress Regressions: Immobile speed=0 chargeMax, $0/$15 Budget Plan & 0-step Duel console', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const pylon = byId('pylon');
+  const worm = byId('omega_worm');
+
+  // 1. Immobile speed=0 structures must report speed=0 & chargeMax=0 (not speed=4 / chargeMax=11!)
+  const rpPylon = ENGINE.getUnitRangeProfile(pylon, { size: 'small', upgrades: [] });
+  assert.equal(rpPylon.speed, 0, 'Pylon speed must stay 0');
+  assert.equal(rpPylon.chargeMax, 0, 'Immobile 0-weapon Pylon chargeMax must be 0');
+  assert.equal(rpPylon.hasRanged, false);
+  assert.equal(rpPylon.hasMelee, false);
+
+  // 2. Smart Budget Builder must respect $0 and $15 strictly (never silently default to $150 or overspend)
+  const b0 = ARMY.buildBudgetShoppingPlan('Terran', 0, {});
+  assert.equal(b0.budgetUsd, 0);
+  assert.equal(b0.spentUsd, 0);
+  assert.equal(b0.boxesToBuy.length, 0);
+  const b15 = ARMY.buildBudgetShoppingPlan('Protoss', 15, {});
+  assert.equal(b15.budgetUsd, 15);
+  assert.equal(b15.spentUsd, 0, 'Budget $15 must never overspend on $19.95 kit');
+
+  // 3. Zero-step duel (Pylon vs Omega Worm) renders diagnostic message rather than "Press Play"
+  const zeroDuel = ENGINE.runFullDuel(pylon, worm, 'duel', { distance: 10, aOpts: { size: 'small', modelsAlive: 1 }, bOpts: { size: 'small', modelsAlive: 1 } });
+  assert.equal(zeroDuel.steps.length, 0);
+  const mockEl = { innerHTML: '' };
+  ARENA.loadDuel(pylon, worm, zeroDuel, { size: 'small', modelsAlive: 1 }, { size: 'small', modelsAlive: 1 }, false);
+  ARENA.renderDiceConsole(mockEl);
+  assert.ok(mockEl.innerHTML.includes('No Attacks to Animate'), `Expected diagnostic console message, got: ${mockEl.innerHTML}`);
+
+  // 4. Arena Wounds HUD separates pure hull HP (8/8) from Protoss Shield (2/2) cleanly
+  const mockHud = { innerHTML: '' };
+  ARENA.renderWoundsHud(mockHud);
+  assert.ok(mockHud.innerHTML.includes('HP <strong>8/8</strong>') && mockHud.innerHTML.includes('Shielded (2/2)'), `Expected pure hull HP 8/8 + Shielded (2/2), got: ${mockHud.innerHTML}`);
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

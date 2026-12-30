@@ -715,7 +715,8 @@
   function buildBudgetShoppingPlan(faction, budgetUsd, customOwned) {
     const P = root.SCTMG_PRICES;
     const fac = faction || 'Terran';
-    const budget = Math.max(20, Math.min(2000, Number(budgetUsd) || 150));
+    const rawBudget = (budgetUsd === '' || budgetUsd == null) ? 150 : Number(budgetUsd);
+    const budget = Number.isFinite(rawBudget) ? Math.max(0, Math.min(2000, rawBudget)) : 150;
     const ownedMap = customOwned && typeof customOwned === 'object' ? customOwned : ownedBoxes;
     if (!P) return null;
 
@@ -1102,12 +1103,16 @@
             <div class="tab-strip">
               ${[100, 150, 200, 250].map((amt) => `<button type="button" class="tab-btn ${budgetAmount === amt ? 'active' : ''}" data-budget-amt="${amt}">$${amt}</button>`).join('')}
             </div>
-            <label style="font-size:12px;">Custom $ <input type="number" id="abBudgetCustom" class="input-xs" min="25" max="1500" step="10" value="${budgetAmount}" /></label>
+            <label style="font-size:12px;">Custom $ <input type="number" id="abBudgetCustom" class="input-xs" min="0" max="2000" step="10" value="${budgetAmount}" /></label>
           </div>
         </div>
         <div class="card-body">
-          ${plan ? `
-            <div class="th-kpi-row" style="margin-bottom:10px;">
+          ${plan ? (() => {
+            const cheapestKit = (P.CATALOG || [])
+              .filter((c) => c.faction === budgetFaction && c.price > 0 && c.contents && Object.keys(c.contents).length)
+              .sort((a, b) => a.price - b.price)[0];
+            return `
+            <div class="th-cost-kpis" style="margin-bottom:10px;">
               <div class="th-kpi">
                 <span>New Cart Total</span>
                 <strong>$${plan.spentUsd.toFixed(2)}</strong>
@@ -1133,7 +1138,7 @@
                     ${b.pctOff > 0 ? `<em class="pct-off">-${b.pctOff}%</em>` : ''}
                   </a>
                 `).join('')}
-              </div>` : `<p class="muted" style="margin:0 0 10px;">Increase budget above $94 to unlock the ${esc(budgetFaction)} Starter Set, or check off boxes you already own below!</p>`}
+              </div>` : `<p class="muted" style="margin:0 0 10px;">💡 No ${esc(budgetFaction)} boxes fit under a $${plan.budgetUsd} budget${cheapestKit ? ` (cheapest kit is <strong>${esc(cheapestKit.name.replace(/^StarCraft\s+/i, ''))}</strong> at <strong>$${cheapestKit.price.toFixed(2)}</strong>)` : ''} — raise your budget or check off Owned Boxes below!</p>`}
             <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;">
               <div class="muted" style="font-size:12px;">
                 <strong>Playable Units Included:</strong>
@@ -1141,7 +1146,7 @@
               </div>
               ${plan.playableUnits.length ? `<button type="button" id="btnLoadBudgetArmy" class="btn btn-sm btn-primary">⚡ Load This ${plan.totalMinerals}-Min List into Army Builder</button>` : ''}
             </div>
-          ` : ''}
+          `; })() : ''}
         </div>
       </div>
 
@@ -2501,7 +2506,8 @@
       render();
     }));
     on('abBudgetCustom', 'change', (e) => {
-      budgetAmount = Math.max(25, Math.min(2000, Number(e.target.value) || 150));
+      const v = e.target.value === '' ? 150 : Number(e.target.value);
+      budgetAmount = Number.isFinite(v) ? Math.max(0, Math.min(2000, v)) : 150;
       render();
     });
     on('btnLoadBudgetArmy', 'click', () => {

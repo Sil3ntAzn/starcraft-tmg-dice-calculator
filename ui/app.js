@@ -139,11 +139,19 @@
       }
     } catch { /* ignore */ }
 
-    // Check URL params (?a=marine&b=zergling&mode=duel&v=arena)
+    // Check URL params (?a=marine&b=zergling&mode=duel&v=arena) with strict validation
+    const VALID_MODES = ['duel', 'shooting', 'fighting', 'shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
+    const PRO_ONLY_MODES = ['shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
     const params = new URLSearchParams(window.location.search);
-    if (params.get('a')) appState.unitAId = params.get('a');
-    if (params.get('b')) appState.unitBId = params.get('b');
-    if (params.get('mode')) appState.combatMode = params.get('mode');
+    const pA = params.get('a');
+    const pB = params.get('b');
+    const pMode = params.get('mode');
+    if (pA && getUnits().some((u) => u.id === pA)) appState.unitAId = pA;
+    if (pB && getUnits().some((u) => u.id === pB)) appState.unitBId = pB;
+    if (pMode && VALID_MODES.includes(pMode)) {
+      appState.combatMode = pMode;
+      if (PRO_ONLY_MODES.includes(pMode)) appState.uiMode = 'full';
+    }
     if (params.get('v') && ['arena', 'army', 'map', 'scoreboard'].includes(params.get('v'))) {
       appState.view = params.get('v');
     }
@@ -208,6 +216,11 @@
       root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
       root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
     }
+    const hasSteps = Boolean(lastDuel && Array.isArray(lastDuel.steps) && lastDuel.steps.length > 0);
+    ['btnArenaPlay', 'btnArenaStep', 'btnArenaReplay', 'btnArenaSkip'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = !hasSteps;
+    });
 
     renderWelcomeStrip();
     renderBeginnerBanner(uA, uB, aO, bO);
@@ -325,20 +338,35 @@
   function renderBeginnerBanner(uA, uB, aO, bO) {
     const el = document.getElementById('beginnerMatchupBanner');
     if (!el || !lastSim) return;
+    const E = root.SCTMG_ENGINE;
     const wp = Math.round(lastSim.wipeProb * 100);
     const hasAnyWeps = (uA.weapons && uA.weapons.length > 0) || (uA.weaponUpgrades && uA.weaponUpgrades.length > 0);
-    const verdict = !hasAnyWeps
-      ? `🏗️ Support / Structure Unit — ${uA.name} has no weapons (provides warp-in, aura, or tactical utility).`
-      : (wp >= 75
-        ? `🔥 Overwhelming Advantage — ${uA.name} wipes ${uB.name} ${wp}% of the time in 1 activation!`
-        : (wp >= 35
-          ? `⚔️ Deadly Trade — ${uA.name} averages ${lastSim.avgKills} kills (${lastSim.avgDamage} dmg) and wipes ${wp}% of the time.`
-          : `🛡️ Tough Target — ${uB.name} absorbs the volley; ${uA.name} averages ${lastSim.avgDamage} dmg (${lastSim.avgKills} slain).`));
+    const simMode = effectiveSimMode();
+    const anyFlying = Boolean(E && E.isFlyingUnit && (E.isFlyingUnit(uA) || E.isFlyingUnit(uB)));
+    const ctxs = Array.isArray(lastSim.contexts) ? lastSim.contexts : [];
+    const noEligible = hasAnyWeps && (ctxs.length === 0 || ctxs.every((c) => !c.eligible));
+    const firstReason = (ctxs.find((c) => c.reasons && c.reasons.length) || {}).reasons?.[0] || '';
+    const safeA = esc(uA.name);
+    const safeB = esc(uB.name);
+
+    let verdict;
+    if (!hasAnyWeps) {
+      verdict = `🏗️ Support / Structure Unit — ${safeA} has no weapons (provides warp-in, aura, or tactical utility).`;
+    } else if (simMode === 'fighting' && anyFlying) {
+      verdict = `✈️ Flying Restriction (Part 11) — Flying units cannot Charge or engage in Close Combat; switch to Shoot Only or Full Duel.`;
+    } else if (noEligible) {
+      verdict = `⛔ No Eligible Attacks — ${safeA} cannot attack ${safeB} in this mode/range${firstReason ? ` (${esc(firstReason)})` : ''}.`;
+    } else if (wp >= 75) {
+      verdict = `🔥 Overwhelming Advantage — ${safeA} wipes ${safeB} ${wp}% of the time in 1 activation!`;
+    } else if (wp >= 35) {
+      verdict = `⚔️ Deadly Trade — ${safeA} averages ${lastSim.avgKills} kills (${lastSim.avgDamage} dmg) and wipes ${wp}% of the time.`;
+    } else {
+      verdict = `🛡️ Tough Target — ${safeB} absorbs the volley; ${safeA} averages ${lastSim.avgDamage} dmg (${lastSim.avgKills} slain).`;
+    }
     const surgeHint = lastSim.funnel.avgSurgeBypass > 0
       ? `⚡ Surge/Crit bypasses <strong>${lastSim.funnel.avgSurgeBypass}</strong> Armour saves on average.`
-      : `ℹ️ No Surge Tag trigger against ${uB.name} (${(uB.tags || []).join(', ')}).`;
+      : `ℹ️ No Surge Tag trigger against ${safeB} (${esc((uB.tags || []).join(', '))}).`;
 
-    const E = root.SCTMG_ENGINE;
     const adv = (E && E.computeBestPlayAdvisor)
       ? E.computeBestPlayAdvisor(uA, uB, {
           attackerOpts: aO,
@@ -353,9 +381,9 @@
       <div class="insight-row-flex">
         <div>
           <div class="insight-main"><strong>${verdict}</strong></div>
-          <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${uA.name} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${uB.name} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
+          <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${safeA} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${safeB} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
         </div>
-        <button type="button" class="btn btn-sm" id="btnInsightFindCounters" title="Find the best Terran, Zerg &amp; Protoss counters against ${esc(uB.name)}!">🎯 Best Counters vs ${esc(uB.name)}</button>
+        <button type="button" class="btn btn-sm" id="btnInsightFindCounters" title="Find the best Terran, Zerg &amp; Protoss counters against ${safeB}!">🎯 Best Counters vs ${safeB}</button>
       </div>
       ${adv ? `
         <div class="advisor-strip" id="liveCombatAdvisor">
@@ -2879,6 +2907,9 @@
 
     wireGlobalEvents();
     setUiMode(appState.uiMode, true);
+    document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
+      if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
+    });
     switchView(appState.view);
     recomputeAndRender(false);
 

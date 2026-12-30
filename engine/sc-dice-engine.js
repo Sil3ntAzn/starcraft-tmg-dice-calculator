@@ -2124,7 +2124,8 @@
     const o = opts || {};
     const traits = extractUnitPassiveTraits(unit, o.upgrades);
     const cardMods = resolveCardBoostMods(unit, o);
-    const speed = Number(unit.stats && unit.stats.speed) || 4;
+    const rawSpd = (unit.stats && unit.stats.speed != null) ? Number(unit.stats.speed) : NaN;
+    const speed = Number.isFinite(rawSpd) ? Math.max(0, rawSpd) : 4;
     const leap = traits.chargeBonus || 0;
     const flying = isFlyingUnit(unit);
     const rWeapons = getEffectiveWeapons(unit, o.upgrades, 'assault', o);
@@ -2144,11 +2145,12 @@
       if (kw.burstFire && kw.burstFire.range) burstRange = Math.max(burstRange, kw.burstFire.range);
     }
 
+    const canCharge = !flying && speed > 0 && mWeapons.length > 0;
     return {
       speed,
       flying,
-      chargeAvg: flying ? 0 : +(speed + leap + 4.5).toFixed(1),
-      chargeMax: flying ? 0 : speed + leap + 7,
+      chargeAvg: canCharge ? +(speed + leap + 4.5).toFixed(1) : 0,
+      chargeMax: canCharge ? speed + leap + 7 : 0,
       baseRange,
       longRange: Math.max(baseRange, longRange),
       burstRange,

@@ -19,6 +19,10 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
   'use strict';
 
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
   const BIOMES = {
     marsara: {
       name: '🏜️ Mar Sara Badlands',
@@ -801,24 +805,53 @@
     const eng = root.SCTMG_ENGINE;
     const rp = (eng && eng.getUnitRangeProfile && unitA) ? eng.getUnitRangeProfile(unitA, aOpts) : null;
 
-    // Classify current tactical range state for Unit A -> Unit B
+    // Classify current tactical range state for Unit A -> Unit B (mode-aware!)
     let statusTxt = `${dist}"`;
     let statusCol = '#38bdf8';
-    if (dist <= 2) {
+    const dMode = (duel && duel.mode) || 'duel';
+    const isMeleeOnlyMode = dMode === 'fighting' || dMode === 'melee-duel';
+    const isShootOnlyMode = dMode === 'shooting' || dMode === 'shoot-duel' || dMode === 'shoot-wipe';
+    const anyFlying = Boolean(eng && eng.isFlyingUnit && (eng.isFlyingUnit(unitA) || (unitB && eng.isFlyingUnit(unitB))));
+
+    if (rp && !rp.hasRanged && !rp.hasMelee) {
+      statusTxt = `📏 ${dist}" · 🏗️ SUPPORT / NO WEAPONS`;
+      statusCol = '#94a3b8';
+    } else if (isMeleeOnlyMode) {
+      if (anyFlying) {
+        statusTxt = `📏 ${dist}" · ✈️ FLYING CANNOT FIGHT IN MELEE`;
+        statusCol = '#f43f5e';
+      } else if (rp && !rp.hasMelee) {
+        statusTxt = `📏 ${dist}" · ⛔ NO MELEE WEAPONS`;
+        statusCol = '#ef4444';
+      } else if (dist <= 2) {
+        statusTxt = `📏 ${dist}" · 🗡️ ENGAGED / MELEE`;
+        statusCol = '#22c55e';
+      } else if (rp && rp.chargeMax > 0 && dist <= rp.chargeMax) {
+        statusTxt = `📏 ${dist}" · ⚡ CHARGE RANGE (MAX ${rp.chargeMax}")`;
+        statusCol = '#facc15';
+      } else {
+        statusTxt = `📏 ${dist}" · ⛔ OUT OF CHARGE RANGE${rp && rp.chargeMax > 0 ? ` (MAX ${rp.chargeMax}")` : ''}`;
+        statusCol = '#ef4444';
+      }
+    } else if (isShootOnlyMode && rp && !rp.hasRanged) {
+      statusTxt = `📏 ${dist}" · ⛔ NO RANGED WEAPONS`;
+      statusCol = '#ef4444';
+    } else if (dist <= 2 && !anyFlying) {
       statusTxt = `📏 ${dist}" · ⚔️ ENGAGED / MELEE`;
       statusCol = '#f43f5e';
     } else if (rp) {
       if (rp.hasRanged && dist <= rp.baseRange) {
-        statusTxt = `📏 ${dist}" · 🎯 OPTIMAL${rp.burstRange && dist <= rp.burstRange ? ' + BURST' : ''}${rp.hasMelee && dist <= rp.chargeMax ? ' · ⚡ CHARGEABLE' : ''}`;
+        statusTxt = `📏 ${dist}" · 🎯 OPTIMAL${rp.burstRange && dist <= rp.burstRange ? ' + BURST' : ''}${!isShootOnlyMode && rp.hasMelee && !anyFlying && dist <= rp.chargeMax ? ' · ⚡ CHARGEABLE' : ''}`;
         statusCol = '#22c55e';
       } else if (rp.hasRanged && dist <= rp.longRange) {
         statusTxt = `📏 ${dist}" · 🔭 LONG RANGE (-1 HIT)`;
         statusCol = '#f59e0b';
-      } else if (rp.hasMelee && dist <= rp.chargeMax) {
+      } else if (!isShootOnlyMode && rp.hasMelee && !anyFlying && rp.chargeMax > 0 && dist <= rp.chargeMax) {
         statusTxt = `📏 ${dist}" · ⚡ IN CHARGE THREAT (MAX ${rp.chargeMax}")`;
         statusCol = '#facc15';
       } else {
-        statusTxt = `📏 ${dist}" · ⛔ OUT OF RANGE (MAX ${Math.max(rp.longRange, rp.chargeMax)}")`;
+        const maxReach = isShootOnlyMode ? rp.longRange : Math.max(rp.longRange, anyFlying ? 0 : rp.chargeMax);
+        statusTxt = `📏 ${dist}" · ⛔ OUT OF RANGE${maxReach > 0 ? ` (MAX ${maxReach}")` : ''}`;
         statusCol = '#ef4444';
       }
     }
@@ -1296,27 +1329,31 @@
     const { stateA, stateB } = getCurrentStates();
     const renderSide = (u, st, opts, sideLabel, cls) => {
       const hpPer = st.hpPerModel || (u.stats && u.stats.hp) || 1;
-      const totalHpMax = st.modelsMax * hpPer + (st.shieldMax || 0);
-      const curHp = st.modelsAlive > 0 ? Math.max(0, st.modelsAlive * hpPer + (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
-      const hpPct = totalHpMax > 0 ? Math.round((curHp / totalHpMax) * 100) : 0;
+      const totalHullMax = st.modelsMax * hpPer;
+      const remShld = st.remainingShield || 0;
+      const dmgMark = st.damageMarker || 0;
+      const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, remShld - dmgMark) : 0;
+      const dmgIntoHull = Math.max(0, dmgMark - remShld);
+      const curHullHp = st.modelsAlive > 0 ? Math.max(0, st.modelsAlive * hpPer - dmgIntoHull) : 0;
+      const hpPct = totalHullMax > 0 ? Math.round((curHullHp / totalHullMax) * 100) : 0;
       const hpStateCls = hpPct <= 30 ? 'hp-critical' : (hpPct <= 60 ? 'hp-wounded' : 'hp-healthy');
-      const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
       const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
       const sprPath = (photoCache[u.id] && photoCache[u.id].src) || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
       const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
+      const safeName = escHtml(u.name);
 
       return `
         <div class="hud-unit-box ${cls} ${facCls} ${st.modelsAlive <= 0 ? 'hud-eliminated' : ''}">
           <div class="hud-console-grid">
-            ${sprPath ? `<div class="hud-portrait-frame ${facCls}" title="${u.name} (${baseStr} Base)"><img src="${sprPath}" alt="${u.name}" class="hud-portrait-img" /></div>` : ''}
+            ${sprPath ? `<div class="hud-portrait-frame ${facCls}" title="${safeName} (${escHtml(baseStr)} Base)"><img src="${escHtml(sprPath)}" alt="${safeName}" class="hud-portrait-img" /></div>` : ''}
             <div class="hud-console-main">
               <div class="hud-unit-top">
                 <div class="hud-title-cluster">
                   <span class="hud-side-tag">${sideLabel}</span>
-                  <strong class="hud-unit-name">${u.name}</strong>
-                  <span class="faction-pill faction-${u.faction.toLowerCase()}">${u.faction}</span>
-                  <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${baseStr}</span>
+                  <strong class="hud-unit-name">${safeName}</strong>
+                  <span class="faction-pill faction-${u.faction.toLowerCase()}">${escHtml(u.faction)}</span>
+                  <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${escHtml(baseStr)}</span>
                 </div>
                 <div class="hud-stats-right">
                   <span class="hud-telemetry-chip">MODELS <strong>${st.modelsAlive}/${st.modelsMax}</strong></span>
@@ -1326,9 +1363,9 @@
               <div class="hud-bar-track hud-bar-segmented"><div class="hud-bar-fill hp-fill ${hpStateCls}" style="width:${hpPct}%"></div></div>
               ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields (${liveShield}/${st.shieldMax})"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
               <div class="hud-sub-meta">
-                <span>HP <strong>${curHp}/${totalHpMax}</strong>${st.damageMarker > 0 ? ` <em class="txt-danger">(${st.damageMarker} Dmg)</em>` : ''}</span>
+                <span>HP <strong>${curHullHp}/${totalHullMax}</strong>${dmgMark > 0 ? ` <em class="txt-danger">(${dmgMark} Dmg)</em>` : ''}</span>
                 ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${liveShield}/${st.shieldMax})` : '💠 Shield Broken'}</span>` : ''}
-                <span class="hud-def-chips">ARM <b>${u.stats.armorRaw}</b> · EVA <b>${u.stats.evadeRaw}</b> · SIZ <b>${u.stats.sizeRaw}</b></span>
+                <span class="hud-def-chips">ARM <b>${escHtml(u.stats.armorRaw)}</b> · EVA <b>${escHtml(u.stats.evadeRaw)}</b> · SIZ <b>${escHtml(u.stats.sizeRaw)}</b></span>
               </div>
             </div>
           </div>
@@ -1342,6 +1379,21 @@
     if (!containerEl || !duel) return;
     const { activeStep } = getCurrentStates();
     if (!activeStep) {
+      if (!duel.steps || duel.steps.length === 0) {
+        const eng = root.SCTMG_ENGINE;
+        const aHasW = unitA && ((unitA.weapons && unitA.weapons.length > 0) || (unitA.weaponUpgrades && unitA.weaponUpgrades.length > 0));
+        const bHasW = unitB && ((unitB.weapons && unitB.weapons.length > 0) || (unitB.weaponUpgrades && unitB.weaponUpgrades.length > 0));
+        const isMelee = duel.mode === 'fighting' || duel.mode === 'melee-duel';
+        const anyFly = Boolean(eng && eng.isFlyingUnit && (eng.isFlyingUnit(unitA) || eng.isFlyingUnit(unitB)));
+        let emptyMsg = `⛔ <strong>0 Eligible Volleys at ${distanceInches}" (${escHtml(duel.mode || 'duel')}):</strong> Weapons are out of range or restricted in this mode — drag the range slider closer or switch Combat Mode above.`;
+        if (!aHasW && !bHasW) {
+          emptyMsg = `🏗️ <strong>No Attacks to Animate:</strong> Neither ${escHtml(unitA.name)} nor ${escHtml(unitB.name)} has weapons (support/utility structures) — swap either unit to roll dice!`;
+        } else if (isMelee && anyFly) {
+          emptyMsg = `✈️ <strong>Flying Units Cannot Fight in Close Combat (Part 11):</strong> Switch to <strong>🎯 Shoot Only</strong> or <strong>⚔️ Full Duel</strong> to animate attacks.`;
+        }
+        containerEl.innerHTML = `<div class="dice-console-empty">${emptyMsg}</div>`;
+        return;
+      }
       containerEl.innerHTML = `
         <div class="dice-console-empty">
           👆 Press <strong>▶ Play</strong> above to watch the battle animate, or press <strong>⏭ Step</strong> to walk through each StarCraft TMG dice roll one step at a time (Attack → Surge → Armour → Evade → Damage).
@@ -1352,8 +1404,8 @@
     const b = activeStep.batch;
     const atkUnit = activeStep.attackerSide === 'A' ? unitA : unitB;
     const defUnit = activeStep.defenderSide === 'A' ? unitA : unitB;
-    const atkName = atkUnit.name;
-    const defName = defUnit.name;
+    const atkName = escHtml(atkUnit.name);
+    const defName = escHtml(defUnit.name);
     const vfx = classifyWeaponVfx(activeStep, atkUnit);
 
     const renderDie = (val, cls, title) => `<span class="die-pip ${cls}" title="${title || ''}">${val}</span>`;
