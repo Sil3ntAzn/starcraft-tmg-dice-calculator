@@ -709,4 +709,20 @@ test('Faction Tactical Alert SFX & Scoreboard Career Analytics compute cleanly',
   assert.equal(stats.topMvps[0].count, 2);
 });
 
+test('Beginner Academy (How to Play) exposes all 8 chapters, 18 plain-English keywords, 8 rookie mistakes & renders cleanly', () => {
+  const HTP = require('../ui/how-to-play.js');
+  assert.equal(HTP.TABS.length, 8, 'Beginner Academy must provide all 8 guided chapters');
+  assert.equal(HTP.TOP_KEYWORDS.length, 18, 'Must explain top 18 essential keywords in plain English');
+  assert.equal(HTP.ROOKIE_MISTAKES.length, 8, 'Must cover top 8 rookie mistakes');
+  const stubEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  for (const t of HTP.TABS) {
+    HTP.renderInto(stubEl, t.id, {});
+    assert.ok(stubEl.innerHTML.length > 400, `Chapter ${t.id} must render substantial beginner content`);
+  }
+  HTP.renderInto(stubEl, 'setup', {});
+  assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('M5'), 'Setup chapter must include SVG tabletop map');
+  HTP.renderInto(stubEl, 'terrain', {});
+  assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('HIGH GROUND'), 'Terrain chapter must include 2D LoS SVG diagram');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
