@@ -219,7 +219,7 @@
     el.innerHTML = `
       <div class="welcome-strip-inner">
         <div class="welcome-copy">
-          <div class="welcome-title">👋 <strong>New to StarCraft: Tabletop Miniatures Game?</strong> Start in 3 easy steps:</div>
+          <div class="welcome-title"><span class="adjutant-tag">📡 ADJUTANT BRIEFING</span> <strong>New to StarCraft: Tabletop Miniatures Game?</strong> Start in 3 easy steps:</div>
           <div class="welcome-steps-row">
             <span class="w-step"><b>1</b> Pick 2 units below (or tap a Quick Matchup)</span>
             <span class="w-arrow">→</span>
@@ -362,6 +362,11 @@
     const hasTemplateWeapon = (unit.weapons || []).some((w) => /\b(BT|FT)\b/i.test(String(w.roa || '') + ' ' + String(w.surgeDice || '')));
     const sprPath = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : '';
     const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(unit, opts) : '32mm';
+    const cardEl = host.closest('.card');
+    if (cardEl) {
+      cardEl.classList.remove('unit-faction-terran', 'unit-faction-zerg', 'unit-faction-protoss');
+      cardEl.classList.add(`unit-faction-${String(unit.faction || 'Terran').toLowerCase()}`);
+    }
 
     host.innerHTML = `
       <div class="unit-hero-header">

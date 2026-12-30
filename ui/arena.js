@@ -535,13 +535,18 @@
     // Glowing Protoss Plasma Shield Dome around 1st model while Shielded!
     if (isFirstModel && shielded) {
       const sr = Math.max(baseRx * 1.1, drawH * 0.56);
-      c.strokeStyle = 'rgba(56, 189, 248, 0.88)';
-      c.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      const pulse = 0.72 + Math.sin(time * 3.4) * 0.18;
+      c.save();
+      c.strokeStyle = `rgba(56, 189, 248, ${pulse.toFixed(2)})`;
+      c.fillStyle = 'rgba(56, 189, 248, 0.13)';
+      c.shadowColor = '#38bdf8';
+      c.shadowBlur = 10;
       c.lineWidth = 2;
       c.beginPath();
       c.arc(0, -drawH * 0.45 + hoverY, sr, 0, Math.PI * 2);
       c.fill();
       c.stroke();
+      c.restore();
     }
 
     c.restore();
@@ -600,23 +605,56 @@
       shake *= Math.pow(0.04, dt);
     }
 
-    // Sky & Battlefield Ground
-    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.44);
+    // Sky & Koprulu Sector Atmosphere
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.46);
     sky.addColorStop(0, bm.skyTop);
     sky.addColorStop(1, bm.skyBot);
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H * 0.44);
+    ctx.fillRect(0, 0, W, H * 0.46);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.24)';
-    for (let i = 0; i < 26; i++) {
-      ctx.fillRect(((i * 173) % Math.max(1, W)), ((i * 47) % Math.max(1, H * 0.34)), 1.5, 1.5);
+    // Distant Koprulu Planet / Moon & Horizon Nebula Glow
+    const planetCfg = biomeKey === 'char'
+      ? { x: W * 0.78, y: H * 0.19, r: 34, c1: 'rgba(249,115,22,0.55)', c2: 'rgba(124,45,18,0.12)', glow: 'rgba(239,68,68,0.2)' }
+      : (biomeKey === 'aiur'
+        ? { x: W * 0.76, y: H * 0.18, r: 38, c1: 'rgba(56,189,248,0.5)', c2: 'rgba(250,204,21,0.12)', glow: 'rgba(56,189,248,0.22)' }
+        : (biomeKey === 'korhal'
+          ? { x: W * 0.8, y: H * 0.22, r: 42, c1: 'rgba(148,163,184,0.42)', c2: 'rgba(30,41,59,0.12)', glow: 'rgba(56,189,248,0.18)' }
+          : { x: W * 0.78, y: H * 0.19, r: 32, c1: 'rgba(251,191,36,0.45)', c2: 'rgba(120,53,15,0.1)', glow: 'rgba(251,191,36,0.16)' }));
+
+    const neb = ctx.createRadialGradient(W * 0.5, H * 0.44, 10, W * 0.5, H * 0.44, W * 0.55);
+    neb.addColorStop(0, planetCfg.glow);
+    neb.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = neb;
+    ctx.fillRect(0, 0, W, H * 0.48);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    for (let i = 0; i < 34; i++) {
+      const sx = ((i * 173 + 19) % Math.max(1, W));
+      const sy = ((i * 47 + 7) % Math.max(1, H * 0.36));
+      ctx.globalAlpha = 0.25 + ((i % 4) * 0.16);
+      ctx.fillRect(sx, sy, (i % 5 === 0) ? 2 : 1.3, (i % 5 === 0) ? 2 : 1.3);
     }
+    ctx.globalAlpha = 1;
 
+    const pGrd = ctx.createRadialGradient(planetCfg.x - planetCfg.r * 0.35, planetCfg.y - planetCfg.r * 0.3, 4, planetCfg.x, planetCfg.y, planetCfg.r);
+    pGrd.addColorStop(0, planetCfg.c1);
+    pGrd.addColorStop(1, planetCfg.c2);
+    ctx.fillStyle = pGrd;
+    ctx.beginPath();
+    ctx.arc(planetCfg.x, planetCfg.y, planetCfg.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Battlefield Ground & Perspective Tactical Grid
     const grd = ctx.createLinearGradient(0, H * 0.42, 0, H);
     grd.addColorStop(0, bm.groundTop);
     grd.addColorStop(1, bm.groundBot);
     ctx.fillStyle = grd;
     ctx.fillRect(0, H * 0.42, W, H * 0.58);
+
+    // Subtle Horizon Glow Seam
+    ctx.strokeStyle = 'rgba(56,189,248,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, H * 0.44); ctx.lineTo(W, H * 0.44); ctx.stroke();
 
     ctx.strokeStyle = bm.grid;
     ctx.lineWidth = 1;
@@ -627,13 +665,26 @@
       ctx.beginPath(); ctx.moveTo(x, H * 0.44); ctx.lineTo(W * 0.5 + (x - W * 0.5) * 1.45, H); ctx.stroke();
     }
 
+    // Subtle Center Tactical Engagement Vector Line
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56,189,248,0.16)';
+    ctx.setLineDash([5, 6]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.32, H * 0.78);
+    ctx.lineTo(W * 0.68, H * 0.78);
+    ctx.stroke();
+    ctx.restore();
+
     // Mineral Crystal Patches
     const drawCrystal = (cx, cy, col) => {
       ctx.save();
       ctx.fillStyle = col;
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath(); ctx.moveTo(cx, cy - 22); ctx.lineTo(cx + 9, cy); ctx.lineTo(cx - 9, cy); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(cx + 11, cy - 14); ctx.lineTo(cx + 18, cy + 2); ctx.lineTo(cx + 4, cy + 2); ctx.closePath(); ctx.fill();
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 10;
+      ctx.globalAlpha = 0.48;
+      ctx.beginPath(); ctx.moveTo(cx, cy - 24); ctx.lineTo(cx + 9, cy); ctx.lineTo(cx - 9, cy); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx + 12, cy - 15); ctx.lineTo(cx + 19, cy + 2); ctx.lineTo(cx + 4, cy + 2); ctx.closePath(); ctx.fill();
       ctx.restore();
     };
     drawCrystal(42, H * 0.46, bm.crystals);
@@ -644,22 +695,55 @@
     if (unitA && cur.stateA) drawSquad(ctx, W * 0.25, H * 0.74, unitA, cur.stateA, 'A', aOpts, timeSec);
     if (unitB && cur.stateB) drawSquad(ctx, W * 0.75, H * 0.74, unitB, cur.stateB, 'B', bOpts, timeSec);
 
-    // Top Center Combat Banner
-    ctx.fillStyle = 'rgba(10,16,28,0.82)';
-    ctx.strokeStyle = 'rgba(56,189,248,0.4)';
-    ctx.lineWidth = 1;
-    const bw = 290;
+    // Tactical Viewport HUD Corner Brackets
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56,189,248,0.42)';
+    ctx.lineWidth = 1.8;
+    const br = 14;
+    const padB = 8;
+    const drawCorner = (x, y, dx, dy) => {
+      ctx.beginPath();
+      ctx.moveTo(x, y + dy * br);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + dx * br, y);
+      ctx.stroke();
+    };
+    drawCorner(padB, padB, 1, 1);
+    drawCorner(W - padB, padB, -1, 1);
+    drawCorner(padB, H - padB, 1, -1);
+    drawCorner(W - padB, H - padB, -1, -1);
+    ctx.restore();
+
+    // Chamfered StarCraft Tactical Top-Center Banner
+    ctx.save();
+    const bw = Math.min(W - 60, 326);
+    const bx = W * 0.5 - bw * 0.5;
+    const by = 9;
+    const bh = 28;
+    const ch = 9;
+    ctx.fillStyle = 'rgba(7, 13, 26, 0.88)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.58)';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.roundRect(W * 0.5 - bw * 0.5, 10, bw, 28, 14);
+    ctx.moveTo(bx + ch, by);
+    ctx.lineTo(bx + bw - ch, by);
+    ctx.lineTo(bx + bw, by + ch);
+    ctx.lineTo(bx + bw, by + bh - ch);
+    ctx.lineTo(bx + bw - ch, by + bh);
+    ctx.lineTo(bx + ch, by + bh);
+    ctx.lineTo(bx, by + bh - ch);
+    ctx.lineTo(bx, by + ch);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '700 11.5px Bahnschrift, "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     const bannerTxt = cur.activeStep
       ? `RD ${cur.activeStep.round} · ${cur.activeStep.phase.toUpperCase()} · ${cur.activeStep.weaponName}`
-      : (duel ? `HD-2D ARENA · ${duel.steps.length} VOLLEYS READY` : 'KOPRULU HD-2D ARENA');
-    ctx.fillText(bannerTxt.slice(0, 44), W * 0.5, 28);
+      : (duel ? `KOPRULU HD-2D ARENA · ${duel.steps.length} VOLLEYS READY` : 'KOPRULU HD-2D ARENA');
+    ctx.fillText(bannerTxt.slice(0, 48), W * 0.5, by + 18);
+    ctx.restore();
 
     // Shockwave rings (Blast Template / Psionic Storm / Impact / Shield Ripple)
     for (let i = shockwaves.length - 1; i >= 0; i--) {
@@ -851,30 +935,38 @@
       const totalHpMax = st.modelsMax * hpPer + (st.shieldMax || 0);
       const curHp = st.modelsAlive > 0 ? Math.max(0, st.modelsAlive * hpPer + (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
       const hpPct = totalHpMax > 0 ? Math.round((curHp / totalHpMax) * 100) : 0;
+      const hpStateCls = hpPct <= 30 ? 'hp-critical' : (hpPct <= 60 ? 'hp-wounded' : 'hp-healthy');
       const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, (st.remainingShield || 0) - (st.damageMarker || 0)) : 0;
       const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
+      const sprPath = customPhotos[u.id] || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
+      const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
 
       return `
-        <div class="hud-unit-box ${cls}">
-          <div class="hud-unit-top">
-            <div>
-              <span class="hud-side-tag">${sideLabel}</span>
-              <strong>${u.name}</strong>
-              <span class="faction-pill faction-${u.faction.toLowerCase()}">${u.faction}</span>
-              <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${baseStr}</span>
+        <div class="hud-unit-box ${cls} ${facCls} ${st.modelsAlive <= 0 ? 'hud-eliminated' : ''}">
+          <div class="hud-console-grid">
+            ${sprPath ? `<div class="hud-portrait-frame ${facCls}" title="${u.name} (${baseStr} Base)"><img src="${sprPath}" alt="${u.name}" class="hud-portrait-img" /></div>` : ''}
+            <div class="hud-console-main">
+              <div class="hud-unit-top">
+                <div class="hud-title-cluster">
+                  <span class="hud-side-tag">${sideLabel}</span>
+                  <strong class="hud-unit-name">${u.name}</strong>
+                  <span class="faction-pill faction-${u.faction.toLowerCase()}">${u.faction}</span>
+                  <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${baseStr}</span>
+                </div>
+                <div class="hud-stats-right">
+                  <span class="hud-telemetry-chip">MODELS <strong>${st.modelsAlive}/${st.modelsMax}</strong></span>
+                  <span class="hud-telemetry-chip">SUPPLY <strong>${st.supplyCurrent}/${st.supplyMax}</strong></span>
+                </div>
+              </div>
+              <div class="hud-bar-track hud-bar-segmented"><div class="hud-bar-fill hp-fill ${hpStateCls}" style="width:${hpPct}%"></div></div>
+              ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields (${liveShield}/${st.shieldMax})"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
+              <div class="hud-sub-meta">
+                <span>HP <strong>${curHp}/${totalHpMax}</strong>${st.damageMarker > 0 ? ` <em class="txt-danger">(${st.damageMarker} Dmg)</em>` : ''}</span>
+                ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${liveShield}/${st.shieldMax})` : '💠 Shield Broken'}</span>` : ''}
+                <span class="hud-def-chips">ARM <b>${u.stats.armorRaw}</b> · EVA <b>${u.stats.evadeRaw}</b> · SIZ <b>${u.stats.sizeRaw}</b></span>
+              </div>
             </div>
-            <div class="hud-stats-right">
-              <span>Models: <strong>${st.modelsAlive}/${st.modelsMax}</strong></span>
-              <span>Supply: <strong>${st.supplyCurrent}/${st.supplyMax}</strong></span>
-            </div>
-          </div>
-          <div class="hud-bar-track"><div class="hud-bar-fill hp-fill" style="width:${hpPct}%"></div></div>
-          ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields (${liveShield}/${st.shieldMax})"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
-          <div class="hud-sub-meta">
-            <span>HP: <strong>${curHp}/${totalHpMax}</strong>${st.damageMarker > 0 ? ` (${st.damageMarker} Dmg Marker)` : ''}</span>
-            ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${liveShield}/${st.shieldMax})` : '💠 Shield Broken'}</span>` : ''}
-            <span>ARM ${u.stats.armorRaw} · EVA ${u.stats.evadeRaw} · SIZ ${u.stats.sizeRaw}</span>
           </div>
         </div>
       `;
@@ -930,7 +1022,7 @@
         <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${activeStep.weaponName}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
         <span class="console-outcome-pill">${b.outcome.damageDealt} DMG · ${b.outcome.kills} Slain${b.outcome.supplyLost > 0 ? ` · -${b.outcome.supplyLost} Supply` : ''}</span>
       </div>
-      <div class="dice-plain-narration">${plainNarration}</div>
+      <div class="dice-plain-narration"><span class="adjutant-tag">📡 TACTICAL FEED</span> <span>${plainNarration}</span></div>
       <div class="three-pool-row">
         <div class="pool-box">
           <div class="pool-title">1. Attack Pool (${b.hits}/${totalRolled} Hits${b.precisionSaved ? ` · +${b.precisionSaved} Precision` : ''})</div>

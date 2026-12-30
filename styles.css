@@ -14,9 +14,10 @@
   --good: #22c55e;
   --danger: #fb7185;
   --info: #60a5fa;
-  --radius: 12px;
+  --radius: 10px;
+  --font-display: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
   --font-sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: 'Consolas', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 html[data-theme="oled"] {
@@ -662,6 +663,360 @@ kbd { background: var(--bg-elev); border: 1px solid var(--border); border-radius
 
 .mobile-bottom-nav {
   display: none;
+}
+
+/* ==========================================================================
+   KOPRULU TACTICAL COMMAND HUD & STARCRAFT AESTHETIC POLISH LAYER (v1.1.3)
+   ========================================================================== */
+@keyframes kopruluPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.45); }
+  50% { box-shadow: 0 0 12px 2px rgba(74, 222, 128, 0.25); }
+}
+@keyframes shieldShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 65% 42% at 15% -5%, rgba(56, 189, 248, 0.14), transparent 60%),
+    radial-gradient(ellipse 55% 38% at 88% 0%, rgba(192, 132, 252, 0.11), transparent 58%),
+    radial-gradient(ellipse 40% 30% at 50% 100%, rgba(250, 204, 21, 0.05), transparent 60%),
+    linear-gradient(rgba(56, 189, 248, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.032) 1px, transparent 1px);
+  background-size: auto, auto, auto, 38px 38px, 38px 38px;
+}
+html[data-theme="light"] body {
+  background-image:
+    radial-gradient(ellipse 65% 42% at 15% -5%, rgba(2, 132, 199, 0.08), transparent 60%),
+    radial-gradient(ellipse 55% 38% at 88% 0%, rgba(124, 58, 237, 0.06), transparent 58%),
+    linear-gradient(rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 38px 38px, 38px 38px;
+}
+
+/* Command Bridge Top Bar */
+.top-bar {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 32, 56, 0.96), rgba(11, 18, 34, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-top: 2px solid rgba(56, 189, 248, 0.72);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(186, 230, 253, 0.14);
+}
+html[data-theme="light"] .top-bar {
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
+  border-color: rgba(2, 132, 199, 0.28);
+  border-top: 2px solid var(--primary);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+.brand-emblem {
+  background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.28), rgba(7, 12, 24, 0.95));
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25), inset 0 0 10px rgba(250, 204, 21, 0.12);
+}
+html[data-theme="light"] .brand-emblem {
+  background: radial-gradient(circle at 35% 30%, rgba(2, 132, 199, 0.16), #f1f5f9);
+}
+.brand-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.edition-pill {
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+  animation: kopruluPulse 2.8s ease-in-out infinite;
+}
+
+/* Tactical Command Buttons & Navigation */
+.app-view-tab, .btn, .phase-btn, .tab-btn, .vm-btn, .card-title, .subsec-lbl, .kpi-tile span, .kpi-tile strong {
+  font-family: var(--font-display);
+}
+.app-view-tab {
+  letter-spacing: 0.025em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.app-view-tab.active {
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.52), rgba(7, 89, 133, 0.65));
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.25), inset 0 1px 0 rgba(224, 242, 254, 0.35);
+}
+html[data-theme="light"] .app-view-tab.active {
+  background: linear-gradient(180deg, rgba(2, 132, 199, 0.16), rgba(2, 132, 199, 0.24));
+  box-shadow: 0 2px 10px rgba(2, 132, 199, 0.15);
+}
+.btn {
+  letter-spacing: 0.02em;
+  background: linear-gradient(180deg, rgba(28, 43, 74, 0.92), rgba(16, 26, 46, 0.95));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="light"] .btn {
+  background: linear-gradient(180deg, #ffffff, #f1f5f9);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(224, 242, 254, 0.2);
+}
+.btn:active:not(:disabled) { transform: translateY(0); }
+.btn-primary {
+  background: linear-gradient(180deg, #0ea5e9, #0369a1);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(2, 6, 23, 0.45);
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.35), inset 0 1px 0 rgba(224, 242, 254, 0.4);
+}
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  box-shadow: 0 6px 22px rgba(56, 189, 248, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn-guide {
+  border-color: rgba(250, 204, 21, 0.48);
+  color: #fef08a;
+}
+html[data-theme="light"] .btn-guide { color: #92400e; border-color: rgba(180, 83, 9, 0.4); }
+
+/* Chamfered Tactical Panels & Cards */
+.card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(16, 26, 48, 0.96), rgba(11, 18, 34, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+html[data-theme="light"] .card {
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+.card-head {
+  background: linear-gradient(90deg, rgba(24, 39, 68, 0.94), rgba(15, 25, 46, 0.92));
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24);
+}
+html[data-theme="light"] .card-head {
+  background: linear-gradient(90deg, #f8fafc, #f1f5f9);
+}
+.card-title {
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  font-size: 13.5px;
+}
+
+/* Adjutant Briefing Welcome Strip */
+.welcome-strip {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.24), rgba(15, 23, 42, 0.92) 55%, rgba(21, 128, 61, 0.16));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-left: 4px solid var(--primary);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(186, 230, 253, 0.16);
+}
+html[data-theme="light"] .welcome-strip {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.09), #ffffff 55%, rgba(21, 128, 61, 0.07));
+}
+.adjutant-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--font-display); font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em;
+  padding: 2px 7px; border-radius: 4px; vertical-align: middle; margin-right: 4px;
+  background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.55);
+}
+html[data-theme="light"] .adjutant-tag {
+  background: rgba(2, 132, 199, 0.12); color: #0369a1; border-color: rgba(2, 132, 199, 0.35);
+}
+
+/* Arena Viewport Bezel & Subtle Tactical Scanlines */
+.arena-card {
+  border-color: rgba(56, 189, 248, 0.38);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(56, 189, 248, 0.12);
+}
+.arena-canvas-wrap {
+  position: relative;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: inset 0 0 38px rgba(0, 0, 0, 0.58);
+}
+.arena-canvas-wrap::after {
+  content: '';
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.016) 0px, rgba(255, 255, 255, 0.016) 1px, transparent 1px, transparent 3px),
+    radial-gradient(ellipse at center, transparent 58%, rgba(2, 6, 23, 0.44) 100%);
+}
+
+/* StarCraft Commander Unit Frame HUD */
+.arena-wounds-hud {
+  background: linear-gradient(180deg, rgba(6, 11, 22, 0.92), rgba(10, 17, 32, 0.96));
+  padding: 11px 12px;
+}
+html[data-theme="light"] .arena-wounds-hud {
+  background: linear-gradient(180deg, #f1f5f9, #e2e8f0);
+}
+.hud-unit-box {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 32, 56, 0.92), rgba(11, 19, 36, 0.96));
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.35);
+  padding: 9px 11px;
+  transition: opacity 0.25s, filter 0.25s;
+}
+html[data-theme="light"] .hud-unit-box { background: #ffffff; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
+.hud-unit-box.hud-eliminated { opacity: 0.65; filter: saturate(0.35); }
+.hud-faction-terran { border-color: rgba(56, 189, 248, 0.48); box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.16), 0 4px 16px rgba(14, 165, 233, 0.14); }
+.hud-faction-protoss { border-color: rgba(250, 204, 21, 0.48); box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.16), 0 4px 16px rgba(234, 179, 8, 0.14); }
+.hud-faction-zerg { border-color: rgba(192, 132, 252, 0.48); box-shadow: inset 0 1px 0 rgba(233, 213, 255, 0.16), 0 4px 16px rgba(168, 85, 247, 0.14); }
+
+.hud-console-grid { display: flex; align-items: center; gap: 11px; }
+.hud-console-main { flex: 1; min-width: 0; }
+.hud-portrait-frame {
+  width: 58px; height: 58px; flex: 0 0 58px; border-radius: 9px;
+  display: grid; place-items: center; padding: 3px; overflow: hidden;
+  background: radial-gradient(circle at 50% 72%, rgba(56, 189, 248, 0.24), rgba(4, 8, 18, 0.96));
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.22);
+}
+.hud-portrait-frame.hud-faction-protoss {
+  background: radial-gradient(circle at 50% 72%, rgba(250, 204, 21, 0.24), rgba(14, 12, 6, 0.96));
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: inset 0 0 12px rgba(250, 204, 21, 0.22);
+}
+.hud-portrait-frame.hud-faction-zerg {
+  background: radial-gradient(circle at 50% 72%, rgba(192, 132, 252, 0.26), rgba(15, 7, 22, 0.96));
+  border-color: rgba(192, 132, 252, 0.65);
+  box-shadow: inset 0 0 12px rgba(192, 132, 252, 0.24);
+}
+.hud-portrait-img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); }
+.hud-title-cluster { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.hud-unit-name { font-family: var(--font-display); font-size: 14px; letter-spacing: 0.02em; }
+.hud-telemetry-chip {
+  font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+  background: rgba(2, 6, 23, 0.45); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px;
+}
+html[data-theme="light"] .hud-telemetry-chip { background: #f1f5f9; }
+.hud-telemetry-chip strong { color: var(--text); }
+.hud-def-chips { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.hud-def-chips b { color: var(--text); }
+
+/* Segmented Health & Shimmering Plasma Shield Bars */
+.hud-bar-segmented {
+  height: 11px; position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+.hud-bar-segmented::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 1px), rgba(2, 6, 23, 0.42) calc(10% - 1px), rgba(2, 6, 23, 0.42) 10%);
+}
+.hp-fill.hp-healthy { background: linear-gradient(90deg, #16a34a, #4ade80); box-shadow: 0 0 10px rgba(34, 197, 94, 0.4); }
+.hp-fill.hp-wounded { background: linear-gradient(90deg, #d97706, #facc15); box-shadow: 0 0 10px rgba(250, 204, 21, 0.4); }
+.hp-fill.hp-critical { background: linear-gradient(90deg, #b91c1c, #f87171); box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
+.shield-track { height: 7px; border: 1px solid rgba(56, 189, 248, 0.35); }
+.shield-fill {
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #bae6fd, #38bdf8, #0284c7);
+  background-size: 200% 100%;
+  animation: shieldShimmer 4s linear infinite;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+}
+
+/* Dice Console Telemetry & 3D Beveled Dice Pips */
+.dice-plain-narration {
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.2), rgba(15, 23, 42, 0.55));
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-left: 3px solid var(--primary);
+}
+html[data-theme="light"] .dice-plain-narration {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.08), #f8fafc);
+}
+.pool-box {
+  background: linear-gradient(180deg, rgba(20, 32, 56, 0.85), rgba(11, 18, 34, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+html[data-theme="light"] .pool-box { background: #f8fafc; }
+.die-pip, .face-box {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 2px 5px rgba(0, 0, 0, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+.die-hit, .face-hit { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 8px rgba(34, 197, 94, 0.28); }
+.die-save, .face-save { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 8px rgba(56, 189, 248, 0.28); }
+.die-evade, .face-evade { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 8px rgba(192, 132, 252, 0.3); }
+.die-prec, .face-surge { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 0 8px rgba(250, 204, 21, 0.32); }
+
+/* KPI Telemetry Strip & Matchup Verdict */
+.beginner-insight-bar {
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.85) 55%, rgba(126, 34, 206, 0.16));
+  border-left: 4px solid var(--accent);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="light"] .beginner-insight-bar {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.08), #ffffff 60%, rgba(124, 58, 237, 0.06));
+}
+.kpi-tile {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 32, 56, 0.92), rgba(11, 18, 34, 0.96));
+  border-top: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: transform 0.15s, border-color 0.15s;
+}
+html[data-theme="light"] .kpi-tile { background: #ffffff; box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06); }
+.kpi-tile:hover { transform: translateY(-2px); border-color: rgba(56, 189, 248, 0.72); }
+.kpi-tile strong { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.kpi-tile.kpi-price { border-top-color: #22c55e; }
+
+/* Faction-Themed Unit Cards & Holographic Miniature Pedestals */
+.unit-faction-terran {
+  border-top: 3px solid #38bdf8 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38), 0 0 22px rgba(56, 189, 248, 0.08);
+}
+.unit-faction-terran .card-head { background: linear-gradient(90deg, rgba(14, 116, 144, 0.28), rgba(15, 25, 46, 0.94)); }
+.unit-faction-protoss {
+  border-top: 3px solid #facc15 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38), 0 0 22px rgba(250, 204, 21, 0.08);
+}
+.unit-faction-protoss .card-head { background: linear-gradient(90deg, rgba(161, 98, 7, 0.26), rgba(15, 25, 46, 0.94)); }
+.unit-faction-zerg {
+  border-top: 3px solid #c084fc !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38), 0 0 22px rgba(192, 132, 252, 0.09);
+}
+.unit-faction-zerg .card-head { background: linear-gradient(90deg, rgba(126, 34, 206, 0.28), rgba(15, 25, 46, 0.94)); }
+html[data-theme="light"] .unit-faction-terran .card-head { background: linear-gradient(90deg, rgba(2, 132, 199, 0.12), #f8fafc); }
+html[data-theme="light"] .unit-faction-protoss .card-head { background: linear-gradient(90deg, rgba(202, 138, 4, 0.14), #f8fafc); }
+html[data-theme="light"] .unit-faction-zerg .card-head { background: linear-gradient(90deg, rgba(147, 51, 234, 0.12), #f8fafc); }
+
+.unit-sprite-thumb-box {
+  position: relative;
+  background:
+    radial-gradient(ellipse 75% 32% at 50% 88%, rgba(56, 189, 248, 0.42), transparent 72%),
+    radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.14), rgba(5, 9, 19, 0.96));
+  box-shadow: inset 0 0 16px rgba(56, 189, 248, 0.16), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.unit-faction-protoss .unit-sprite-thumb-box {
+  border-color: rgba(250, 204, 21, 0.55);
+  background:
+    radial-gradient(ellipse 75% 32% at 50% 88%, rgba(250, 204, 21, 0.4), transparent 72%),
+    radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.14), rgba(12, 10, 5, 0.96));
+}
+.unit-faction-zerg .unit-sprite-thumb-box {
+  border-color: rgba(192, 132, 252, 0.55);
+  background:
+    radial-gradient(ellipse 75% 32% at 50% 88%, rgba(192, 132, 252, 0.42), transparent 72%),
+    radial-gradient(circle at 50% 45%, rgba(192, 132, 252, 0.16), rgba(14, 6, 20, 0.96));
+}
+.stat-strip-6.big-stats > div {
+  background: linear-gradient(180deg, rgba(24, 38, 66, 0.9), rgba(13, 22, 40, 0.95));
+  border-top: 2px solid rgba(56, 189, 248, 0.35);
+  transition: border-color 0.15s;
+}
+html[data-theme="light"] .stat-strip-6.big-stats > div { background: #f8fafc; }
+.stat-strip-6.big-stats > div:hover { border-top-color: var(--accent); }
+.stat-strip-6.big-stats span { font-family: var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; font-size: 10.5px; color: var(--muted); }
+.stat-strip-6.big-stats strong { font-variant-numeric: tabular-nums; }
+
+/* Modal & Tour Tactical Polish */
+.modal-panel {
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-top: 3px solid var(--primary);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.14);
+}
+.tour-card {
+  background: linear-gradient(180deg, #0f1b33, #081020);
+  border: 1.5px solid rgba(56, 189, 248, 0.75);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75), 0 0 24px rgba(56, 189, 248, 0.22);
 }
 
 @media (max-width: 960px) {
