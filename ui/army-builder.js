@@ -993,7 +993,8 @@
       ? P.calculateStoreCartComparison(activeVal.costSummary.boxBreakdown)
       : null;
     const unownedBoxes = ((activeVal && activeVal.costSummary && activeVal.costSummary.boxBreakdown) || [])
-      .filter((b) => (Number(b.remainingBoxes) || 0) > 0);
+      .map((b) => ({ ...b, qtyToBuy: b.boxesToBuy != null ? Number(b.boxesToBuy) : Number(b.boxes) || 0 }))
+      .filter((b) => b.qtyToBuy > 0);
     const byCheapestStore = new Map();
     for (const bx of unownedBoxes) {
       const storeName = bx.bestRetailer || 'ThriftHammer';
@@ -1059,12 +1060,12 @@
                 <div class="shop-store-groups">
                   ${[...byCheapestStore.entries()].map(([store, items]) => `
                     <div class="shop-store-group">
-                      <div class="shop-store-head"><strong>🏪 ${esc(store)}</strong> <span class="tag-pill">$${items.reduce((s, x) => s + x.price * x.remainingBoxes, 0).toFixed(2)}</span></div>
+                      <div class="shop-store-head"><strong>🏪 ${esc(store)}</strong> <span class="tag-pill">$${items.reduce((s, x) => s + x.price * x.qtyToBuy, 0).toFixed(2)}</span></div>
                       ${items.map((bx) => `
                         <div class="shop-chk-row ${shopChecked[bx.slug] ? 'shop-done' : ''}">
                           <label class="inline-controls" style="cursor:pointer;flex:1;">
                             <input type="checkbox" data-shop-chk="${esc(bx.slug)}" ${shopChecked[bx.slug] ? 'checked' : ''} />
-                            <span><strong>${bx.remainingBoxes}×</strong> ${esc(bx.boxName.replace(/^StarCraft\s+/i, ''))} — <b>$${(bx.price * bx.remainingBoxes).toFixed(2)}</b></span>
+                            <span><strong>${bx.qtyToBuy}×</strong> ${esc(bx.boxName.replace(/^StarCraft\s+/i, ''))} — <b>$${(bx.price * bx.qtyToBuy).toFixed(2)}</b></span>
                           </label>
                           <a href="${esc(bx.url)}" target="_blank" rel="noopener" class="btn btn-xs">Deal ↗</a>
                         </div>

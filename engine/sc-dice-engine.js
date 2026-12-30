@@ -2508,7 +2508,7 @@
     const cardBoosts = getCombatCardBoosts(attacker.faction);
     const cardSet = new Set(aO.cardBoosts || []);
     for (const cb of cardBoosts) {
-      if (cb.side === 'defense' || cardSet.has(cb.id)) continue;
+      if (cb.role === 'defense' || cardSet.has(cb.id)) continue;
       const nextCards = [...(aO.cardBoosts || []), cb.id];
       const sim = runMonteCarlo(attacker, defender, baseMode, {
         ...o, distance: baseDist, attackerOpts: { ...aO, cardBoosts: nextCards },
@@ -2519,7 +2519,7 @@
         candidates.push({
           kind: 'card',
           key: cb.id,
-          label: `${cb.cardName}: ${cb.boostName}`,
+          label: `${cb.cardName}: ${cb.name}`,
           deltaDmg: dDmg,
           deltaWipe: dWipe,
         });

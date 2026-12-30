@@ -1100,12 +1100,15 @@ test('v3.3.0 Live Combat Advisor compares Shoot vs Advance vs Charge (+IMPACT) a
   const raven = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'raven');
 
   const adv = ENGINE.computeBestPlayAdvisor(marine, zergling, {
-    attackerOpts: { size: 'small', modelsAlive: 6, upgrades: [] },
+    attackerOpts: { size: 'small', modelsAlive: 6, upgrades: [], activeAbilities: ['Stimpack'] },
     defenderOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
     distance: 10,
   }, 300);
   assert.ok(adv && adv.topAction && adv.topAction.effectiveDmg > 0, 'Advisor must rank a positive-damage action for Marines vs Zerglings');
   assert.ok(adv.actions.length >= 1);
+  if (adv.bestSpend) {
+    assert.ok(!String(adv.bestSpend.label).includes('undefined'), `Advisor bestSpend label must never include undefined, got: ${adv.bestSpend.label}`);
+  }
 
   const flyAdv = ENGINE.computeBestPlayAdvisor(zergling, raven, {
     attackerOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
