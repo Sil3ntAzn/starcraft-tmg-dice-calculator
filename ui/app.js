@@ -8,6 +8,7 @@
   const OVERRIDES_KEY = 'sctmg_rule_overrides_v1';
   const UI_MODE_KEY = 'sctmg_ui_mode_v1';
   const WELCOME_KEY = 'sctmg_welcome_dismissed_v1';
+  const SAVED_MATCHUPS_KEY = 'sctmg_saved_matchups_v1';
 
   const QUICK_DUELS = [
     { label: '🛡️ Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
@@ -39,6 +40,7 @@
     chargeMode: 'd6',
     overrides: { ...(root.SCTMG_ENGINE ? root.SCTMG_ENGINE.DEFAULT_OVERRIDES : {}) },
     customPhotos: {},
+    savedMatchups: [],
     welcomeDismissed: false,
   };
 
@@ -107,6 +109,8 @@
       const um = localStorage.getItem(UI_MODE_KEY);
       if (um === 'beginner' || um === 'full') appState.uiMode = um;
       appState.welcomeDismissed = localStorage.getItem(WELCOME_KEY) === '1';
+      const sm = localStorage.getItem(SAVED_MATCHUPS_KEY);
+      if (sm) appState.savedMatchups = JSON.parse(sm);
     } catch { /* ignore */ }
 
     // Check URL params (?a=marine&b=zergling&mode=duel&v=arena)
@@ -403,7 +407,7 @@
           <div class="unit-meta-row">
             <span class="faction-pill faction-${unit.faction.toLowerCase()}">${esc(unit.faction)}</span>
             <span class="tag-pill">${esc(unit.unitType)}</span>
-            <span class="base-size-pill" title="Official Archon Studio Base Size (5×2mm magnet slot under base)">⭕ ${esc(baseStr)} Base</span>
+            <button type="button" class="base-size-pill base-pill-btn" data-open-bases="${esc(baseStr)}" title="Click to open Interactive Base Size Scale Chart &amp; Magnet Guide (5×2mm slot)">⭕ ${esc(baseStr)} Base</button>
             <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
             <span>💎 <strong>${curMin}</strong> Min</span>
             <span>📦 <strong>${curSup}</strong> Sup</span>
@@ -595,6 +599,9 @@
     }));
     host.querySelectorAll('[data-open-counters]').forEach((btn) => btn.addEventListener('click', () => {
       openCounterFinderModal();
+    }));
+    host.querySelectorAll('[data-open-bases]').forEach((btn) => btn.addEventListener('click', () => {
+      openBaseGuideModal(btn.dataset.openBases);
     }));
     host.querySelectorAll('[data-side-active]').forEach((btn) => btn.addEventListener('click', () => {
       const [side, name] = btn.dataset.sideActive.split('|');
@@ -1310,6 +1317,195 @@
     openModal('counterFinderModal');
   }
 
+  function openBaseGuideModal(highlightBase) {
+    const body = document.getElementById('baseGuideBody');
+    if (!body) return;
+    const M = root.SCTMG_MODELS;
+    const units = getUnits();
+
+    const groups = new Map();
+    for (const u of units) {
+      const b = M ? M.getBaseSize(u) : '32mm';
+      if (!groups.has(b)) groups.set(b, []);
+      groups.get(b).push(u);
+    }
+
+    const scaleDefs = [
+      { key: '25mm', r: 12.5, label: '25mm', note: 'Scarabs, Drones, Roachlings' },
+      { key: '32mm', r: 16, label: '32mm', note: 'Marines, Medics, Zerglings' },
+      { key: '40mm', r: 20, label: '40mm', note: 'Heroes, Zealots, Adepts, Templars' },
+      { key: '50mm', r: 25, label: '50mm', note: 'Marauders, Firebats, Roaches, Flight' },
+      { key: '80mm', r: 40, label: '80mm', note: 'Goliaths, Stalkers, Queens, Ravagers' },
+      { key: '100mm', r: 50, label: '100mm', note: 'Immortals' },
+      { key: '150mm', r: 75, label: '150mm', note: 'Siege Tanks, Reavers' },
+      { key: '40×100mm Oval', rx: 50, ry: 20, oval: true, label: '40×100mm', note: 'Hydralisks' },
+    ];
+
+    // Calculate active Army Builder magnet & base breakdown!
+    let armyMagHtml = '';
+    const activeArmy = root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.getActiveArmy ? root.SCTMG_ARMY_BUILDER.getActiveArmy() : null;
+    if (activeArmy && activeArmy.units && activeArmy.units.length) {
+      const counts = new Map();
+      let totalModels = 0;
+      for (const row of activeArmy.units) {
+        const u = findUnit(row.unitId);
+        if (!u) continue;
+        const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+        const m = Number(tier.models) || 1;
+        const b = M ? M.getBaseSize(u) : '32mm';
+        counts.set(b, (counts.get(b) || 0) + m);
+        totalModels += m;
+      }
+      const slotsStr = [...counts.entries()].map(([k, v]) => `<span class="tag-pill">${v}× ${esc(k)}</span>`).join(' ');
+      armyMagHtml = `
+        <div class="beginner-helper-strip" style="margin-bottom:12px;">
+          <div>
+            🧲 <strong>Your Active Army ("${esc(activeArmy.name)}") Magnetizing List:</strong>
+            <strong>${totalModels}</strong> models → needs <strong>${totalModels}× 5×2mm N52 magnets</strong> (1 per Archon Studio under-base slot; use 2× for 80–150mm heavy kits!).
+          </div>
+          <div class="inline-controls">${slotsStr}</div>
+        </div>
+      `;
+    }
+
+    // Build proportional SVG comparator (1mm = 0.72px)
+    const sc = 0.72;
+    let curX = 22;
+    const svgShapes = scaleDefs.map((d) => {
+      const w = d.oval ? d.rx * 2 * sc : d.r * 2 * sc;
+      const cx = curX + w * 0.5;
+      curX += w + 18;
+      const hi = highlightBase && highlightBase.toLowerCase().includes(d.key.split(' ')[0].toLowerCase());
+      const stroke = hi ? '#facc15' : '#38bdf8';
+      const fill = hi ? 'rgba(250,204,21,0.2)' : 'rgba(56,189,248,0.14)';
+      const shape = d.oval
+        ? `<ellipse cx="${cx.toFixed(1)}" cy="68" rx="${(d.rx * sc).toFixed(1)}" ry="${(d.ry * sc).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${hi ? 2.6 : 1.6}" />`
+        : `<circle cx="${cx.toFixed(1)}" cy="68" r="${(d.r * sc).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${hi ? 2.6 : 1.6}" />`;
+      return `${shape}<text x="${cx.toFixed(1)}" y="138" text-anchor="middle" fill="${hi ? '#facc15' : '#cbd5e1'}" font-size="11" font-family="monospace" font-weight="700">${d.label}</text>`;
+    }).join('');
+    const svgW = Math.ceil(curX + 12);
+
+    const orderedKeys = ['25mm', '25mm Flight', '32mm', '40mm', '50mm', '50mm Flight', '40×100mm Oval', '80mm', '100mm', '150mm'];
+    const allKeys = [...new Set([...orderedKeys.filter((k) => groups.has(k)), ...groups.keys()])];
+
+    body.innerHTML = `
+      ${armyMagHtml}
+      <div class="base-svg-wrap">
+        <div class="muted" style="font-size:11.5px;margin-bottom:6px;">
+          📏 <strong>True-to-Scale Footprint Comparison</strong> (All StarCraft TMG ranges, Line of Sight &amp; <code>1" = 25.4mm</code> Engagement Range are measured base-to-base!)
+        </div>
+        <div style="overflow-x:auto;">
+          <svg viewBox="0 0 ${svgW} 152" width="${svgW}" height="152" role="img" aria-label="True-to-scale StarCraft TMG Base Size Comparison">
+            <line x1="22" y1="14" x2="${(22 + 25.4 * sc).toFixed(1)}" y2="14" stroke="#22c55e" stroke-width="3" />
+            <text x="${(28 + 25.4 * sc).toFixed(1)}" y="18" fill="#4ade80" font-size="11" font-family="monospace" font-weight="700">1" (25.4mm) Engagement Range</text>
+            ${svgShapes}
+          </svg>
+        </div>
+      </div>
+      <div class="base-groups-grid">
+        ${allKeys.map((bk) => {
+          const list = groups.get(bk) || [];
+          const isHi = highlightBase && highlightBase.toLowerCase() === bk.toLowerCase();
+          return `
+            <div class="base-group-card ${isHi ? 'base-group-hi' : ''}">
+              <div class="base-group-head">
+                <strong>⭕ ${esc(bk)}</strong>
+                <span class="tag-pill">${list.length} unit${list.length === 1 ? '' : 's'}</span>
+              </div>
+              <div class="base-unit-chips">
+                ${list.map((u) => {
+                  const spr = M ? M.getSpritePath(u) : '';
+                  return `<button type="button" class="base-unit-chip" data-bg-pick="${esc(u.id)}" title="Click to load ${esc(u.name)} into Unit A">${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" />` : ''}<span>${esc(u.name)}</span></button>`;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    body.querySelectorAll('[data-bg-pick]').forEach((b) => b.addEventListener('click', () => {
+      const uid = b.dataset.bgPick;
+      closeModal('baseGuideModal');
+      selectUnitForSide('A', uid);
+      switchView('arena');
+      toast(`⭕ Loaded ${findUnit(uid).name} (${M ? M.getBaseSize(uid) : ''}) into Unit A!`);
+    }));
+    openModal('baseGuideModal');
+  }
+
+  function renderQuickDuelStrip() {
+    const quickHost = document.getElementById('quickDuelPills');
+    if (!quickHost) return;
+    const saved = Array.isArray(appState.savedMatchups) ? appState.savedMatchups : [];
+    quickHost.innerHTML = QUICK_DUELS.map((q, i) => `<button type="button" class="preset-pill" data-qd="${i}">${q.label}</button>`).join('')
+      + saved.map((sm) => `
+          <span class="saved-preset-wrap">
+            <button type="button" class="preset-pill preset-saved" data-sm-load="${esc(sm.id)}" title="Saved custom matchup (${esc(sm.mode)} @ ${sm.distance}&quot;)">⭐ ${esc(sm.label)}</button>
+            <button type="button" class="saved-preset-del" data-sm-del="${esc(sm.id)}" title="Remove saved matchup" aria-label="Remove">×</button>
+          </span>
+        `).join('')
+      + '<button type="button" id="btnRandomDuel" class="preset-pill preset-random">🎲 Random Duel</button>'
+      + '<button type="button" id="btnSaveMatchup" class="preset-pill preset-save" title="Pin current Unit A vs Unit B (with upgrades, abilities &amp; distance) as a 1-click preset!">⭐ Save</button>';
+
+    quickHost.querySelectorAll('[data-qd]').forEach((b) => b.addEventListener('click', () => {
+      const q = QUICK_DUELS[Number(b.dataset.qd)];
+      appState.unitAId = q.a; appState.unitBId = q.b; appState.combatMode = q.mode;
+      appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+      appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+      appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
+      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
+      recomputeAndRender(true);
+    }));
+    quickHost.querySelectorAll('[data-sm-load]').forEach((b) => b.addEventListener('click', () => {
+      const sm = (appState.savedMatchups || []).find((x) => x.id === b.dataset.smLoad);
+      if (!sm) return;
+      appState.unitAId = sm.a; appState.unitBId = sm.b; appState.combatMode = sm.mode || 'duel';
+      appState.distance = Number(sm.distance) || 10;
+      appState.aOpts = { ...appState.aOpts, ...(sm.aOpts || {}) };
+      appState.bOpts = { ...appState.bOpts, ...(sm.bOpts || {}) };
+      const distInp = document.getElementById('rngCombatDist');
+      if (distInp) distInp.value = String(appState.distance);
+      const distLbl = document.getElementById('lblCombatDist');
+      if (distLbl) distLbl.textContent = `${appState.distance}"`;
+      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === appState.combatMode));
+      recomputeAndRender(true);
+      toast(`⭐ Loaded saved matchup: ${sm.label}`);
+    }));
+    quickHost.querySelectorAll('[data-sm-del]').forEach((b) => b.addEventListener('click', () => {
+      appState.savedMatchups = (appState.savedMatchups || []).filter((x) => x.id !== b.dataset.smDel);
+      try { localStorage.setItem(SAVED_MATCHUPS_KEY, JSON.stringify(appState.savedMatchups)); } catch { /* ignore */ }
+      renderQuickDuelStrip();
+    }));
+    quickHost.querySelector('#btnRandomDuel').addEventListener('click', () => {
+      const fighters = getUnits().filter((u) => (u.weapons || []).length > 0);
+      const a = fighters[Math.floor(Math.random() * fighters.length)];
+      const b = fighters[Math.floor(Math.random() * fighters.length)];
+      appState.unitAId = a.id; appState.unitBId = b.id;
+      appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+      appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
+      recomputeAndRender(true);
+    });
+    quickHost.querySelector('#btnSaveMatchup').addEventListener('click', () => {
+      const uA = findUnit(appState.unitAId), uB = findUnit(appState.unitBId);
+      const label = `${uA.name.split(' ')[0]} vs ${uB.name.split(' ')[0]}`;
+      appState.savedMatchups = appState.savedMatchups || [];
+      appState.savedMatchups.unshift({
+        id: 'sm-' + Date.now(),
+        label,
+        a: appState.unitAId,
+        b: appState.unitBId,
+        mode: appState.combatMode,
+        distance: appState.distance,
+        aOpts: { size: appState.aOpts.size, upgrades: [...(appState.aOpts.upgrades || [])], activeAbilities: [...(appState.aOpts.activeAbilities || [])], siegeMode: Boolean(appState.aOpts.siegeMode) },
+        bOpts: { size: appState.bOpts.size, upgrades: [...(appState.bOpts.upgrades || [])], activeAbilities: [...(appState.bOpts.activeAbilities || [])], siegeMode: Boolean(appState.bOpts.siegeMode) },
+      });
+      if (appState.savedMatchups.length > 6) appState.savedMatchups = appState.savedMatchups.slice(0, 6);
+      try { localStorage.setItem(SAVED_MATCHUPS_KEY, JSON.stringify(appState.savedMatchups)); } catch { /* ignore */ }
+      renderQuickDuelStrip();
+      toast(`⭐ Saved "${label}" to your quick matchup bar!`);
+    });
+  }
+
   function openNewcomerModal(initialTab) {
     const body = document.getElementById('guideModalBody');
     let pState = { step: 0, supplyAvail: 6, hitRolls: [], hits: 0, surgeRoll: 0, armRolls: [], kills: 0, claimed: false };
@@ -1677,27 +1873,7 @@
       drawProbChart();
     }));
 
-    const quickHost = document.getElementById('quickDuelPills');
-    if (quickHost) {
-      quickHost.innerHTML = QUICK_DUELS.map((q, i) => `<button type="button" class="preset-pill" data-qd="${i}">${q.label}</button>`).join('')
-        + '<button type="button" id="btnRandomDuel" class="preset-pill preset-random">🎲 Random Duel</button>';
-      quickHost.querySelectorAll('[data-qd]').forEach((b) => b.addEventListener('click', () => {
-        const q = QUICK_DUELS[Number(b.dataset.qd)];
-        appState.unitAId = q.a; appState.unitBId = q.b; appState.combatMode = q.mode;
-        appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-        appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
-        document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
-        recomputeAndRender(true);
-      }));
-      quickHost.querySelector('#btnRandomDuel').addEventListener('click', () => {
-        const fighters = getUnits().filter((u) => (u.weapons || []).length > 0);
-        const a = fighters[Math.floor(Math.random() * fighters.length)];
-        const b = fighters[Math.floor(Math.random() * fighters.length)];
-        appState.unitAId = a.id; appState.unitBId = b.id;
-        appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-        recomputeAndRender(true);
-      });
-    }
+    renderQuickDuelStrip();
 
     const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
     on('btnRollDice', 'click', () => recomputeAndRender(true));
@@ -1749,6 +1925,7 @@
     });
 
     on('btnRulesGlossary', 'click', () => openRulesModal(''));
+    on('btnBaseGuide', 'click', () => openBaseGuideModal(''));
     on('btnNewcomerTour', 'click', openNewcomerModal);
     on('btnShareApp', 'click', () => openShareModal());
     on('btnColorblindToggle', 'click', () => {

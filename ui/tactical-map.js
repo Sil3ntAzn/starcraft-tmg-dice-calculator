@@ -246,6 +246,55 @@
     }
   }
 
+  const MAP_PRESETS = {
+    lost_temple: {
+      name: 'Lost Temple Tactical Grid',
+      mode: 'Standard',
+      pieces: [
+        { id: 'm1', kind: 'marker', label: '1', x: 14, y: 10, color: '#ef4444' },
+        { id: 'm2', kind: 'marker', label: '2', x: 40, y: 26, color: '#38bdf8' },
+        { id: 'm3', kind: 'marker', label: '3', x: 14, y: 26, color: '#ef4444' },
+        { id: 'm4', kind: 'marker', label: '4', x: 40, y: 10, color: '#38bdf8' },
+        { id: 'm5', kind: 'marker', label: '5', x: 27, y: 18, color: '#facc15' },
+        { id: 't1', kind: 'highground', label: 'High Ground (S3)', x: 27, y: 7, w: 10, h: 6, rot: 0 },
+        { id: 't2', kind: 'highground', label: 'High Ground (S3)', x: 27, y: 29, w: 10, h: 6, rot: 0 },
+        { id: 't3', kind: 'blocking', label: 'Bunker Wall (S2)', x: 18, y: 18, w: 6, h: 4, rot: 0 },
+        { id: 't4', kind: 'blocking', label: 'Bunker Wall (S2)', x: 36, y: 18, w: 6, h: 4, rot: 0 },
+        { id: 't5', kind: 'grass', label: 'Grass (S2)', x: 22, y: 12, w: 5, h: 3, rot: 15 },
+        { id: 't6', kind: 'grass', label: 'Grass (S2)', x: 32, y: 24, w: 5, h: 3, rot: -15 },
+      ],
+    },
+    skirmish_crossfire: {
+      name: 'Mar Sara Skirmish Crossfire',
+      mode: 'Skirmish',
+      pieces: [
+        { id: 'm1', kind: 'marker', label: '1', x: 10, y: 10, color: '#ef4444' },
+        { id: 'm2', kind: 'marker', label: '2', x: 26, y: 26, color: '#38bdf8' },
+        { id: 'm3', kind: 'marker', label: '3', x: 10, y: 26, color: '#ef4444' },
+        { id: 'm4', kind: 'marker', label: '4', x: 26, y: 10, color: '#38bdf8' },
+        { id: 'm5', kind: 'marker', label: '5', x: 18, y: 18, color: '#facc15' },
+        { id: 't1', kind: 'highground', label: 'High Ground (S3)', x: 18, y: 8, w: 8, h: 5, rot: 0 },
+        { id: 't2', kind: 'highground', label: 'High Ground (S3)', x: 18, y: 28, w: 8, h: 5, rot: 0 },
+        { id: 't3', kind: 'blocking', label: 'Mineral Ridge (S2)', x: 12, y: 18, w: 4, h: 6, rot: 0 },
+        { id: 't4', kind: 'blocking', label: 'Mineral Ridge (S2)', x: 24, y: 18, w: 4, h: 6, rot: 0 },
+      ],
+    },
+    canyon_ridge: {
+      name: 'Char Volcanic Canyon',
+      mode: 'Standard',
+      pieces: [
+        { id: 'm1', kind: 'marker', label: '1', x: 12, y: 18, color: '#ef4444' },
+        { id: 'm2', kind: 'marker', label: '2', x: 42, y: 18, color: '#38bdf8' },
+        { id: 'm3', kind: 'marker', label: '3', x: 27, y: 8, color: '#ef4444' },
+        { id: 'm4', kind: 'marker', label: '4', x: 27, y: 28, color: '#38bdf8' },
+        { id: 'm5', kind: 'marker', label: '5', x: 27, y: 18, color: '#facc15' },
+        { id: 't1', kind: 'highground', label: 'Volcanic Mesa (S3)', x: 18, y: 10, w: 9, h: 5, rot: 15 },
+        { id: 't2', kind: 'highground', label: 'Volcanic Mesa (S3)', x: 36, y: 26, w: 9, h: 5, rot: 15 },
+        { id: 't3', kind: 'creep', label: 'Creep', x: 27, y: 18 },
+      ],
+    },
+  };
+
   function renderEditor() {
     const sel = mapState.pieces.find((p) => p.id === mapState.selectedId);
     return `
@@ -253,6 +302,13 @@
         <div class="card-head">
           <h3 class="card-title">🗺️ Interactive StarCraft TMG Battlefield &amp; Deployment Editor</h3>
           <div class="inline-controls">
+            <select id="mapPresetSel" class="input-sm" aria-label="Load Tabletop Preset">
+              <option value="">⚡ Load Tabletop Preset...</option>
+              <option value="lost_temple">🏜️ Lost Temple (Standard 54×36)</option>
+              <option value="skirmish_crossfire">⚔️ Mar Sara Crossfire (Skirmish 36×36)</option>
+              <option value="canyon_ridge">🌋 Char Volcanic Canyon (Standard 54×36)</option>
+              <option value="clear">🧹 Clear All Terrain</option>
+            </select>
             <select id="mapModeSel" class="input-sm">
               ${Object.entries(BOARD_SIZES).map(([k, v]) => `<option value="${k}" ${mapState.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}
             </select>
@@ -274,6 +330,7 @@
             <label class="chk-inline"><input type="checkbox" id="chkMapRings" ${mapState.showControlRings ? 'checked' : ''} /> 3" Control Rings</label>
             ${sel ? `
               <button type="button" id="btnMapRotate" class="btn btn-xs">↻ Rotate 15°</button>
+              <button type="button" id="btnMapMirror" class="btn btn-xs btn-primary" title="Duplicate selected piece mirrored 180° across center for fair tournament symmetry!">🪞 Mirror</button>
               <button type="button" id="btnMapDelPiece" class="btn btn-xs btn-danger">🗑️ Delete</button>
             ` : ''}
           </div>
@@ -453,6 +510,23 @@
       if (m && callbacks.onSelectMission) callbacks.onSelectMission(m);
     }));
 
+    const presetSel = container.querySelector('#mapPresetSel');
+    if (presetSel) presetSel.addEventListener('change', (e) => {
+      const key = e.target.value;
+      if (!key) return;
+      if (key === 'clear') {
+        mapState.pieces = [];
+        mapState.selectedId = null;
+      } else if (MAP_PRESETS[key]) {
+        const pr = MAP_PRESETS[key];
+        mapState.name = pr.name;
+        mapState.mode = pr.mode;
+        mapState.pieces = pr.pieces.map((p) => ({ ...p }));
+        mapState.selectedId = null;
+      }
+      render();
+      if (callbacks.onToast) callbacks.onToast(`🗺️ Loaded tabletop layout: ${key === 'clear' ? 'Blank Table' : mapState.name}`);
+    });
     const modeSel = container.querySelector('#mapModeSel');
     if (modeSel) modeSel.addEventListener('change', (e) => { mapState.mode = e.target.value; drawMapCanvas(); });
     const chkZoi = container.querySelector('#chkMapZoi');
@@ -463,6 +537,23 @@
     if (btnRot) btnRot.addEventListener('click', () => {
       const p = mapState.pieces.find((x) => x.id === mapState.selectedId);
       if (p) { p.rot = ((p.rot || 0) + 15) % 360; drawMapCanvas(); }
+    });
+    const btnMirror = container.querySelector('#btnMapMirror');
+    if (btnMirror) btnMirror.addEventListener('click', () => {
+      const p = mapState.pieces.find((x) => x.id === mapState.selectedId);
+      if (!p) return;
+      const sz = BOARD_SIZES[mapState.mode] || BOARD_SIZES.Standard;
+      const copy = {
+        ...p,
+        id: 'mir-' + Date.now(),
+        x: Math.max(1, Math.min(sz.w - 1, +(sz.w - p.x).toFixed(1))),
+        y: Math.max(1, Math.min(sz.h - 1, +(sz.h - p.y).toFixed(1))),
+        rot: p.rot ? (360 - p.rot) % 360 : 0,
+      };
+      mapState.pieces.push(copy);
+      mapState.selectedId = copy.id;
+      render();
+      if (callbacks.onToast) callbacks.onToast('🪞 Mirrored terrain piece symmetrically across center!');
     });
     const btnDel = container.querySelector('#btnMapDelPiece');
     if (btnDel) btnDel.addEventListener('click', () => {

@@ -1141,6 +1141,74 @@ body.sb-game-night-mode .sb-val-big { font-size: 32px; min-width: 44px; }
 body.sb-game-night-mode .sb-step-row .btn { min-width: 44px; min-height: 44px; font-size: 18px; justify-content: center; }
 body.sb-game-night-mode .marker-btn { padding: 14px 8px; font-size: 13.5px; }
 
+/* ==========================================================================
+   V1.3.0 FEATURE SUITE: SAVED MATCHUPS, BASE SIZE SVG GUIDE, 59-CARD VAULT,
+   ARMY VS ARMY CLASH BAR & MIN/$ EXPANSION PLANNER
+   ========================================================================== */
+.saved-preset-wrap { display: inline-flex; align-items: center; }
+.preset-saved {
+  border-color: rgba(250, 204, 21, 0.55); color: var(--accent);
+  border-top-right-radius: 0; border-bottom-right-radius: 0;
+}
+.saved-preset-del {
+  background: rgba(250, 204, 21, 0.14); color: var(--accent);
+  border: 1px solid rgba(250, 204, 21, 0.55); border-left: 0;
+  border-radius: 0 999px 999px 0; padding: 4px 7px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.saved-preset-del:hover { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+.preset-save { border-color: rgba(250, 204, 21, 0.45); color: #fde047; }
+html[data-theme="light"] .preset-save { color: #92400e; }
+
+.base-pill-btn { cursor: pointer; transition: border-color 0.14s, transform 0.14s; }
+.base-pill-btn:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+.base-svg-wrap {
+  background: rgba(4, 9, 20, 0.72); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; margin-bottom: 12px;
+}
+html[data-theme="light"] .base-svg-wrap { background: #0f172a; color: #e2e8f0; }
+.base-groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.base-group-card {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
+}
+.base-group-card.base-group-hi {
+  border-color: var(--accent); box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.28);
+}
+.base-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+.base-unit-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.base-unit-chip {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 7px; padding: 3px 7px; font-size: 11.5px; font-weight: 600;
+}
+.base-unit-chip:hover { border-color: var(--primary); }
+.base-unit-chip img { width: 22px; height: 22px; object-fit: contain; }
+
+/* Army vs Army Clash Win Rate Bar */
+.clash-bar-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13px; margin-bottom: 6px;
+}
+.clash-win-bar {
+  height: 18px; border-radius: 999px; overflow: hidden; display: flex;
+  background: rgba(148, 163, 184, 0.16); border: 1px solid var(--border-strong);
+}
+.clash-fill-a { background: linear-gradient(90deg, #0284c7, #22c55e); transition: width 0.35s ease; }
+.clash-fill-b { background: linear-gradient(90deg, #f97316, #ef4444); transition: width 0.35s ease; }
+
+/* Best-Value Expansion Min/$ Strip */
+.min-dollar-strip {
+  background: rgba(250, 204, 21, 0.08); border: 1px solid rgba(250, 204, 21, 0.35);
+  border-radius: 9px; padding: 9px 11px; margin-bottom: 12px;
+}
+.min-dollar-head { font-size: 12.5px; margin-bottom: 7px; }
+.min-dollar-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.min-dollar-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 10px; font-size: 11.5px; color: var(--text);
+}
+.min-dollar-chip:hover { border-color: var(--accent); text-decoration: none; }
+
 @media (max-width: 960px) {
   .matchup-grid, .ab-two-col, .sb-players-grid, .arena-wounds-hud, .three-pool-row, .share-qr-layout {
     grid-template-columns: 1fr;

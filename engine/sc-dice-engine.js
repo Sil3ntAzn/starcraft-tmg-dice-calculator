@@ -1802,6 +1802,154 @@
     return rows.slice(0, Math.max(1, Number(limit) || 10));
   }
 
+  /**
+   * Multi-Unit Army vs Army Skirmish Clash Simulator!
+   * Simulates N multi-round tabletop battles between two full StarCraft TMG armies,
+   * tracking alternating activations, dynamic Supply, Protoss Shields, MVP damage & survival %.
+   * rosterA / rosterB: [{ unit, opts }]
+   */
+  function runArmyClash(rosterA, rosterB, opts, trials) {
+    const N = Math.max(50, Math.min(1000, Number(trials) || 250));
+    const o = opts || {};
+    const dist = o.distance != null ? Number(o.distance) : 10;
+    const maxRounds = Math.max(1, Math.min(6, Number(o.maxRounds) || 5));
+
+    const listA = (rosterA || []).filter((x) => x && x.unit);
+    const listB = (rosterB || []).filter((x) => x && x.unit);
+    if (!listA.length || !listB.length) {
+      return {
+        trials: 0, winRateA: 0, winRateB: 0, drawRate: 1, avgRounds: 0,
+        avgModelsSurvivingA: 0, avgModelsSurvivingB: 0,
+        avgSupplySurvivingA: 0, avgSupplySurvivingB: 0,
+        perUnitA: [], perUnitB: [], mvpA: null, mvpB: null,
+      };
+    }
+
+    let winsA = 0, winsB = 0, draws = 0;
+    let sumRounds = 0, sumModA = 0, sumModB = 0, sumSupA = 0, sumSupB = 0;
+    const dmgA = new Array(listA.length).fill(0);
+    const dmgB = new Array(listB.length).fill(0);
+    const survA = new Array(listA.length).fill(0);
+    const survB = new Array(listB.length).fill(0);
+
+    for (let t = 0; t < N; t++) {
+      const stA = listA.map((item) => createInitialSquadState(item.unit, item.opts));
+      const stB = listB.map((item) => createInitialSquadState(item.unit, item.opts));
+      let roundsPlayed = 0;
+
+      for (let rd = 1; rd <= maxRounds; rd++) {
+        const aliveIdxA = [];
+        const aliveIdxB = [];
+        for (let i = 0; i < stA.length; i++) if (stA[i].modelsAlive > 0) aliveIdxA.push(i);
+        for (let i = 0; i < stB.length; i++) if (stB[i].modelsAlive > 0) aliveIdxB.push(i);
+        if (!aliveIdxA.length || !aliveIdxB.length) break;
+        roundsPlayed = rd;
+
+        const phaseMode = rd === 1 ? 'both' : 'both';
+        const maxAct = Math.max(aliveIdxA.length, aliveIdxB.length);
+        for (let k = 0; k < maxAct; k++) {
+          // Side A activates unit k
+          if (k < aliveIdxA.length) {
+            const ia = aliveIdxA[k];
+            if (stA[ia].modelsAlive > 0) {
+              const liveTargetsB = [];
+              for (let j = 0; j < stB.length; j++) if (stB[j].modelsAlive > 0) liveTargetsB.push(j);
+              if (liveTargetsB.length) {
+                // Focus fire the lowest-HP surviving enemy squad (smart tactical AI)
+                liveTargetsB.sort((x, y) => (stB[x].modelsAlive * (listB[x].unit.stats.hp || 1)) - (stB[y].modelsAlive * (listB[y].unit.stats.hp || 1)));
+                const jb = liveTargetsB[0];
+                const atk = listA[ia], def = listB[jb];
+                const seq = rollAttackSequence(atk.unit, def.unit, phaseMode, {
+                  distance: rd === 1 ? dist : Math.min(dist, 6),
+                  attackerOpts: { ...(atk.opts || {}), modelsAlive: stA[ia].modelsAlive },
+                  defenderOpts: { ...(def.opts || {}), modelsAlive: stB[jb].modelsAlive },
+                  defState: stB[jb],
+                  overrides: o.overrides,
+                });
+                stB[jb] = seq.finalState;
+                dmgA[ia] += seq.totalDamage;
+              }
+            }
+          }
+          // Side B activates unit k
+          if (k < aliveIdxB.length) {
+            const ib = aliveIdxB[k];
+            if (stB[ib].modelsAlive > 0) {
+              const liveTargetsA = [];
+              for (let j = 0; j < stA.length; j++) if (stA[j].modelsAlive > 0) liveTargetsA.push(j);
+              if (liveTargetsA.length) {
+                liveTargetsA.sort((x, y) => (stA[x].modelsAlive * (listA[x].unit.stats.hp || 1)) - (stA[y].modelsAlive * (listA[y].unit.stats.hp || 1)));
+                const ja = liveTargetsA[0];
+                const atk = listB[ib], def = listA[ja];
+                const seq = rollAttackSequence(atk.unit, def.unit, phaseMode, {
+                  distance: rd === 1 ? dist : Math.min(dist, 6),
+                  attackerOpts: { ...(atk.opts || {}), modelsAlive: stB[ib].modelsAlive },
+                  defenderOpts: { ...(def.opts || {}), modelsAlive: stA[ja].modelsAlive },
+                  defState: stA[ja],
+                  overrides: o.overrides,
+                });
+                stA[ja] = seq.finalState;
+                dmgB[ib] += seq.totalDamage;
+              }
+            }
+          }
+        }
+      }
+
+      const remModA = stA.reduce((acc, s) => acc + s.modelsAlive, 0);
+      const remModB = stB.reduce((acc, s) => acc + s.modelsAlive, 0);
+      const remSupA = stA.reduce((acc, s, i) => acc + getCurrentSupply(listA[i].unit, s.modelsAlive), 0);
+      const remSupB = stB.reduce((acc, s, i) => acc + getCurrentSupply(listB[i].unit, s.modelsAlive), 0);
+      stA.forEach((s, i) => { if (s.modelsAlive > 0) survA[i]++; });
+      stB.forEach((s, i) => { if (s.modelsAlive > 0) survB[i]++; });
+      sumRounds += roundsPlayed;
+      sumModA += remModA; sumModB += remModB;
+      sumSupA += remSupA; sumSupB += remSupB;
+
+      if (remModA > 0 && remModB <= 0) winsA++;
+      else if (remModB > 0 && remModA <= 0) winsB++;
+      else if (remSupA > remSupB) winsA++;
+      else if (remSupB > remSupA) winsB++;
+      else if (remModA > remModB) winsA++;
+      else if (remModB > remModA) winsB++;
+      else draws++;
+    }
+
+    const perUnitA = listA.map((item, i) => ({
+      unitId: item.unit.id,
+      name: item.unit.name,
+      faction: item.unit.faction,
+      avgDamage: +(dmgA[i] / N).toFixed(2),
+      survivalPct: Math.round((survA[i] / N) * 100),
+    }));
+    const perUnitB = listB.map((item, i) => ({
+      unitId: item.unit.id,
+      name: item.unit.name,
+      faction: item.unit.faction,
+      avgDamage: +(dmgB[i] / N).toFixed(2),
+      survivalPct: Math.round((survB[i] / N) * 100),
+    }));
+
+    const mvpA = [...perUnitA].sort((a, b) => b.avgDamage - a.avgDamage)[0] || null;
+    const mvpB = [...perUnitB].sort((a, b) => b.avgDamage - a.avgDamage)[0] || null;
+
+    return {
+      trials: N,
+      winRateA: +(winsA / N).toFixed(4),
+      winRateB: +(winsB / N).toFixed(4),
+      drawRate: +(draws / N).toFixed(4),
+      avgRounds: +(sumRounds / N).toFixed(2),
+      avgModelsSurvivingA: +(sumModA / N).toFixed(1),
+      avgModelsSurvivingB: +(sumModB / N).toFixed(1),
+      avgSupplySurvivingA: +(sumSupA / N).toFixed(1),
+      avgSupplySurvivingB: +(sumSupB / N).toFixed(1),
+      perUnitA,
+      perUnitB,
+      mvpA,
+      mvpB,
+    };
+  }
+
   return {
     DEFAULT_OVERRIDES,
     CANONICAL_TARGETS,
@@ -1838,5 +1986,6 @@
     runResourceRoi,
     computeChargeOdds,
     findBestCounters,
+    runArmyClash,
   };
 }));

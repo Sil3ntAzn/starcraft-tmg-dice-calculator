@@ -579,4 +579,30 @@ test('Weapon-matched procedural SFX exposes playWeaponVfx & playWarpIn safely', 
   SFX.playWarpIn();
 });
 
+// 7. v1.3.0 Verification (Army vs Army Clash Simulator, Base Size Registry & 59-Card Vault)
+test('Army vs Army Skirmish Clash Simulator runs Terran Starter vs Zerg Starter cleanly', () => {
+  const mkRoster = (starterId) => {
+    const st = CARDS_MOD.STARTER_LISTS.find((s) => s.id === starterId);
+    assert.ok(st, `Missing starter ${starterId}`);
+    return st.units.map((us) => {
+      const u = UNITS_MOD.OFFICIAL_UNITS.find((x) => x.name.toLowerCase() === us.name.toLowerCase());
+      const tier = (us.size === 'large' && u.large) ? u.large : u.small;
+      return { unit: u, opts: { size: us.size, modelsAlive: tier.models, upgrades: [] } };
+    });
+  };
+  const res = ENGINE.runArmyClash(mkRoster('terran-starter-1000'), mkRoster('zerg-starter-1000'), { distance: 10 }, 120);
+  assert.equal(res.trials, 120);
+  assert.ok(Math.abs((res.winRateA + res.winRateB + res.drawRate) - 1) < 0.02, 'Win/Loss/Draw probabilities must sum to ~1');
+  assert.ok(res.mvpA && res.mvpA.avgDamage > 0, 'Must compute MVP unit for Army A');
+  assert.ok(res.mvpB && res.mvpB.avgDamage > 0, 'Must compute MVP unit for Army B');
+  assert.equal(res.perUnitA.length, 5);
+  assert.equal(res.perUnitB.length, 5);
+});
+
+test('Base Size Guide covers all 59 official units across official Archon Studio base sizes', () => {
+  const baseSizes = new Set(UNITS_MOD.OFFICIAL_UNITS.map((u) => MODELS_MOD.getBaseSize(u)));
+  assert.ok(baseSizes.has('32mm') && baseSizes.has('40mm') && baseSizes.has('80mm') && baseSizes.has('150mm') && baseSizes.has('40×100mm Oval'));
+  assert.equal(CARDS_MOD.FACTION_CARDS.length + CARDS_MOD.TACTICAL_CARDS.length, 59, 'Card Vault contains all 59 official cards');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
