@@ -89,6 +89,46 @@ SHEETS = [
     ),
 ]
 
+# Optional v3 authentic-anatomy patch sheets (overwrites only targeted slots when present)
+PATCH_SHEETS = [
+    (
+        "patch_zerg_royalty",
+        "sc_v3_patch_zerg_queens_hydralisk*.*",
+        2, 2, "white",
+        [
+            "zagara", "queen",
+            "defiler", "hydralisk",
+        ],
+    ),
+    (
+        "patch_zerglings",
+        "sc_v3_patch_zerglings*.*",
+        2, 3, "white",
+        [
+            "zergling", "swarmling__zergling_", "raptor__zergling_",
+            "kerrigan_swarm_raptor__zergling_", "vileling__zergling_", "roachling",
+        ],
+    ),
+    (
+        "patch_roaches_ravager",
+        "sc_v3_patch_roaches_ravager*.*",
+        2, 2, "white",
+        [
+            "roach", "corpser__roach_",
+            "vile__roach_", "ravager",
+        ],
+    ),
+    (
+        "patch_protoss_adept_stalker",
+        "sc_v3_patch_protoss_adept_stalker*.*",
+        2, 2, "magenta",
+        [
+            "adept", "nerazim_watchers__adept_",
+            "stalker", "slayer__stalker_",
+        ],
+    ),
+]
+
 
 def dilate_bool(mask, radius=1):
     out = mask.copy()
@@ -239,6 +279,22 @@ def chroma_key_sheet(img_rgb, key_color):
         bg_mask |= feathered_hard
         feathered_soft = ring2 & (~bg_mask) & (score > 18.0)
         alpha[feathered_soft] = np.clip(255.0 * (1.0 - (score[feathered_soft] - 18.0) / 36.0), 0.0, 255.0)
+        # Also cleanly alpha-feather exterior translucent white-blended mist/flame smoke
+        # (connected to border background, outside dark ink outlines: very bright low-contrast wisps)
+        wisp_cand = (~bg_mask) & (min_c > 202.0) & (max_c > 228.0)
+        wisp_comps = label_runs(wisp_cand | bg_mask)
+        ext_wisp = np.zeros((h, w), dtype=bool)
+        for c in wisp_comps:
+            if c["touches_border"]:
+                for y, s, e in c["runs"]:
+                    ext_wisp[y, s:e] = True
+        ext_wisp &= wisp_cand
+        if np.any(ext_wisp):
+            # Convert white-matted smoke/flame into true semi-transparent colored glow
+            w_alpha = np.clip((250.0 - min_c[ext_wisp]) / 48.0, 0.0, 1.0)
+            # Suppress ultra-faint JPEG haze cleanly
+            w_alpha = np.where(w_alpha < 0.14, 0.0, w_alpha)
+            alpha[ext_wisp] = np.minimum(alpha[ext_wisp], w_alpha * 255.0)
     else:
         feathered_hard = ring1 & (score > 48.0)
         alpha[feathered_hard] = 0.0
@@ -247,6 +303,14 @@ def chroma_key_sheet(img_rgb, key_color):
         alpha[feathered_soft] = np.clip(255.0 * (1.0 - (score[feathered_soft] - 14.0) / 42.0), 0.0, 255.0)
 
     out_r, out_g, out_b = R.copy(), G.copy(), B.copy()
+    if key_color == "white":
+        # Un-matte translucent exterior smoke/edge pixels from white so dark backgrounds show zero white fringe
+        semi = (alpha > 4.0) & (alpha < 252.0)
+        if np.any(semi):
+            a_norm = np.maximum(alpha[semi] / 255.0, 0.12)
+            out_r[semi] = np.clip((R[semi] - 255.0 * (1.0 - a_norm)) / a_norm, 0.0, 255.0)
+            out_g[semi] = np.clip((G[semi] - 255.0 * (1.0 - a_norm)) / a_norm, 0.0, 255.0)
+            out_b[semi] = np.clip((B[semi] - 255.0 * (1.0 - a_norm)) / a_norm, 0.0, 255.0)
     despill_zone = ring3 & (~bg_mask) & (score > 6.0)
     if key_color == "green":
         cap = np.maximum(R, B) + 4.0
@@ -382,20 +446,27 @@ def build_contact_sheet(saved_sprites, out_path):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: slice_sprites.py <source_dir_with_sheets> [contact_out.png]")
+    args = [a for a in sys.argv[1:] if a != "--patch-only"]
+    patch_only = "--patch-only" in sys.argv[1:]
+    if len(args) < 1:
+        print("Usage: slice_sprites.py [--patch-only] <source_dir_with_sheets> [contact_out.png]")
         return 1
-    src_dir = Path(sys.argv[1])
-    contact_out = Path(sys.argv[2]) if len(sys.argv) > 2 else (ROOT / "scratch_contact_sheet.png")
+    src_dir = Path(args[0])
+    contact_out = Path(args[1]) if len(args) > 1 else (ROOT / "scratch_contact_sheet.png")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    saved = []
 
-    for key_name, pat, rows, cols, key_color, slot_ids in SHEETS:
+    # Canonical 60-unit order across SHEETS
+    canonical_ids = [uid for _, _, _, _, _, slot_ids in SHEETS for uid in slot_ids if uid is not None]
+    sheets_to_run = PATCH_SHEETS if patch_only else (SHEETS + PATCH_SHEETS)
+    sliced_count = 0
+
+    for key_name, pat, rows, cols, key_color, slot_ids in sheets_to_run:
         matches = sorted(glob.glob(str(src_dir / pat)))
         if not matches:
-            # Also try recursive inside src_dir (subagent artifact dirs!)
             matches = sorted(glob.glob(str(src_dir / "**" / pat), recursive=True))
         if not matches:
+            if key_name.startswith("patch_") and not patch_only:
+                continue
             print(f"ERROR: No file matched {pat} under {src_dir}", file=sys.stderr)
             return 1
         sheet_path = matches[-1]
@@ -408,11 +479,12 @@ def main():
             spr = normalize_sprite(rgba, units[idx]["mask"], units[idx]["bbox"], target_h=256)
             out_p = OUT_DIR / f"{uid}.png"
             spr.save(out_p, "PNG", optimize=True)
-            saved.append((uid, str(out_p)))
-            print(f"  [{len(saved):02d}] {uid}.png ({spr.size[0]}x{spr.size[1]})")
+            sliced_count += 1
+            print(f"  [{sliced_count:02d}] {uid}.png ({spr.size[0]}x{spr.size[1]})")
 
-    build_contact_sheet(saved, str(contact_out))
-    print(f"\n[OK] Sliced {len(saved)} HD-2D transparent PNG sprites -> {OUT_DIR}")
+    saved_all = [(uid, str(OUT_DIR / f"{uid}.png")) for uid in canonical_ids if (OUT_DIR / f"{uid}.png").exists()]
+    build_contact_sheet(saved_all, str(contact_out))
+    print(f"\n[OK] Sliced {sliced_count} sprites; verified {len(saved_all)} total PNGs -> {OUT_DIR}")
     return 0
 
 
