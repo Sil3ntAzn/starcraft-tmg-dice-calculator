@@ -580,6 +580,14 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  function cleanBoostDescription(name, desc) {
+    const nm = String(name || '').trim();
+    const ds = String(desc || '').trim();
+    if (!nm || !ds) return ds;
+    const escapedNm = nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return ds.replace(new RegExp(`^${escapedNm}\\s*[:\\-–—]\\s*`, 'i'), '').trim();
+  }
+
   function renderCostBanner(val) {
     const cs = val.costSummary;
     if (!cs) return '';
@@ -1160,7 +1168,7 @@
           ${val.factionCard ? `
             <div class="roster-sec-title">👑 Faction Card — ${esc(val.factionCard.name)}</div>
             <div class="roster-mini-card" style="margin-bottom:12px;">
-              ${(val.factionCard.boosts || []).map((b) => `<div class="roster-ability"><strong>${esc(b.name)}:</strong> ${esc(b.description)}</div>`).join('')}
+              ${(val.factionCard.boosts || []).map((b) => `<div class="roster-ability"><strong>${esc(b.name)}:</strong> ${esc(cleanBoostDescription(b.name, b.description))}</div>`).join('')}
             </div>` : ''}
 
           ${val.tacticalCards.length ? `
@@ -1169,7 +1177,7 @@
               ${val.tacticalCards.map((tc) => `
                 <div class="roster-mini-card">
                   <div class="roster-mini-head"><strong>${esc(tc.name)}</strong><span>${tc.cost} Gas · +${tc.resource} ${facMeta.resourceShort}</span></div>
-                  ${(tc.boosts || []).map((b) => `<div class="roster-ability"><strong>${esc(b.name)}:</strong> ${esc(b.description)}</div>`).join('')}
+                  ${(tc.boosts || []).map((b) => `<div class="roster-ability"><strong>${esc(b.name)}:</strong> ${esc(cleanBoostDescription(b.name, b.description))}</div>`).join('')}
                 </div>
               `).join('')}
             </div>` : ''}
@@ -1659,7 +1667,7 @@
                 ${fCards.map((c) => `<option value="${esc(c.id)}" ${activeArmy.factionCardId === c.id ? 'selected' : ''}>${esc(c.name)} (+${c.resource} ${facMeta.resourceShort} · Slots H:${c.slots.Hero} C:${c.slots.Core} E:${c.slots.Elite} S:${c.slots.Support} A:${c.slots.Air})</option>`).join('')}
               </select>
               ${val.factionCard && val.factionCard.boosts.length ? `
-                <div class="fc-boosts">${val.factionCard.boosts.map((b) => `<div class="tiny-boost"><strong>${esc(b.name)}:</strong> ${esc(b.description)}</div>`).join('')}</div>` : ''}
+                <div class="fc-boosts">${val.factionCard.boosts.map((b) => `<div class="tiny-boost"><strong>${esc(b.name)}:</strong> ${esc(cleanBoostDescription(b.name, b.description))}</div>`).join('')}</div>` : ''}
 
               <label class="field-lbl" style="margin-top:12px;">Tactical Cards (Vespene Gas · Unlocks Extra Army Slots)</label>
               <div class="tactical-picker-list">
@@ -1674,7 +1682,7 @@
                           <strong>${esc(tc.name)}</strong>
                           <span>${tc.cost} Gas${tc.resource ? ` · +${tc.resource} ${facMeta.resourceShort}` : ''}${slotBonus ? ` · ${slotBonus}` : ''}</span>
                         </div>
-                        ${(tc.boosts || []).slice(0, 1).map((b) => `<small class="muted">${esc(b.name)}: ${esc(b.description.slice(0, 120))}${b.description.length > 120 ? '…' : ''}</small>`).join('')}
+                        ${(tc.boosts || []).slice(0, 1).map((b) => { const cd = cleanBoostDescription(b.name, b.description); return `<small class="muted">${esc(b.name)}: ${esc(cd.slice(0, 120))}${cd.length > 120 ? '…' : ''}</small>`; }).join('')}
                       </div>
                     </label>
                   `;
@@ -1828,7 +1836,13 @@
       const st = getStarterLists().find((s) => s.id === e.target.value);
       if (!st) return;
       const built = buildFromStarter(st);
-      savedArmies.unshift(built);
+      const existingIdx = savedArmies.findIndex((a) => a.name === built.name && a.faction === built.faction);
+      if (existingIdx >= 0) {
+        built.id = savedArmies[existingIdx].id;
+        savedArmies[existingIdx] = built;
+      } else {
+        savedArmies.unshift(built);
+      }
       activeArmy = built;
       persist();
       render();
@@ -1953,7 +1967,11 @@
       if (callbacks.onToast) callbacks.onToast(`✅ Imported "${imported.name}"!`);
     });
 
-    container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.abTab; render(); }));
+    container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => {
+      subTab = b.dataset.abTab;
+      searchQuery = '';
+      render();
+    }));
     container.querySelectorAll('[data-cmp-slot]').forEach((sel) => sel.addEventListener('change', () => {
       compareIds[Number(sel.dataset.cmpSlot)] = sel.value;
       render();
@@ -2083,7 +2101,13 @@
     const st = getStarterLists().find((s) => String(s.faction || '').toLowerCase() === String(faction || '').toLowerCase());
     if (!st) return false;
     const built = buildFromStarter(st);
-    savedArmies.unshift(built);
+    const existingIdx = savedArmies.findIndex((a) => a.name === built.name && a.faction === built.faction);
+    if (existingIdx >= 0) {
+      built.id = savedArmies[existingIdx].id;
+      savedArmies[existingIdx] = built;
+    } else {
+      savedArmies.unshift(built);
+    }
     activeArmy = built;
     subTab = 'builder';
     persist();

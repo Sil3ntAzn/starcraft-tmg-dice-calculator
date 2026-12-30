@@ -186,12 +186,13 @@
     }
 
     const bestTotalPrice = bestStarterOption ? bestStarterOption.optimizedPrice : targetBaseline;
+    const effDivisor = bestTotalPrice > 0 ? bestTotalPrice : alaCartePrice;
     return {
       totalPrice: alaCartePrice,
       totalMsrp: alaCarteMsrp,
       savingsVsMsrp: Math.max(0, +(alaCarteMsrp - alaCartePrice).toFixed(2)),
       pctOffMsrp: alaCarteMsrp > 0 ? Math.round((1 - alaCartePrice / alaCarteMsrp) * 100) : 0,
-      mineralsPerDollar: bestTotalPrice > 0 ? +(totalMinerals / bestTotalPrice).toFixed(1) : 0,
+      mineralsPerDollar: effDivisor > 0 ? +(totalMinerals / effDivisor).toFixed(1) : 0,
       totalBoxes,
       boxBreakdown,
       unpricedCount: unpriced.length,

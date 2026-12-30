@@ -1084,10 +1084,10 @@
       const p1Plus = lastSim.killsDist.filter((d) => d.val >= 1).reduce((a, b) => a + b.prob, 0);
       pills.innerHTML = `
         <span class="tag-pill">P(≥1 Slain): <strong>${Math.round(p1Plus * 100)}%</strong></span>
-        ${kc ? `<span class="tag-pill" style="border-color:rgba(245,158,11,0.55);color:#fbbf24;">📉 Supply Drop: <strong>${kc.pSupplyDropPct}%</strong></span>` : ''}
-        ${kc && kc.pShieldBreakPct != null ? `<span class="tag-pill" style="border-color:rgba(56,189,248,0.55);color:#7dd3fc;">💠 Shield Break: <strong>${kc.pShieldBreakPct}%</strong></span>` : ''}
+        ${kc ? `<span class="tag-pill kc-pill-supply">📉 Supply Drop: <strong>${kc.pSupplyDropPct}%</strong></span>` : ''}
+        ${kc && kc.pShieldBreakPct != null ? `<span class="tag-pill kc-pill-shield">💠 Shield Break: <strong>${kc.pShieldBreakPct}%</strong></span>` : ''}
         ${kc ? `<span class="tag-pill">💀 ≥50% Squad Slain: <strong>${kc.pHalfOrMorePct}%</strong></span>` : ''}
-        <span class="tag-pill" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">☠️ Full Wipe: <strong>${Math.round(lastSim.wipeProb * 100)}%</strong></span>
+        <span class="tag-pill kc-pill-wipe">☠️ Full Wipe: <strong>${Math.round(lastSim.wipeProb * 100)}%</strong></span>
         <span class="tag-pill">Median DMG: <strong>${lastSim.medianDamage}</strong> · P90: <strong>${lastSim.p90Damage}</strong></span>
       `;
     }
@@ -2031,7 +2031,9 @@
     });
     on('btnThemeToggle', 'click', () => {
       const order = ['dark', 'oled', 'light'];
-      appState.theme = order[(order.indexOf(appState.theme) + 1) % order.length];
+      const cur = document.documentElement.getAttribute('data-theme') || appState.theme || 'dark';
+      const curIdx = order.indexOf(cur);
+      appState.theme = order[(curIdx >= 0 ? curIdx + 1 : 1) % order.length];
       document.documentElement.setAttribute('data-theme', appState.theme);
       try { localStorage.setItem(THEME_KEY, appState.theme); } catch { /* ignore */ }
       if (appState.deckTab === 'chart') drawProbChart();

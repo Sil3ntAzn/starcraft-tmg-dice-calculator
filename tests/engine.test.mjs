@@ -844,6 +844,44 @@ test('Solo Tabletop Skirmish Sandbox deploys squads, runs AI turn & scores Stick
   assert.equal(st.round, 2, 'Should advance to Round 2 after AI turn');
   assert.ok(st.squads.some((s) => s.side === 'AI' && s.status === 'deployed'), 'AI must deploy squads from Reserves');
   assert.ok(st.p1Vp >= 1, 'Player holding M1 at end of Round 1 must score at least 1 VP');
+
+  // Verify Solo Skirmish attack logs numeric DMG/slain (never undefined!) and applies outcome cleanly
+  const aiFirst = st.squads.find((s) => s.side === 'AI' && s.status === 'deployed');
+  assert.ok(aiFirst, 'AI must have a deployed squad');
+  p1First.x = aiFirst.x - 8;
+  p1First.y = aiFirst.y;
+  p1First.attacked = false;
+  const atkRes = SKIRMISH.executeSquadAttack(st, p1First, aiFirst);
+  assert.ok(atkRes && Number.isFinite(atkRes.damageDealt) && Number.isFinite(atkRes.modelsSlain), 'Skirmish attack must return finite damageDealt & modelsSlain');
+  assert.ok(!st.log[0].includes('undefined'), `Skirmish combat log must never contain undefined: ${st.log[0]}`);
+});
+
+test('v2.2.0 Regressions: Map Editor clamps LoS/pieces on mode shrink, Swiss Table 1 stays first & Owned Boxes keeps Min/$ > 0', () => {
+  const TMAP = require('../ui/tactical-map.js');
+  const clamped = TMAP.clampEntitiesToBoard('Skirmish', {
+    mode: 'Skirmish',
+    losA: { x: 10, y: 18 },
+    losB: { x: 51, y: 18 },
+    pieces: [{ id: 'm2', x: 48, y: 30, w: 2, h: 2 }],
+  });
+  assert.ok(clamped.losB.x <= 34.5 && clamped.pieces[0].x <= 34.5, 'Skirmish 36x36 must clamp all LoS tokens & pieces inside board');
+
+  const TOURNEY = require('../ui/tournament.js');
+  const p4 = [
+    { id: 'a', name: 'A', faction: 'Terran' },
+    { id: 'b', name: 'B', faction: 'Zerg' },
+    { id: 'c', name: 'C', faction: 'Protoss' },
+    { id: 'd', name: 'D', faction: 'Terran' },
+  ];
+  const r1 = TOURNEY.generateSwissPairings(p4, []);
+  assert.equal(r1[0].p1Id, 'a', 'Table 1 must stay first in Swiss pairings (ascending order)');
+
+  const ownedCost = PRICES_MOD.calculateArmyCost([
+    { unitId: 'jim_raynor', faction: 'Terran', models: 1, minerals: 280 },
+    { unitId: 'marine', faction: 'Terran', models: 6, minerals: 170 },
+  ], { 'starcraft-terran-starter-set': 1 });
+  assert.equal(ownedCost.remainingPrice, 0);
+  assert.ok(ownedCost.mineralsPerDollar > 0, 'Value efficiency Min/$ must remain > 0 even when 100% owned');
 });
 
 test('Swiss Tournament Runner generates zero-rematch pairings, handles odd-player Bye & computes Standings', () => {

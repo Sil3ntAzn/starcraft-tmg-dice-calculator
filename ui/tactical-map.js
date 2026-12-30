@@ -765,6 +765,22 @@
       if (m && callbacks.onSelectMission) callbacks.onSelectMission(m);
     }));
 
+    const clampBoardEntities = (modeName, st) => {
+      const target = st || mapState;
+      const sz = BOARD_SIZES[modeName || target.mode] || BOARD_SIZES.Standard;
+      const clampX = (v) => +Math.max(1.5, Math.min(sz.w - 1.5, Number(v) || 1.5)).toFixed(1);
+      const clampY = (v) => +Math.max(1.5, Math.min(sz.h - 1.5, Number(v) || 1.5)).toFixed(1);
+      if (target.losA) { target.losA.x = clampX(target.losA.x); target.losA.y = clampY(target.losA.y); }
+      if (target.losB) { target.losB.x = clampX(target.losB.x); target.losB.y = clampY(target.losB.y); }
+      for (const p of (target.pieces || [])) {
+        const hw = Math.min(sz.w * 0.4, (Number(p.w) || 2) * 0.5);
+        const hh = Math.min(sz.h * 0.4, (Number(p.h) || 2) * 0.5);
+        p.x = +Math.max(hw + 0.5, Math.min(sz.w - hw - 0.5, Number(p.x) || 2)).toFixed(1);
+        p.y = +Math.max(hh + 0.5, Math.min(sz.h - hh - 0.5, Number(p.y) || 2)).toFixed(1);
+      }
+      return target;
+    };
+
     const presetSel = container.querySelector('#mapPresetSel');
     if (presetSel) presetSel.addEventListener('change', (e) => {
       const key = e.target.value;
@@ -779,11 +795,16 @@
         mapState.pieces = pr.pieces.map((p) => ({ ...p }));
         mapState.selectedId = null;
       }
+      clampBoardEntities(mapState.mode, mapState);
       render();
       if (callbacks.onToast) callbacks.onToast(`🗺️ Loaded tabletop layout: ${key === 'clear' ? 'Blank Table' : mapState.name}`);
     });
     const modeSel = container.querySelector('#mapModeSel');
-    if (modeSel) modeSel.addEventListener('change', (e) => { mapState.mode = e.target.value; drawMapCanvas(); });
+    if (modeSel) modeSel.addEventListener('change', (e) => {
+      mapState.mode = e.target.value;
+      clampBoardEntities(mapState.mode, mapState);
+      render();
+    });
     const chkZoi = container.querySelector('#chkMapZoi');
     if (chkZoi) chkZoi.addEventListener('change', (e) => { mapState.showZoi = e.target.checked; drawMapCanvas(); });
     const chkRings = container.querySelector('#chkMapRings');
@@ -967,5 +988,20 @@
     }
   }
 
-  return { init, render, evaluate2dLos, openSubTab };
+  function clampEntitiesToBoard(modeName, st) {
+    const sz = BOARD_SIZES[modeName || (st && st.mode)] || BOARD_SIZES.Standard;
+    const clampX = (v) => +Math.max(1.5, Math.min(sz.w - 1.5, Number(v) || 1.5)).toFixed(1);
+    const clampY = (v) => +Math.max(1.5, Math.min(sz.h - 1.5, Number(v) || 1.5)).toFixed(1);
+    if (st && st.losA) { st.losA.x = clampX(st.losA.x); st.losA.y = clampY(st.losA.y); }
+    if (st && st.losB) { st.losB.x = clampX(st.losB.x); st.losB.y = clampY(st.losB.y); }
+    for (const p of ((st && st.pieces) || [])) {
+      const hw = Math.min(sz.w * 0.4, (Number(p.w) || 2) * 0.5);
+      const hh = Math.min(sz.h * 0.4, (Number(p.h) || 2) * 0.5);
+      p.x = +Math.max(hw + 0.5, Math.min(sz.w - hw - 0.5, Number(p.x) || 2)).toFixed(1);
+      p.y = +Math.max(hh + 0.5, Math.min(sz.h - hh - 0.5, Number(p.y) || 2)).toFixed(1);
+    }
+    return st;
+  }
+
+  return { init, render, evaluate2dLos, clampEntitiesToBoard, openSubTab };
 }));

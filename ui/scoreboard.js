@@ -50,10 +50,10 @@
     startingSupply: 6,
     extraSupplyPerRound: 2,
     markers: [
-      { id: 1, label: 'M1 (Red)', owner: 'P1', activated: true },
-      { id: 2, label: 'M2 (Blue)', owner: 'P2', activated: true },
-      { id: 3, label: 'M3 (Red)', owner: 'P1', activated: true },
-      { id: 4, label: 'M4 (Blue)', owner: 'P2', activated: true },
+      { id: 1, label: 'M1 (P1 Side)', owner: 'P1', activated: true },
+      { id: 2, label: 'M2 (P2 Side)', owner: 'P2', activated: true },
+      { id: 3, label: 'M3 (P1 Flank)', owner: 'P1', activated: true },
+      { id: 4, label: 'M4 (P2 Flank)', owner: 'P2', activated: true },
       { id: 5, label: 'M5 (Center)', owner: 'Neutral', activated: true },
     ],
     p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [], cards: [] },
@@ -366,7 +366,7 @@
             <div class="sb-roster-deck-head">
               <strong>🃏 Active Card Hand (${(p.cards || []).filter((c) => !c.exhausted).length}/${(p.cards || []).length} Ready)</strong>
               <div class="inline-controls">
-                ${!(p.cards && p.cards.length) ? `<button type="button" class="btn btn-xs" data-sb-load-fac-cards="${key}" title="Load default ${esc(p.faction)} Faction + 2 starter Tactical Cards">+ Starter Hand</button>` : `<button type="button" class="btn btn-xs" data-sb-refresh-cards="${key}" title="Refresh all exhausted cards to Ready">↺ Refresh</button>`}
+                ${!(p.cards && p.cards.length) ? `<button type="button" class="btn btn-xs" data-sb-load-fac-cards="${key}" title="Load default ${esc(p.faction)} Faction + 2 starter Tactical Cards">+ Starter Hand</button>` : `<button type="button" class="btn btn-xs" data-sb-refresh-cards="${key}" title="Refresh all exhausted cards to Ready">↺ Refresh</button><button type="button" class="btn btn-xs" data-sb-clear-cards="${key}" title="Clear card hand">✕</button>`}
               </div>
             </div>
             ${(p.cards && p.cards.length) ? `
@@ -802,6 +802,13 @@
       saveState(true);
       render();
       if (callbacks.onToast) callbacks.onToast(`↺ Refreshed all cards for ${state[pk].name}!`);
+    }));
+    container.querySelectorAll('[data-sb-clear-cards]').forEach((b) => b.addEventListener('click', () => {
+      const pk = b.dataset.sbClearCards;
+      pushUndo();
+      state[pk].cards = [];
+      saveState(true);
+      render();
     }));
     container.querySelectorAll('[data-sb-toggle-card]').forEach((b) => b.addEventListener('click', () => {
       const [pk, idxStr] = b.dataset.sbToggleCard.split('|');

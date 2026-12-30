@@ -149,6 +149,7 @@
 
     const pool = [...standings];
     const matches = [];
+    let byeMatch = null;
     const roundNum = (pastRounds ? pastRounds.length : 0) + 1;
 
     // Odd player count -> assign BYE to lowest-ranked player without a prior Bye
@@ -158,7 +159,7 @@
         if (!pool[i].hadBye) { byeIdx = i; break; }
       }
       const byePlayer = pool.splice(byeIdx, 1)[0];
-      matches.push({
+      byeMatch = {
         id: `r${roundNum}-bye`,
         p1Id: byePlayer.id,
         p2Id: null,
@@ -166,7 +167,7 @@
         vp2: 0,
         completed: true,
         isBye: true,
-      });
+      };
     }
 
     // Backtracking Swiss pairer prioritizing adjacent rank & zero rematches
@@ -189,7 +190,7 @@
 
     const paired = solve(pool, []) || [];
     paired.forEach(([a, b], idx) => {
-      matches.unshift({
+      matches.push({
         id: `r${roundNum}-m${idx + 1}`,
         p1Id: a.id,
         p2Id: b.id,
@@ -199,6 +200,7 @@
         isBye: false,
       });
     });
+    if (byeMatch) matches.push(byeMatch);
 
     return matches;
   }
@@ -246,8 +248,8 @@
             <!-- LEFT: PLAYER ROSTER & ROUND PAIRINGS -->
             <div>
               <div class="roster-sec-title" style="margin-top:0;">1. Registered Commanders (${tourney.players.length} / 16)</div>
-              <div class="inline-controls" style="margin-bottom:8px;flex-wrap:wrap;">
-                <input type="text" id="trNewName" class="input-sm" placeholder="Player name..." style="flex:1;min-width:120px;" />
+              <div class="tr-add-row" style="margin-bottom:8px;">
+                <input type="text" id="trNewName" class="input-sm tr-name-inp" placeholder="Player name..." />
                 <select id="trNewFac" class="input-sm">
                   <option>Terran</option><option>Zerg</option><option>Protoss</option>
                 </select>
@@ -334,7 +336,7 @@
     if (!container) return;
     const on = (id, ev, fn) => { const el = container.querySelector('#' + id); if (el) el.addEventListener(ev, fn); };
 
-    on('btnTrAddPlayer', 'click', () => {
+    const addPlayerFn = () => {
       if (tourney.players.length >= 16) {
         if (callbacks.onToast) callbacks.onToast('⚠️ Max 16 players per mini-tournament.');
         return;
@@ -346,7 +348,9 @@
       tourney.players.push({ id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), name, faction: fSel ? fSel.value : 'Terran' });
       saveStorage();
       render();
-    });
+    };
+    on('btnTrAddPlayer', 'click', addPlayerFn);
+    on('trNewName', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPlayerFn(); } });
 
     on('btnTrFill8', 'click', () => {
       tourney.players = [
@@ -380,15 +384,19 @@
       if (callbacks.onToast) callbacks.onToast(`⚔️ Generated Round ${tourney.rounds.length} Swiss Pairings!`);
     });
 
-    container.querySelectorAll('[data-tr-vp]').forEach((inp) => inp.addEventListener('change', () => {
-      const [rdStr, mid, side] = inp.dataset.trVp.split('|');
-      const rd = tourney.rounds.find((r) => r.roundNum === Number(rdStr));
-      const m = rd && rd.matches.find((x) => x.id === mid);
-      if (!m) return;
-      if (side === '1') m.vp1 = Math.max(0, Number(inp.value) || 0);
-      else m.vp2 = Math.max(0, Number(inp.value) || 0);
-      saveStorage();
-    }));
+    container.querySelectorAll('[data-tr-vp]').forEach((inp) => {
+      const updateVp = () => {
+        const [rdStr, mid, side] = inp.dataset.trVp.split('|');
+        const rd = tourney.rounds.find((r) => r.roundNum === Number(rdStr));
+        const m = rd && rd.matches.find((x) => x.id === mid);
+        if (!m) return;
+        if (side === '1') m.vp1 = Math.max(0, Number(inp.value) || 0);
+        else m.vp2 = Math.max(0, Number(inp.value) || 0);
+        saveStorage();
+      };
+      inp.addEventListener('input', updateVp);
+      inp.addEventListener('change', updateVp);
+    });
 
     container.querySelectorAll('[data-tr-lock]').forEach((b) => b.addEventListener('click', () => {
       const [rdStr, mid] = b.dataset.trLock.split('|');

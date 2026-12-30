@@ -26,6 +26,18 @@
   let match = null;
   let spriteCache = new Map();
   let lastBeam = null;
+  let beamTimer = null;
+
+  function triggerBeam(ax, ay, bx, by, color) {
+    lastBeam = { ax, ay, bx, by, color, ts: Date.now() };
+    if (beamTimer) clearTimeout(beamTimer);
+    if (typeof setTimeout === 'function') {
+      beamTimer = setTimeout(() => {
+        lastBeam = null;
+        drawCanvas();
+      }, 950);
+    }
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,7 +110,7 @@
       ],
       squads: [...makeSquads(f1, 'P1'), ...makeSquads(f2, 'AI')],
       log: [
-        `🧭 Round 1 Started (Supply Pool: 6). Deploy your ${f1} squads from Reserves into the Red 6" zone, move toward Sticky Mission Markers, then attack or End Turn!`,
+        `🧭 Round 1 Started (Supply Pool: 6). Deploy your ${f1} squads from Reserves into the Blue 6" zone (left edge), move toward Sticky Mission Markers, then attack or End Turn!`,
       ],
     };
   }
@@ -179,50 +191,54 @@
         attacker.x = Math.max(1, Math.min(BOARD_W - 1, +(defender.x - Math.cos(angle) * 1.0).toFixed(1)));
         attacker.y = Math.max(1, Math.min(BOARD_H - 1, +(defender.y - Math.sin(angle) * 1.0).toFixed(1)));
         const sqState = E.createInitialSquadState(defB, { size: 'small', modelsAlive: defender.modelsAlive });
-        sqState.woundsOnCurrent = defender.woundsOnCurrent;
-        sqState.shieldRemaining = defender.shieldRemaining;
+        sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
+        sqState.remainingShield = Number(defender.shieldRemaining) || 0;
+        sqState.shielded = sqState.remainingShield > 0;
         const roll = E.rollAttackSequence(defA, meleeW, defB, sqState, {
           distance: 1,
           attackerOpts: { size: 'small', modelsAlive: attacker.modelsAlive },
           defenderOpts: { size: 'small', modelsAlive: defender.modelsAlive },
         });
-        defender.modelsAlive = sqState.modelsAlive;
-        defender.woundsOnCurrent = sqState.woundsOnCurrent;
-        defender.shieldRemaining = sqState.shieldRemaining;
+        const out = (roll && roll.outcome) || {};
+        const dmg = Number(out.damageDealt) || 0;
+        const slain = Number(out.kills) || 0;
+        defender.modelsAlive = out.modelsAlive != null ? out.modelsAlive : defender.modelsAlive;
+        defender.woundsOnCurrent = Number(out.damageMarker) || 0;
+        defender.shieldRemaining = Number(out.remainingShield) || 0;
         if (defender.modelsAlive <= 0) defender.status = 'destroyed';
         attacker.attacked = true;
-        lastBeam = { ax: attacker.x, ay: attacker.y, bx: defender.x, by: defender.y, color: '#facc15', ts: Date.now() };
-        st.log.unshift(`⚡ ${attacker.name} CHARGED ${defender.name} with ${meleeW.name} → ${roll.damageDealt} DMG (${roll.modelsSlain} slain)!`);
+        triggerBeam(attacker.x, attacker.y, defender.x, defender.y, '#facc15');
+        st.log.unshift(`⚡ ${attacker.name} CHARGED ${defender.name} with ${meleeW.name} → ${dmg} DMG (${slain} slain)!`);
         if (root.SCTMG_SFX && root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('impact_charge', attacker.faction, 'combat');
-        return roll;
+        return { ...roll, damageDealt: dmg, modelsSlain: slain };
       }
       st.log.unshift(`ℹ️ ${attacker.name} is out of weapon range (${dist}") to attack ${defender.name}.`);
       return null;
     }
 
     const sqState = E.createInitialSquadState(defB, { size: 'small', modelsAlive: defender.modelsAlive });
-    sqState.woundsOnCurrent = defender.woundsOnCurrent;
-    sqState.shieldRemaining = defender.shieldRemaining;
+    sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
+    sqState.remainingShield = Number(defender.shieldRemaining) || 0;
+    sqState.shielded = sqState.remainingShield > 0;
     const roll = E.rollAttackSequence(defA, eligible, defB, sqState, {
       distance: dist,
       attackerOpts: { size: 'small', modelsAlive: attacker.modelsAlive },
       defenderOpts: { size: 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
     });
-    defender.modelsAlive = sqState.modelsAlive;
-    defender.woundsOnCurrent = sqState.woundsOnCurrent;
-    defender.shieldRemaining = sqState.shieldRemaining;
+    const out = (roll && roll.outcome) || {};
+    const dmg = Number(out.damageDealt) || 0;
+    const slain = Number(out.kills) || 0;
+    defender.modelsAlive = out.modelsAlive != null ? out.modelsAlive : defender.modelsAlive;
+    defender.woundsOnCurrent = Number(out.damageMarker) || 0;
+    defender.shieldRemaining = Number(out.remainingShield) || 0;
     if (defender.modelsAlive <= 0) defender.status = 'destroyed';
     attacker.attacked = true;
-    lastBeam = {
-      ax: attacker.x, ay: attacker.y, bx: defender.x, by: defender.y,
-      color: attacker.side === 'P1' ? '#38bdf8' : '#c084fc',
-      ts: Date.now(),
-    };
-    st.log.unshift(`🎯 ${attacker.name} fired ${eligible.name} at ${defender.name} (${dist}"${highGroundEvade ? ', High Ground Evade' : ''}) → ${roll.damageDealt} DMG, ${roll.modelsSlain} slain!`);
+    triggerBeam(attacker.x, attacker.y, defender.x, defender.y, attacker.side === 'P1' ? '#38bdf8' : '#c084fc');
+    st.log.unshift(`🎯 ${attacker.name} fired ${eligible.name} at ${defender.name} (${dist}"${highGroundEvade ? ', High Ground Evade' : ''}) → ${dmg} DMG, ${slain} slain!`);
     if (root.SCTMG_SFX && root.SCTMG_SFX.playWeaponVfx) {
       root.SCTMG_SFX.playWeaponVfx(phase === 'combat' ? 'psi_blade_melee' : 'gauss_burst', attacker.faction, phase);
     }
-    return roll;
+    return { ...roll, damageDealt: dmg, modelsSlain: slain };
   }
 
   function scoreStickyMarkers(st) {
@@ -381,8 +397,8 @@
       c.fillStyle = '#e2e8f0';
       c.font = '700 9.5px sans-serif';
       c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(t.label, pt.x, pt.y);
+      c.textBaseline = 'top';
+      c.fillText(t.label, pt.x, pt.y - ph * 0.5 + 5);
     }
 
     // Sticky Mission Markers (3" rings)
@@ -495,10 +511,10 @@
             <div class="muted" style="font-size:12px;">Round <strong>${match.round}/${match.maxRounds}</strong> · Supply Pool: <strong class="txt-accent">${pool === Infinity ? '∞' : pool}</strong> · Score: <strong class="txt-info">You ${match.p1Vp} VP</strong> vs <strong class="txt-danger">AI ${match.aiVp} VP</strong></div>
           </div>
           <div class="inline-controls">
-            <select id="skFacP1" class="input-xs" aria-label="Your Race">
+            <select id="skFacP1" class="input-sm sk-fac-sel" aria-label="Your Race">
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${match.p1Faction === f ? 'selected' : ''}>You: ${f}</option>`).join('')}
             </select>
-            <select id="skFacAI" class="input-xs" aria-label="AI Race">
+            <select id="skFacAI" class="input-sm sk-fac-sel" aria-label="AI Race">
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${match.aiFaction === f ? 'selected' : ''}>AI: ${f}</option>`).join('')}
             </select>
             <button type="button" id="btnSkEndTurn" class="btn btn-sm btn-primary" ${match.winner ? 'disabled' : ''}>⏭ End Turn (AI Moves &amp; Score)</button>
@@ -514,8 +530,8 @@
               </div>
               <div class="muted" style="font-size:11.5px;margin-top:6px;">
                 ${sel && sel.status === 'deployed'
-                  ? `🔵 Selected <strong>${esc(sel.name)}</strong> (${sel.modelsAlive}/${sel.modelsMax}m): ${!sel.moved ? `Click inside the dashed blue circle to <b>Move up to ${sel.speed}"</b>.` : 'Already moved.'} ${!sel.attacked ? 'Click an enemy token on the board (or tap Attack on the right) to <b>Shoot/Charge</b>!' : 'Already attacked.'}`
-                  : '👆 Click <strong>🚀 Deploy</strong> on a Reserve squad on the right, then click your deployed squad on the board to Move &amp; Attack!'}
+                  ? `🔵 Selected <strong>${esc(sel.name)}</strong> (${sel.modelsAlive}/${sel.modelsMax}m): ${!sel.moved ? `Click inside the dashed blue circle to <b>Move up to ${sel.speed}"</b>.` : 'Deployed/moved this round.'} ${!sel.attacked ? 'Click an enemy token on the board (or tap Attack on the right) to <b>Shoot/Charge</b>!' : 'Already attacked this round.'}`
+                  : '👆 Click <strong>🚀 Deploy</strong> on a Reserve squad on the right to enter the Blue 6" zone, then click your squad to Move &amp; Attack!'}
               </div>
             </div>
             <div class="skirmish-side-col">
