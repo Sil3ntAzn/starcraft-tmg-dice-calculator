@@ -2054,9 +2054,19 @@
       setTimeout(() => root.SCTMG_LIVE_FEED.checkForLiveUpdates({ force: false }), 1200);
     }
 
-    // Register offline PWA Service Worker
+    // Register offline PWA Service Worker and auto-refresh once when an updated SW claims an existing session
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !swReloading) {
+          swReloading = true;
+          window.location.reload();
+        }
+      });
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        try { reg.update(); } catch { /* ignore */ }
+      }).catch(() => {});
     }
   }
 
