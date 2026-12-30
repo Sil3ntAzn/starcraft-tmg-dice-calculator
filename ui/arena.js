@@ -385,6 +385,8 @@
     if (/sniper|canister|agg-12|laser/i.test(wName)) {
       return { kind: 'sniper_beam', color: '#38bdf8', label: 'SNIPER BEAM' };
     }
+    if (/destruction wave/i.test(wName)) return { kind: 'psionic_storm', color: '#ef4444', label: 'DESTRUCTION WAVE' };
+    if (/bio-kill switch/i.test(wName)) return { kind: 'psionic_storm', color: '#a3e635', label: 'BIO-KILL SWITCH' };
     if (/storm|psionic|lightning|psi blast|energy blast|feedback|mind|plague|dark swarm/i.test(wName) || /templar|tassadar/.test(uId)) {
       const isKerrigan = uId === 'kerrigan';
       const col = isKerrigan ? '#c084fc' : (uId.includes('twilight') ? '#2dd4bf' : (uId === 'defiler' ? '#f97316' : '#38bdf8'));
@@ -1647,17 +1649,24 @@
     const totalRolled = (b.hitRolls || []).length;
     const armSaved = (b.armorRolls || []).filter((r) => r.saved || r.toughSaved).length;
     const evaSaved = (b.evadeRolls || []).filter((r) => r.saved).length;
-    const actionVerb = b.isImpact ? 'slams in on the Charge with' : (activeStep.phase === 'combat' ? 'strikes in melee with' : 'shoots');
+    const actionVerb = b.isImpact
+      ? 'slams in on the Charge with'
+      : (b.isAbilityStrike
+        ? 'unleashes special ability'
+        : (activeStep.phase === 'combat' ? 'strikes in melee with' : 'shoots'));
     const surgePhrase = b.bypassCount > 0
       ? ` ⚡ <strong>${b.bypassCount}</strong> ${b.bypassCount === 1 ? 'hit skips' : 'hits skip'} Armour automatically!`
       : '';
+    const rollCountSummary = b.isAbilityStrike && totalRolled === 0
+      ? `<strong>${b.hits}</strong> auto ${b.hits === 1 ? 'hit' : 'hits'}`
+      : `${totalRolled} dice → <strong>${b.hits}</strong> ${b.hits === 1 ? 'hit' : 'hits'}`;
     const defPhrase = armSaved > 0 || evaSaved > 0
       ? ` ${defName} blocks ${armSaved > 0 ? `<strong>${armSaved}</strong> Armour` : ''}${armSaved > 0 && evaSaved > 0 ? ' + ' : ''}${evaSaved > 0 ? `<strong>${evaSaved}</strong> Evade` : ''}.`
       : '';
     const dmgPhrase = b.outcome.damageDealt > 0
       ? ` → <strong>${b.outcome.damageDealt} damage</strong>${b.outcome.kills > 0 ? ` knocks out <strong>${b.outcome.kills} ${b.outcome.kills === 1 ? 'model' : 'models'}</strong>!` : (b.outcome.shieldBroken ? ` shatters ${defName}'s Plasma Shields!` : ' marks damage on the squad.')}`
       : ` → <strong>0 damage</strong> gets through!`;
-    const plainNarration = `💬 <strong>${atkName}</strong> ${actionVerb} <em>${activeStep.weaponName}</em> (${totalRolled} dice → <strong>${b.hits}</strong> ${b.hits === 1 ? 'hit' : 'hits'}).${surgePhrase}${defPhrase}${dmgPhrase}`;
+    const plainNarration = `💬 <strong>${atkName}</strong> ${actionVerb} <em>${activeStep.weaponName}</em> (${rollCountSummary}).${surgePhrase}${defPhrase}${dmgPhrase}`;
 
     containerEl.innerHTML = `
       <div class="dice-console-head">

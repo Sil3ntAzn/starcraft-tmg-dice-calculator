@@ -1776,4 +1776,90 @@ test('v5.1.0 Beginner Mechanics Guides cover Charge+IMPACT, SURGE vs PIERCE, Ele
   assert.ok(consoleStub.innerHTML.includes('dice-legend-bar') && consoleStub.innerHTML.includes('TACTICAL FEED'), 'Active Arena Dice Console step must display Tactical Feed & Dice Color Legend');
 });
 
+test('v5.2.0 Official Combat Abilities (Passives, Reactions & Bonus Strikes) accurately drive dice math & Arena steps', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const tank = byId('siege_tank');
+  const immortal = byId('immortal');
+  const marine = byId('marine');
+  const novaS = byId('nova_stealth_mode');
+  const specMar = byId('spec_ops_marauder__marauder_');
+  const zeratul = byId('zeratul');
+  const adept = byId('adept');
+  const scarab = byId('scarab');
+  const bile = byId('bile_launcher');
+  const zealot = byId('zealot');
+  const ht = byId('high_templar');
+  const ravager = byId('ravager');
+  const raven = byId('raven');
+  const marauder = byId('marauder');
+
+  // 1. Siege Tank Aftershock Rounds (DMG = Target Size in Siege Mode) + Heavy Plating (TOUGH 1 outside Siege Mode)
+  const shock = tank.weapons.find((w) => /shock cannon/i.test(w.name));
+  const ctxSiegeVsImm = ENGINE.computeWeaponContext(tank, shock, immortal, { distance: 12, attackerOpts: { siegeMode: true } });
+  assert.equal(ctxSiegeVsImm.effDmg, 3, 'Aftershock Rounds must set Siege Shock Cannon DMG to Size 3 vs Immortal');
+  const ctxSiegeVsMar = ENGINE.computeWeaponContext(tank, shock, marine, { distance: 12, attackerOpts: { siegeMode: true } });
+  assert.equal(ctxSiegeVsMar.effDmg, 2, 'Aftershock Rounds must set Siege Shock Cannon DMG to Size 2 vs Marine');
+  const ctxHeavyPlating = ENGINE.computeWeaponContext(marine, marine.weapons[0], tank, { distance: 10, defenderOpts: { siegeMode: false } });
+  assert.equal(ctxHeavyPlating.effTough, 1, 'Tank-mode Siege Tank must receive Heavy Plating TOUGH (1)');
+  const ctxSiegedNoPlating = ENGINE.computeWeaponContext(marine, marine.weapons[0], tank, { distance: 10, defenderOpts: { siegeMode: true } });
+  assert.equal(ctxSiegedNoPlating.effTough, 0, 'Deployed Siege Tank must lose Heavy Plating TOUGH (1)');
+
+  // 2. Immortal Improved Barrier (0 PE Reaction) caps incoming weapon DMG to 1 while Shielded & Shield Overcharge adds TOUGH (2)
+  const ctxBarrier = ENGINE.computeWeaponContext(tank, shock, immortal, {
+    distance: 12, attackerOpts: { siegeMode: true },
+    defenderOpts: { upgrades: ['Shield Overcharge'], activeAbilities: ['Improved Barrier', 'Shield Overcharge'] },
+  });
+  assert.equal(ctxBarrier.effDmg, 1, 'Improved Barrier must cap Size-3 Aftershock Rounds down to DMG 1 while Shielded');
+  assert.equal(ctxBarrier.effTough, 2, 'Shield Overcharge Reaction must grant TOUGH (2) while Shielded');
+
+  // 3. Nova Stealth Mode Head Shot (DMG 3, CONCENTRATED 1) & Spec Ops Marauder Magrail Munitions (PIERCE Armoured 3)
+  const c20a = novaS.weapons.find((w) => /c-20a/i.test(w.name));
+  const ctxHeadshot = ENGINE.computeWeaponContext(novaS, c20a, immortal, { distance: 12, attackerOpts: { activeAbilities: ['Head Shot'] } });
+  assert.equal(ctxHeadshot.effDmg, 3);
+  assert.equal(ctxHeadshot.concentratedCap, 1);
+  const quad = specMar.weapons.find((w) => /quad k12/i.test(w.name));
+  const ctxMagrail = ENGINE.computeWeaponContext(specMar, quad, immortal, { distance: 10, attackerOpts: { activeAbilities: ['Magrail Munitions'] } });
+  assert.equal(ctxMagrail.effDmg, 3, 'Magrail Munitions must upgrade Quad K12 to PIERCE Armoured (3)');
+
+  // 4. Zeratul Prophetic Vision locks unmodified 4+ Evade even against Adept Guidance ANTI-EVADE (2)
+  const ctxProphetic = ENGINE.computeWeaponContext(adept, adept.weapons[0], zeratul, {
+    distance: 10, attackerOpts: { upgrades: ['Guidance'] }, defenderOpts: { activeAbilities: ['Prophetic Vision'] },
+  });
+  assert.equal(ctxProphetic.evadeEligible, true);
+  assert.equal(ctxProphetic.effEvadeTN, 4, 'Prophetic Vision must lock Evade at unmodified 4+ vs ANTI-EVADE (2)');
+
+  // 5. Scarab Nimble auto-Evade & Bile Launcher Biological Structure immune to IMPACT
+  const ctxScarab = ENGINE.computeWeaponContext(marine, marine.weapons[0], scarab, { distance: 8 });
+  assert.equal(ctxScarab.evadeEligible, true, 'Scarab Nimble must always grant Evade');
+  const bileImp = ENGINE.rollImpactHits(zealot, bile, ENGINE.createInitialSquadState(bile, {}), { attackerOpts: { modelsAlive: 3 } });
+  assert.equal(bileImp, null, 'Bile Launcher Biological Structure must be immune to IMPACT');
+
+  // 6. Active Bonus Strikes (Psionic Storm, Corrosive Bile, Seeker Missile) execute in BOTH Monte Carlo & Full Duel
+  const stormSim = ENGINE.runMonteCarlo(ht, marine, 'shooting', { distance: 8, attackerOpts: { upgrades: ['Psionic Storm'], activeAbilities: ['Psionic Storm'] } }, 350);
+  const baseHtSim = ENGINE.runMonteCarlo(ht, marine, 'shooting', { distance: 8, attackerOpts: {} }, 350);
+  assert.ok(stormSim.avgDamage > baseHtSim.avgDamage + 1.0, `Psionic Storm must add significant damage (${stormSim.avgDamage} vs ${baseHtSim.avgDamage})`);
+  const stormDuel = ENGINE.runFullDuel(ht, marine, 'shooting', { distance: 8, aOpts: { upgrades: ['Psionic Storm'], activeAbilities: ['Psionic Storm'] } });
+  assert.ok(stormDuel.steps.some((s) => /Psionic Storm/i.test(s.weaponName)), 'Full Duel must emit animated Psionic Storm step');
+
+  const bileDuel = ENGINE.runFullDuel(ravager, marine, 'shooting', { distance: 10, aOpts: { upgrades: ['Potent Bile'], activeAbilities: ['Corrosive Bile'] } });
+  assert.ok(bileDuel.steps.some((s) => /Corrosive Bile/i.test(s.weaponName)), 'Full Duel must emit animated Corrosive Bile step');
+  const seekerDuel = ENGINE.runFullDuel(raven, marine, 'shooting', { distance: 10, aOpts: { upgrades: ['Seeker Missile'], activeAbilities: ['Seeker Missile'] } });
+  assert.ok(seekerDuel.steps.some((s) => /Seeker Missile/i.test(s.weaponName)), 'Full Duel must emit animated Seeker Missile step');
+
+  // 7. Marauder Concussive Shells reduces incoming Charger Speed by 2" in Full Duel
+  const slowDuel = ENGINE.runFullDuel(zealot, marauder, 'both', { distance: 10, bOpts: { activeAbilities: ['Concussive Shells'] }, firstStrike: 'A' });
+  const chStep = slowDuel.steps.find((s) => s.phase === 'charge');
+  assert.ok(chStep && chStep.chargeInfo.speed === zealot.stats.speed - 2, `Concussive Shells must slow Zealot Charge Speed from ${zealot.stats.speed} to ${zealot.stats.speed - 2}, got ${chStep && chStep.chargeInfo.speed}`);
+
+  // 8. Broad roster coverage: >= 35 units expose parsed toggleable combat abilities & autoPassives populate cleanly
+  let coveredUnits = 0;
+  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
+    const upgs = (u.abilityUpgrades || []).map((a) => a.name);
+    const acts = ENGINE.getUnitCombatActiveAbilities(u, upgs);
+    const pass = ENGINE.extractUnitPassiveTraits(u, upgs).autoPassives || [];
+    if (acts.length > 0 || pass.length > 0) coveredUnits++;
+  }
+  assert.ok(coveredUnits >= 45, `Expected >=45 official units with active/passive combat abilities wired into sim, got ${coveredUnits}`);
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

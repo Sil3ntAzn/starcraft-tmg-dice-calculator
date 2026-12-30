@@ -196,8 +196,24 @@
       hydriodicBile: false,        // Roach/Corpser/Vile: Acid Saliva Surge Light (D3+1)
       adrenalGlandsPrec2: false,   // Zergling/Raptor: Claws PRECISION (2)
       aresTargetingPrec1: false,   // Goliath/Infested Goliath: PRECISION (1)
-      heavyPlating: false,
+      heavyPlating: false,         // Siege Tank: TOUGH (1) when NOT in Siege Mode
+      aftershockRounds: false,     // Siege Tank: In Siege Mode, DMG = target Size (min 1)
+      pointBlank: false,           // Siege Tank: Cannot shoot Engaged enemy while in Siege Mode
+      indomitable: false,          // Immortal/Goliath/Tank/Reaver/Zagara/Bile: Shoot/be shot while Engaged (grants Evade)
+      immuneToImpact: false,       // Bile Launcher Biological Structure: immune to IMPACT
+      plaguedMunitions: false,     // Infested Marine/Trooper: +1 non-lethal damage after Infested C-14 hit
+      debilitatingClaws: false,    // Vileling: DEBUFF Hit (1) after dealing damage
+      potentBile: false,           // Ravager upgrade: Corrosive Bile applies DEBUFF Armour (1)
+      ourMindsAsOne: false,        // High Templar: +1 to Psionic Storm roll at Supply 2
+      stabilizerMedpacks: false,   // Medic upgrade: +1 effective model for Life Support
+      autoPassives: [],            // Human-readable pills of always-on combat passives active in sim
       activeAbilityNames: allAbilities.map((a) => a.name),
+    };
+
+    const addPassiveBadge = (name, summary) => {
+      if (!traits.autoPassives.some((x) => x.name.toLowerCase() === String(name).toLowerCase())) {
+        traits.autoPassives.push({ name, summary });
+      }
     };
 
     for (const ab of allAbilities) {
@@ -211,35 +227,124 @@
         if (!traits.impact || dicePerModel > traits.impact.dicePerModel) {
           traits.impact = { dicePerModel, hitTN };
         }
+        addPassiveBadge(nm || 'Devastating Charge', `IMPACT (${dicePerModel}) ${hitTN}+ on Charge`);
       }
-      if (/1 additional IMPACT die/i.test(txt)) traits.impactExtraDice += 1;
-      if (isPassive && (m = txt.match(/TOUGH\s*\((\d+)\)/i))) {
-        traits.tough = Math.max(traits.tough, parseInt(m[1], 10));
+      if (/1 additional IMPACT die/i.test(txt)) {
+        traits.impactExtraDice += 1;
+        addPassiveBadge(nm, '+1 IMPACT die/model');
+      }
+      if (isPassive && (m = txt.match(/TOUGH\s*\((\d+)\)/i)) && !/SIEGE MODE/i.test(txt)) {
+        const tv = parseInt(m[1], 10);
+        traits.tough = Math.max(traits.tough, tv);
+        addPassiveBadge(nm, `TOUGH (${tv}) auto-saves`);
       }
       if (isPassive && (m = txt.match(/DODGE\s*\((\d+)\)/i))) {
-        traits.dodge = Math.max(traits.dodge, parseInt(m[1], 10));
+        const dv = parseInt(m[1], 10);
+        traits.dodge = Math.max(traits.dodge, dv);
+        addPassiveBadge(nm, `DODGE (${dv}) blocks Surge`);
       }
-      if (isPassive && (m = txt.match(/PRECISION\s*\((\d+)\)/i)) && !/friendly units targeting|more than 8|autocannon|claws/i.test(txt)) {
-        traits.precision = Math.max(traits.precision, parseInt(m[1], 10));
+      if (isPassive && (m = txt.match(/PRECISION\s*\((\d+)\)/i)) && !/friendly units targeting|more than 8|autocannon|claws|infestation|engaged with at least 1 other/i.test(txt)) {
+        const pv = parseInt(m[1], 10);
+        traits.precision = Math.max(traits.precision, pv);
+        addPassiveBadge(nm, `PRECISION (${pv})`);
       }
-      if (isPassive && /eligible to make an Evade roll against all attacks/i.test(txt)) {
+      if (isPassive && (/eligible to make an Evade roll against all attacks/i.test(txt) || /always eligible to use Evade Rolls against Attacks/i.test(txt))) {
         traits.alwaysEvade = true;
+        addPassiveBadge(nm, 'Always eligible for Evade');
       }
-      if (/Lurking/i.test(nm)) traits.lurkingStationaryEvade = true;
-      if (/roll 2D6 instead of D6 and use the higher/i.test(txt)) traits.chargeRoll2D6High = true;
-      if (/add 2 to the Charge Distance/i.test(txt)) traits.chargeBonusInches = Math.max(traits.chargeBonusInches, 2);
-      if (/Size 3 or larger.*Damage characteristic is treated as 2/i.test(txt)) traits.titanKillers = true;
-      if (/Grenades\s*-\s*Frag/i.test(nm) || /replaces.*S\.?\s*Dice.*D6/i.test(txt)) traits.fragGrenadesD6 = true;
-      if (/Slugthrower/i.test(nm)) traits.slugthrowerAntiEvade = true;
-      if (/Guidance/i.test(nm) && /ANTI-EVADE\s*\(2\)/i.test(txt)) traits.guidanceAntiEvade2 = true;
-      if (/For the Ancients/i.test(nm)) traits.forTheAncientsPrec = true;
-      if (/Kinetic Foam/i.test(nm) || /Increase this Unit.*Hit Points.*by 1/i.test(txt)) traits.kineticFoamHpBonus += 1;
-      if (/Laser Targeting Systems/i.test(nm)) traits.laserTargeting16 = true;
-      if (/Grooved Spines/i.test(nm)) traits.groovedSpines16 = true;
-      if (/Hydriodic Bile/i.test(nm)) traits.hydriodicBile = true;
-      if (/Adrenal Glands/i.test(nm)) traits.adrenalGlandsPrec2 = true;
-      if (/Ares-Class Targeting/i.test(nm)) traits.aresTargetingPrec1 = true;
-      if (/Heavy Plating/i.test(nm)) traits.heavyPlating = true;
+      if (/Lurking/i.test(nm)) {
+        traits.lurkingStationaryEvade = true;
+        addPassiveBadge(nm, 'Evade vs Ranged while Stationary');
+      }
+      if (/roll 2D6 instead of D6 and use the higher/i.test(txt)) {
+        traits.chargeRoll2D6High = true;
+        addPassiveBadge(nm, 'Charge rolls 2D6 keep highest');
+      }
+      if (/add 2 to the Charge Distance/i.test(txt)) {
+        traits.chargeBonusInches = Math.max(traits.chargeBonusInches, 2);
+        addPassiveBadge(nm, '+2" Charge Distance');
+      }
+      if (/Size 3 or larger.*Damage characteristic is treated as 2/i.test(txt)) {
+        traits.titanKillers = true;
+        addPassiveBadge(nm, 'Melee DMG 2 vs Size 3+');
+      }
+      if (/Grenades\s*-\s*Frag/i.test(nm) || /replaces.*S\.?\s*Dice.*D6/i.test(txt)) {
+        traits.fragGrenadesD6 = true;
+        addPassiveBadge(nm, 'C-14 Surge → D6 within 8"');
+      }
+      if (/Slugthrower/i.test(nm)) {
+        traits.slugthrowerAntiEvade = true;
+        addPassiveBadge(nm, 'C-14 ANTI-EVADE (1) within 8"');
+      }
+      if (/Guidance/i.test(nm) && /ANTI-EVADE\s*\(2\)/i.test(txt)) {
+        traits.guidanceAntiEvade2 = true;
+        addPassiveBadge(nm, 'Glaive Cannon ANTI-EVADE (2)');
+      }
+      if (/For the Ancients/i.test(nm)) {
+        traits.forTheAncientsPrec = true;
+        addPassiveBadge(nm, 'PRECISION (1) when >8"');
+      }
+      if (/Kinetic Foam/i.test(nm) || /Increase this Unit.*Hit Points.*by 1/i.test(txt)) {
+        traits.kineticFoamHpBonus += 1;
+        addPassiveBadge(nm, '+1 HP per model');
+      }
+      if (/Laser Targeting Systems/i.test(nm)) {
+        traits.laserTargeting16 = true;
+        addPassiveBadge(nm, 'Quad K12 LONG RANGE (16")');
+      }
+      if (/Grooved Spines/i.test(nm)) {
+        traits.groovedSpines16 = true;
+        addPassiveBadge(nm, 'Needle Spines LONG RANGE (16")');
+      }
+      if (/Hydriodic Bile/i.test(nm)) {
+        traits.hydriodicBile = true;
+        addPassiveBadge(nm, 'Acid Saliva Surge Light (D3+1)');
+      }
+      if (/Adrenal Glands/i.test(nm)) {
+        traits.adrenalGlandsPrec2 = true;
+        addPassiveBadge(nm, 'Claws PRECISION (2)');
+      }
+      if (/Ares-Class Targeting/i.test(nm)) {
+        traits.aresTargetingPrec1 = true;
+        addPassiveBadge(nm, 'Autocannon/MG PRECISION (1)');
+      }
+      if (/Heavy Plating/i.test(nm)) {
+        traits.heavyPlating = true;
+        addPassiveBadge(nm, 'TOUGH (1) outside Siege Mode');
+      }
+      if (/Aftershock Rounds/i.test(nm)) {
+        traits.aftershockRounds = true;
+        addPassiveBadge(nm, 'Siege Mode DMG = Target Size');
+      }
+      if (/Point Blank/i.test(nm)) traits.pointBlank = true;
+      if (/Indomitable/i.test(nm)) {
+        traits.indomitable = true;
+        addPassiveBadge(nm, 'Shoots/shot while Engaged (Evade)');
+      }
+      if (/immune to the IMPACT keyword/i.test(txt)) {
+        traits.immuneToImpact = true;
+        addPassiveBadge(nm, 'Immune to Charge IMPACT');
+      }
+      if (/Plagued Munitions/i.test(nm)) {
+        traits.plaguedMunitions = true;
+        addPassiveBadge(nm, '+1 non-lethal DMG after C-14 hit');
+      }
+      if (/Debilitating Claws/i.test(nm)) {
+        traits.debilitatingClaws = true;
+        addPassiveBadge(nm, '-1 Enemy Hit after dealing DMG');
+      }
+      if (/Potent Bile/i.test(nm)) {
+        traits.potentBile = true;
+        addPassiveBadge(nm, 'Corrosive Bile: -1 Enemy ARM');
+      }
+      if (/Our Minds as One/i.test(nm)) {
+        traits.ourMindsAsOne = true;
+        addPassiveBadge(nm, '+1 to Psionic Storm roll at Sup 2');
+      }
+      if (/Stabilizer Medpacks/i.test(nm)) {
+        traits.stabilizerMedpacks = true;
+        addPassiveBadge(nm, '+1 model for Life Support');
+      }
     }
     return traits;
   }
@@ -375,8 +480,8 @@
   }
 
   /**
-   * Returns all toggleable combat-relevant Active Abilities on a unit (base + equipped upgrades)
-   * with parsed exact rulebook effects (CP / Biomass / Psionic Energy buffs & debuffs).
+   * Returns all toggleable combat-relevant Abilities on a unit (Active, Reaction & Situational Passive,
+   * from both base abilities and equipped upgrades) with parsed exact rulebook combat effects!
    */
   function getUnitCombatActiveAbilities(unit, selectedUpgrades) {
     if (!unit) return [];
@@ -385,82 +490,254 @@
       ...(unit.abilities || []),
       ...(unit.abilityUpgrades || []).filter((a) => selSet.has(String(a.name || '').toLowerCase())),
     ];
+    const traits = extractUnitPassiveTraits(unit, selectedUpgrades);
     const results = [];
     const seen = new Set();
 
     for (const ab of pool) {
-      if (String(ab.state || '').toLowerCase() !== 'active') continue;
+      const stateRaw = String(ab.state || 'Passive').trim();
+      const stateL = stateRaw.toLowerCase();
       const name = String(ab.name || '').trim();
       if (!name || seen.has(name.toLowerCase())) continue;
       const txt = String(ab.text || '');
-      const energy = String(ab.energy || 'Free').trim() || 'Free';
+      const energy = String(ab.energy || (stateL === 'passive' ? 'Situational' : 'Free')).trim() || 'Free';
       const fx = {};
       const summaries = [];
+      let side = 'offense';
       let m;
 
-      if (/^Target Lock$/i.test(name) || /gains Surge Type:.*Light.*Armoured/i.test(txt)) {
-        fx.targetLockSurge = true;
-        summaries.push('Autocannon Surge Light/Armoured (D3+1)');
-      }
-      if (/^Combat Shield$/i.test(name)) {
-        fx.evadeCombat = true;
-        summaries.push('Evade vs Melee');
-      }
-      if (/^Mutating Carapace$/i.test(name)) {
+      // 1. Named Signature Reactions, Actives & Conditional Passives (all 3 races!)
+      if (/^Improved Barrier$/i.test(name)) {
+        fx.capDmgTo1IfShielded = true;
+        side = 'defense';
+        summaries.push('While Shielded: cap incoming weapon DMG to 1');
+      } else if (/^Shield Overcharge$/i.test(name) && stateL === 'reaction') {
+        fx.toughIfShielded = 2;
+        side = 'defense';
+        summaries.push('While Shielded: TOUGH (2) on Armour roll');
+      } else if (/^Prophetic Vision$/i.test(name)) {
+        fx.fixedEvade4 = true;
+        side = 'defense';
+        summaries.push('Unmodifiable 4+ Evade vs attack');
+      } else if (/^Sacrifice$/i.test(name)) {
+        fx.dmgReduction = 2;
+        side = 'defense';
+        summaries.push('Reduce incoming Damage by 2');
+      } else if (/^Zealous Round$/i.test(name)) {
+        fx.dmgReduction = 2;
+        side = 'defense';
+        summaries.push('Reduce incoming Damage by 2');
+      } else if (/^Transfusion$/i.test(name)) {
+        fx.dmgReduction = 2;
+        side = 'defense';
+        summaries.push('Reduce incoming Damage by 2');
+      } else if (/^Life Support$/i.test(name)) {
+        fx.dmgReductionPerModel = 1;
+        side = 'defense';
+        summaries.push(`Reduce incoming Damage by ${traits.stabilizerMedpacks ? 'models+1' : '1/model'}`);
+      } else if (/^Guardian Shield$/i.test(name)) {
+        fx.enemyRangedDicePenalty = 1;
+        side = 'defense';
+        summaries.push('-1 die to incoming Ranged Attack Pool');
+      } else if (/^Point Defense Laser$/i.test(name)) {
+        fx.enemyRangedDicePenalty = 2;
+        fx.pddIgnoreInstant = true;
+        side = 'defense';
+        summaries.push('Remove 2 dice from incoming Ranged Attack');
+      } else if (/^Hierarch.?s Stand$/i.test(name) || /^Hallucination$/i.test(name)) {
+        fx.evadeRanged = true;
+        side = 'defense';
+        summaries.push('Gain Evade Roll vs Ranged Attack');
+      } else if (/^Dark Swarm$/i.test(name)) {
         fx.evadeAll = true;
-        fx.evadeModBonus = 2;
-        summaries.push('Evade (+2) vs all attacks');
-      } else if (/eligible to make an Evade Roll against any attacks/i.test(txt) || /^Farsight$/i.test(name)) {
-        fx.evadeAll = true;
-        summaries.push('Evade vs all attacks');
-      }
-      if (/^Path of Shadows$/i.test(name) || /gains HIDDEN Status/i.test(txt)) {
-        fx.hiddenGranted = true;
-        summaries.push('HIDDEN Status');
-      }
-      if (/Adrenal Overload/i.test(name) || /\+1 Modifier to all IMPACT Hit Rolls/i.test(txt)) {
-        fx.impactHitBonus = 1;
-        summaries.push('+1 IMPACT Hit');
-      }
-      if ((m = txt.match(/BUFF\s+RoA\s*\((\d+)\)/i))) {
-        fx.roaBonus = parseInt(m[1], 10);
-        if (/bane blades/i.test(txt)) fx.combatOnly = true;
-        if (/glaive cannon/i.test(txt)) fx.assaultOnly = true;
-        summaries.push(`+${fx.roaBonus} RoA`);
-      }
-      if ((m = txt.match(/BUFF\s+Hit\s*\((\d+)\)/i))) {
-        fx.hitBonus = parseInt(m[1], 10);
-        summaries.push(`+${fx.hitBonus} Hit`);
-      }
-      if ((m = txt.match(/PRECISION\s*\((\d+)\)/i))) {
-        fx.precision = parseInt(m[1], 10);
-        summaries.push(`PRECISION (${fx.precision})`);
-      }
-      if ((m = txt.match(/CRITICAL\s+HIT\s*\((\d+)\)/i))) {
-        fx.critBonus = parseInt(m[1], 10);
-        if (/Close Combat Attack/i.test(txt)) fx.critCombatOnly = true;
-        summaries.push(`CRIT (${fx.critBonus})${fx.critCombatOnly ? ' Melee' : ''}`);
-      }
-      if ((m = txt.match(/DEBUFF\s+Armou?r\s*\((\d+)\)/i))) {
-        fx.debuffEnemyArmor = parseInt(m[1], 10);
-        summaries.push(`Enemy ARM -${fx.debuffEnemyArmor}`);
-      }
-      if ((m = txt.match(/BUFF\s+Armou?r\s*\((\d+)\)/i))) {
-        fx.armorBonus = parseInt(m[1], 10);
-        summaries.push(`+${fx.armorBonus} ARM`);
-      }
-      if ((m = txt.match(/TOUGH\s*\((\d+)\)/i))) {
-        fx.tough = parseInt(m[1], 10);
-        summaries.push(`TOUGH (${fx.tough})`);
-      }
-      if ((m = txt.match(/DODGE\s*\((\d+)\)/i))) {
-        fx.dodge = parseInt(m[1], 10);
-        summaries.push(`DODGE (${fx.dodge})`);
+        fx.evadeSize1Bonus = 1;
+        side = 'defense';
+        summaries.push('Evade vs attacks (+1 if Size 1)');
+      } else if (/^Debilitating Saliva$/i.test(name)) {
+        fx.debuffEnemyRangedHit = 1;
+        side = 'defense';
+        summaries.push('-1 Hit to enemy Ranged within 8"');
+      } else if (/^Optical Flare$/i.test(name)) {
+        fx.debuffEnemyRange = 4;
+        side = 'defense';
+        summaries.push('-4" enemy Range & disable Long Range');
+      } else if (/^Veteran of Tarsonis$/i.test(name)) {
+        fx.armorBonus = 1;
+        side = 'defense';
+        summaries.push('+1 Armour within 3" of Mission Marker');
+      } else if (/^Concussive Shells$/i.test(name)) {
+        fx.debuffEnemyChargeSpeed = 2;
+        side = 'defense';
+        summaries.push('-2" Speed to charging enemy');
+      } else if (/^Suppression Shells$/i.test(name)) {
+        fx.debuffEnemyChargeSpeed = 3;
+        side = 'defense';
+        summaries.push('-3" Speed to charging enemy');
+      } else if (/^Head Shot$/i.test(name)) {
+        fx.headShotDmg3 = true;
+        side = 'offense';
+        summaries.push('C-20A Rifle DMG → 3 & CONCENTRATED (1)');
+      } else if (/^Magrail Munitions$/i.test(name)) {
+        fx.pierceArmoured3 = true;
+        side = 'offense';
+        summaries.push('Quad K12 gains PIERCE Armoured (3)');
+      } else if (/^Shaped Blast$/i.test(name)) {
+        fx.shapedBlast = true;
+        side = 'offense';
+        summaries.push('Siege Cannon: PINPOINT + LOCKED IN (4)');
+      } else if (/^Smart Shells$/i.test(name)) {
+        fx.smartShells = true;
+        side = 'offense';
+        summaries.push('Siege Cannon: INDIRECT FIRE + LONG RANGE 24"');
+      } else if (/^Fire it Up$/i.test(name)) {
+        fx.flamerTemplateMode = true;
+        side = 'offense';
+        summaries.push('Fire Perdition Flamer as FT Template');
+      } else if (/^Corrode Armor$/i.test(name)) {
+        fx.debuffEnemyArmor = 1;
+        side = 'offense';
+        summaries.push('Target suffers -1 Armour');
+      } else if (/^Bloodshard Blink$/i.test(name)) {
+        fx.roaBonus = 1;
+        side = 'offense';
+        summaries.push('+1 RoA after Blinking toward target');
+      } else if (/^Fury Unyielding$/i.test(name)) {
+        fx.critBonus = 1;
+        fx.critAssaultOnly = true;
+        side = 'offense';
+        summaries.push('Ranged CRITICAL HIT (1) on Mission Marker');
+      } else if (/^We Stand as One$/i.test(name)) {
+        fx.precision = 2;
+        fx.precisionCombatOnly = true;
+        side = 'offense';
+        summaries.push('Melee PRECISION (2) with friendly unit');
+      } else if (/^Psionic Presence$/i.test(name) || /^Lethal Hologram$/i.test(name)) {
+        fx.precision = 1;
+        side = 'offense';
+        summaries.push('PRECISION (1) within 4" of token');
+      } else if (/^Live for the Swarm!?$/i.test(name)) {
+        fx.precision = 2;
+        side = 'offense';
+        summaries.push('PRECISION (2) vs Infested / On Creep');
+      } else if (/^Highlord of the Tal.darim$/i.test(name)) {
+        fx.extraImpactDice = 3;
+        side = 'offense';
+        summaries.push('+3 IMPACT dice (2+ lost friendly Supply)');
+      } else if (/^Glial Reconstitution$/i.test(name)) {
+        fx.speedBonus = 2;
+        side = 'charge';
+        summaries.push('+2" Speed (On Creep / +1" base)');
+      } else if (/^Creep Speed$/i.test(name)) {
+        fx.speedBonus = 2;
+        side = 'charge';
+        summaries.push('+2" Speed while On Creep');
+      } else if (/^Destruction Wave$/i.test(name)) {
+        fx.bonusStrike = { kind: 'hits', name, phase: 'assault', maxRange: 8, count: 4, dmg: 1, armorDebuff: 0 };
+        side = 'offense';
+        summaries.push('Bonus HITS 4 (1) within 8"');
+      } else if (/^Shadow Strike$/i.test(name)) {
+        fx.bonusStrike = { kind: 'hits', name, phase: 'combat', maxRange: 1, count: 4, dmg: 1, armorDebuff: 0 };
+        side = 'offense';
+        summaries.push('Bonus HITS 4 (1) in Close Combat');
+      } else if (/^Seeker Missile$/i.test(name)) {
+        fx.bonusStrike = { kind: 'hits', name, phase: 'assault', maxRange: 12, count: 4, dmg: 2, armorDebuff: 0 };
+        side = 'offense';
+        summaries.push('Bonus HITS 4 (2) within 12"');
+      } else if (/^Corrosive Bile$/i.test(name)) {
+        const armDeb = traits.potentBile ? 1 : 0;
+        fx.bonusStrike = { kind: 'hits', name, phase: 'assault', maxRange: 14, count: 5, perModel: true, dmg: 1, armorDebuff: armDeb };
+        side = 'offense';
+        summaries.push(`Bonus HITS 5 (1)/model within 14"${armDeb ? ' (-1 ARM)' : ''}`);
+      } else if (/^Psionic Storm$/i.test(name)) {
+        const tn = traits.ourMindsAsOne ? 4 : 5;
+        fx.bonusStrike = { kind: 'roll_dmg', name, phase: 'assault', maxRange: 10, baseDice: 3, tn, dmg: 1, nonLethal: false };
+        side = 'offense';
+        summaries.push(`3+models D6 on ${tn}+ → 1 direct DMG (10")`);
+      } else if (/^Psionic Gale$/i.test(name)) {
+        fx.bonusStrike = { kind: 'roll_dmg', name, phase: 'assault', maxRange: 10, baseDice: 3, tn: 4, dmg: 1, nonLethal: false };
+        side = 'offense';
+        summaries.push('3+models D6 on 4+ → 1 direct DMG (10")');
+      } else if (/^Plague$/i.test(name)) {
+        fx.bonusStrike = { kind: 'roll_dmg', name, phase: 'assault', maxRange: 10, baseDice: 2, tn: 4, dmg: 1, nonLethal: true };
+        side = 'offense';
+        summaries.push('2+models D6 on 4+ → non-lethal DMG (10")');
+      } else if (/^Bio-Kill Switch$/i.test(name)) {
+        fx.bonusStrike = { kind: 'direct_dmg', name, phase: 'assault', maxRange: 24, dmg: 2 };
+        side = 'offense';
+        summaries.push('2 direct Damage vs Infested target');
+      } else if (stateL === 'active') {
+        // 2. General Active-Ability Parser (preserves every existing Active ability!)
+        if (/^Target Lock$/i.test(name) || /gains Surge Type:.*Light.*Armoured/i.test(txt)) {
+          fx.targetLockSurge = true;
+          summaries.push('Autocannon Surge Light/Armoured (D3+1)');
+        }
+        if (/^Combat Shield$/i.test(name)) {
+          fx.evadeCombat = true;
+          side = 'defense';
+          summaries.push('Evade vs Melee');
+        }
+        if (/^Mutating Carapace$/i.test(name)) {
+          fx.evadeAll = true;
+          fx.evadeModBonus = 2;
+          side = 'defense';
+          summaries.push('Evade (+2) vs all attacks');
+        } else if (/eligible to make an Evade Roll against any attacks/i.test(txt) || /^Farsight$/i.test(name)) {
+          fx.evadeAll = true;
+          side = 'defense';
+          summaries.push('Evade vs all attacks');
+        }
+        if (/^Path of Shadows$/i.test(name) || /gains (?:the )?HIDDEN Status/i.test(txt)) {
+          fx.hiddenGranted = true;
+          side = 'defense';
+          summaries.push('HIDDEN Status (untargetable >4", Evade)');
+        }
+        if (/Adrenal Overload/i.test(name) || /\+1 Modifier to all IMPACT Hit Rolls/i.test(txt)) {
+          fx.impactHitBonus = 1;
+          summaries.push('+1 IMPACT Hit');
+        }
+        if ((m = txt.match(/BUFF\s+RoA\s*\((\d+)\)/i))) {
+          fx.roaBonus = parseInt(m[1], 10);
+          if (/bane blades/i.test(txt)) fx.combatOnly = true;
+          if (/glaive cannon/i.test(txt)) fx.assaultOnly = true;
+          summaries.push(`+${fx.roaBonus} RoA`);
+        }
+        if ((m = txt.match(/BUFF\s+Hit\s*\((\d+)\)/i))) {
+          fx.hitBonus = parseInt(m[1], 10);
+          summaries.push(`+${fx.hitBonus} Hit`);
+        }
+        if ((m = txt.match(/PRECISION\s*\((\d+)\)/i))) {
+          fx.precision = parseInt(m[1], 10);
+          summaries.push(`PRECISION (${fx.precision})`);
+        }
+        if ((m = txt.match(/CRITICAL\s+HIT\s*\((\d+)\)/i))) {
+          fx.critBonus = parseInt(m[1], 10);
+          if (/Close Combat Attack/i.test(txt)) fx.critCombatOnly = true;
+          summaries.push(`CRIT (${fx.critBonus})${fx.critCombatOnly ? ' Melee' : ''}`);
+        }
+        if ((m = txt.match(/DEBUFF\s+Armou?r\s*\((\d+)\)/i))) {
+          fx.debuffEnemyArmor = parseInt(m[1], 10);
+          summaries.push(`Enemy ARM -${fx.debuffEnemyArmor}`);
+        }
+        if ((m = txt.match(/BUFF\s+Armou?r\s*\((\d+)\)/i))) {
+          fx.armorBonus = parseInt(m[1], 10);
+          side = 'defense';
+          summaries.push(`+${fx.armorBonus} ARM`);
+        }
+        if ((m = txt.match(/TOUGH\s*\((\d+)\)/i))) {
+          fx.tough = parseInt(m[1], 10);
+          side = 'defense';
+          summaries.push(`TOUGH (${fx.tough})`);
+        }
+        if ((m = txt.match(/DODGE\s*\((\d+)\)/i))) {
+          fx.dodge = parseInt(m[1], 10);
+          side = 'defense';
+          summaries.push(`DODGE (${fx.dodge})`);
+        }
       }
 
       if (summaries.length > 0) {
         seen.add(name.toLowerCase());
-        results.push({ name, energy, summary: summaries.join(' · '), text: txt, fx });
+        results.push({ name, state: stateL === 'passive' ? 'Situational' : stateRaw, side, energy, summary: summaries.join(' · '), text: txt, fx });
       }
     }
     return results;
@@ -468,10 +745,16 @@
 
   function resolveActiveAbilityMods(unit, opts) {
     const out = {
-      roaAll: 0, roaAssault: 0, roaCombat: 0, hitBonus: 0, precision: 0, critBonus: 0, critCombatOnly: 0,
-      debuffEnemyArmor: 0, armorBonus: 0, tough: 0, dodge: 0,
-      evadeAll: false, evadeCombat: false, evadeModBonus: 0,
-      hiddenGranted: false, impactHitBonus: 0, targetLockSurge: false,
+      roaAll: 0, roaAssault: 0, roaCombat: 0, hitBonus: 0,
+      precision: 0, precisionCombatOnly: 0,
+      critBonus: 0, critAssaultOnly: 0, critCombatOnly: 0,
+      debuffEnemyArmor: 0, armorBonus: 0, tough: 0, toughIfShielded: 0, dodge: 0,
+      evadeAll: false, evadeRanged: false, evadeCombat: false, evadeModBonus: 0, evadeSize1Bonus: 0, fixedEvade4: false,
+      hiddenGranted: false, impactHitBonus: 0, extraImpactDice: 0, targetLockSurge: false,
+      capDmgTo1IfShielded: false, dmgReduction: 0, dmgReductionPerModel: 0,
+      enemyRangedDicePenalty: 0, pddIgnoreInstant: false, debuffEnemyRangedHit: 0, debuffEnemyRange: 0,
+      headShotDmg3: false, pierceArmoured3: false, shapedBlast: false, smartShells: false, flamerTemplateMode: false,
+      speedBonus: 0, debuffEnemyChargeSpeed: 0, bonusStrikes: [],
     };
     const activeNames = (opts && Array.isArray(opts.activeAbilities)) ? opts.activeAbilities : [];
     if (!unit || !activeNames.length) return out;
@@ -486,21 +769,45 @@
         else out.roaAll += fx.roaBonus;
       }
       if (fx.hitBonus) out.hitBonus += fx.hitBonus;
-      if (fx.precision) out.precision = Math.max(out.precision, fx.precision);
+      if (fx.precision) {
+        if (fx.precisionCombatOnly) out.precisionCombatOnly = Math.max(out.precisionCombatOnly, fx.precision);
+        else out.precision = Math.max(out.precision, fx.precision);
+      }
       if (fx.critBonus) {
         if (fx.critCombatOnly) out.critCombatOnly += fx.critBonus;
+        else if (fx.critAssaultOnly) out.critAssaultOnly += fx.critBonus;
         else out.critBonus += fx.critBonus;
       }
       if (fx.debuffEnemyArmor) out.debuffEnemyArmor += fx.debuffEnemyArmor;
       if (fx.armorBonus) out.armorBonus += fx.armorBonus;
       if (fx.tough) out.tough = Math.max(out.tough, fx.tough);
+      if (fx.toughIfShielded) out.toughIfShielded = Math.max(out.toughIfShielded, fx.toughIfShielded);
       if (fx.dodge) out.dodge = Math.max(out.dodge, fx.dodge);
       if (fx.evadeAll) out.evadeAll = true;
+      if (fx.evadeRanged) out.evadeRanged = true;
       if (fx.evadeCombat) out.evadeCombat = true;
       if (fx.evadeModBonus) out.evadeModBonus += fx.evadeModBonus;
+      if (fx.evadeSize1Bonus) out.evadeSize1Bonus += fx.evadeSize1Bonus;
+      if (fx.fixedEvade4) out.fixedEvade4 = true;
       if (fx.hiddenGranted) out.hiddenGranted = true;
       if (fx.impactHitBonus) out.impactHitBonus += fx.impactHitBonus;
+      if (fx.extraImpactDice) out.extraImpactDice += fx.extraImpactDice;
       if (fx.targetLockSurge) out.targetLockSurge = true;
+      if (fx.capDmgTo1IfShielded) out.capDmgTo1IfShielded = true;
+      if (fx.dmgReduction) out.dmgReduction += fx.dmgReduction;
+      if (fx.dmgReductionPerModel) out.dmgReductionPerModel += fx.dmgReductionPerModel;
+      if (fx.enemyRangedDicePenalty) out.enemyRangedDicePenalty += fx.enemyRangedDicePenalty;
+      if (fx.pddIgnoreInstant) out.pddIgnoreInstant = true;
+      if (fx.debuffEnemyRangedHit) out.debuffEnemyRangedHit += fx.debuffEnemyRangedHit;
+      if (fx.debuffEnemyRange) out.debuffEnemyRange += fx.debuffEnemyRange;
+      if (fx.headShotDmg3) out.headShotDmg3 = true;
+      if (fx.pierceArmoured3) out.pierceArmoured3 = true;
+      if (fx.shapedBlast) out.shapedBlast = true;
+      if (fx.smartShells) out.smartShells = true;
+      if (fx.flamerTemplateMode) out.flamerTemplateMode = true;
+      if (fx.speedBonus) out.speedBonus += fx.speedBonus;
+      if (fx.debuffEnemyChargeSpeed) out.debuffEnemyChargeSpeed += fx.debuffEnemyChargeSpeed;
+      if (fx.bonusStrike) out.bonusStrikes.push(fx.bonusStrike);
     }
     return out;
   }
@@ -662,8 +969,10 @@
     const cardMods = resolveCardBoostMods(defender, defOpts);
 
     if (defOpts && defOpts.evadeGranted) return { eligible: true, reason: 'Ability / Upgrade Evade' };
+    if (actMods.fixedEvade4) return { eligible: true, reason: 'Prophetic Vision (Unmodifiable 4+ Evade)' };
     if (traits.alwaysEvade) return { eligible: true, reason: 'Passive Ability (All Attacks)' };
     if (actMods.evadeAll) return { eligible: true, reason: 'Active Ability Evade' };
+    if (phase === 'assault' && actMods.evadeRanged) return { eligible: true, reason: 'Reaction / Ability Evade vs Ranged' };
     if (phase === 'combat' && (actMods.evadeCombat || cardMods.evadeCombat)) return { eligible: true, reason: 'Combat Shield / Card Evade' };
     if ((defOpts && defOpts.hidden) || actMods.hiddenGranted) return { eligible: true, reason: 'HIDDEN Status' };
     if (defOpts && defOpts.burrowed) return { eligible: true, reason: 'BURROWED Status' };
@@ -676,6 +985,9 @@
       }
       if (ov.engagedRangedGrantsEvade && defOpts && defOpts.engaged) {
         return { eligible: true, reason: 'Engaged vs Ranged (§8.7.4)' };
+      }
+      if (atkOpts && atkOpts.engaged && (traits.indomitable || (atkOpts && atkOpts._atkIndomitable))) {
+        return { eligible: true, reason: 'Indomitable (Engaged Shoot Evade)' };
       }
       if (ov.indirectNoLosGrantsEvade && weaponKw && weaponKw.indirectFire && atkOpts && atkOpts.noLos) {
         return { eligible: true, reason: 'INDIRECT FIRE (No LoS)' };
@@ -712,22 +1024,28 @@
     if (!targetTagMatches(weapon.target, defender.tags)) {
       reasons.push(`Target requires ${weapon.target}`);
     }
-    if (phase === 'assault' && kw.bulky && atkOpts.engaged) {
+    const effPinpoint = kw.pinpoint || (atkAct.shapedBlast && atkOpts.siegeMode && phase === 'assault');
+    const effIndirect = kw.indirectFire || (atkAct.smartShells && atkOpts.siegeMode && phase === 'assault');
+    const canIndomitableShoot = (atkTraits.indomitable || defTraits.indomitable) && !(atkTraits.pointBlank && atkOpts.siegeMode);
+    if (phase === 'assault' && kw.bulky && atkOpts.engaged && !canIndomitableShoot) {
       reasons.push('BULKY cannot shoot while Engaged');
     }
-    if (phase === 'assault' && defOpts.engaged && !kw.pinpoint && !o.allowShootingEngaged) {
+    if (phase === 'assault' && defOpts.engaged && !effPinpoint && !o.allowShootingEngaged && !canIndomitableShoot) {
       reasons.push('Target is Engaged (needs PINPOINT)');
     }
     if (phase === 'assault' && (defOpts.hidden || defAct.hiddenGranted) && distance != null && distance > 4) {
       reasons.push('Target HIDDEN (>4")');
     }
 
-    // Range & Long Range modifier (incl. Laser Targeting Systems, Grooved Spines & Weapons of the Firstborn +4")
+    // Range & Long Range modifier (incl. Laser Targeting Systems, Grooved Spines, Smart Shells, Optical Flare & Cards)
     let rangeHitMod = 0;
-    const baseRange = (Number(weapon.rangeInches) || 12) + (phase === 'assault' ? (atkCards.rangeBonus || 0) : 0);
+    const baseRangeRaw = (Number(weapon.rangeInches) || 12) + (phase === 'assault' ? (atkCards.rangeBonus || 0) : 0);
+    const baseRange = (phase === 'assault' && defAct.debuffEnemyRange > 0) ? Math.max(2, baseRangeRaw - defAct.debuffEnemyRange) : baseRangeRaw;
     let effLongRange = kw.longRange ? (kw.longRange + (phase === 'assault' ? (atkCards.rangeBonus || 0) : 0)) : 0;
     if (atkTraits.laserTargeting16 && /quad k12/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16 + (atkCards.rangeBonus || 0));
     if (atkTraits.groovedSpines16 && /needle spines/i.test(weapon.name || '')) effLongRange = Math.max(effLongRange, 16 + (atkCards.rangeBonus || 0));
+    if (atkAct.smartShells && atkOpts.siegeMode && phase === 'assault') effLongRange = Math.max(effLongRange, 24);
+    if (phase === 'assault' && defAct.debuffEnemyRange > 0) effLongRange = 0; // Optical Flare disables LONG RANGE!
     const maxRange = Math.max(baseRange, effLongRange);
     if (phase === 'assault' && distance != null) {
       if (distance > maxRange) {
@@ -758,6 +1076,9 @@
       isTemplate = true;
       const plusM = roaStr.match(/\+(\d+)/);
       roaPerModel = templateHits + (plusM ? parseInt(plusM[1], 10) : 0);
+    } else if (atkAct.flamerTemplateMode && phase === 'assault' && /perdition flamethrower/i.test(weapon.name || '')) {
+      isTemplate = true;
+      roaPerModel = templateHits;
     } else {
       roaPerModel = Math.max(1, parseInt(roaStr, 10) || 1);
     }
@@ -772,23 +1093,30 @@
       }
     }
 
-    // LOCKED IN (X) vs Stationary
+    // LOCKED IN (X) vs Stationary (incl. Siege Tank Shaped Blast LOCKED IN 4)
     let lockedInBonus = 0;
-    if (phase === 'assault' && kw.lockedIn && defOpts.stationary) {
-      lockedInBonus = kw.lockedIn;
+    const effLockedIn = Math.max(kw.lockedIn || 0, (atkAct.shapedBlast && atkOpts.siegeMode && phase === 'assault') ? 4 : 0);
+    if (phase === 'assault' && effLockedIn && defOpts.stationary) {
+      lockedInBonus = effLockedIn;
     }
 
     const extraRoaMod = (Number(atkOpts.roaMod) || 0) + (atkAct.roaAll || 0) + (phase === 'assault' ? (atkAct.roaAssault || 0) : (atkAct.roaCombat || 0));
     const stimpackRoa = (atkOpts.stimpack && phase === 'assault') ? 1 : 0;
-    const totalDice = Math.max(0, firingModels * Math.max(1, roaPerModel + burstBonus + lockedInBonus + extraRoaMod + stimpackRoa));
+    let totalDice = Math.max(0, firingModels * Math.max(1, roaPerModel + burstBonus + lockedInBonus + extraRoaMod + stimpackRoa));
+    // Guardian Shield (-1 die) / Point Defense Laser (-2 dice vs non-INSTANT ranged attacks)
+    if (phase === 'assault' && totalDice > 0 && defAct.enemyRangedDicePenalty > 0 && !(defAct.pddIgnoreInstant && kw.instant)) {
+      totalDice = Math.max(1, totalDice - defAct.enemyRangedDicePenalty);
+    }
 
-    // Effective Hit TN (+X modifier reduces TN; -X modifier increases TN)
-    const hitMod = (Number(atkOpts.hitMod) || 0) + (atkAct.hitBonus || 0) + rangeHitMod;
+    // Effective Hit TN (+X modifier reduces TN; -X modifier increases TN; incl. Debilitating Saliva -1 Hit within 8")
+    const defHitPenalty = (phase === 'assault' && defAct.debuffEnemyRangedHit > 0 && (distance == null || distance <= 8)) ? defAct.debuffEnemyRangedHit : 0;
+    const hitMod = (Number(atkOpts.hitMod) || 0) + (atkAct.hitBonus || 0) + rangeHitMod - defHitPenalty;
     const effHitTN = clampTN((Number(weapon.hit) || 4) - hitMod, ov);
 
-    // Effective Surge (incl. Grenades - Frag, Hydriodic Bile & Goliath Target Lock active ability)
+    // Effective Surge (incl. Grenades - Frag, Hydriodic Bile, Fire it Up FT & Goliath Target Lock)
     const effectiveSurgeTags = [...(weapon.surge || [])];
     let effSurgeDice = String(weapon.surgeDice || '-').trim();
+    if (atkAct.flamerTemplateMode && phase === 'assault' && /perdition flamethrower/i.test(weapon.name || '')) effSurgeDice = 'BT';
     if (atkTraits.hydriodicBile && /acid saliva/i.test(weapon.name || '')) {
       if (!effectiveSurgeTags.some((t) => t.toLowerCase() === 'light')) effectiveSurgeTags.push('Light');
       effSurgeDice = 'D3+1';
@@ -810,28 +1138,37 @@
     if (atkTraits.aresTargetingPrec1 && /autocannon|underbelly/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 1);
     if (atkTraits.forTheAncientsPrec && phase === 'assault' && (distance == null || distance > 8)) upgradePrec = Math.max(upgradePrec, 1);
     const cardPrec = Math.max(atkCards.precisionAll, phase === 'assault' ? atkCards.precisionAssault : atkCards.precisionCombat);
-    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, atkAct.precision || 0, cardPrec, Number(atkOpts.precision) || 0);
+    const actPrec = Math.max(atkAct.precision || 0, phase === 'combat' ? (atkAct.precisionCombatOnly || 0) : 0);
+    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, actPrec, cardPrec, Number(atkOpts.precision) || 0);
     const cardCrit = (atkCards.critAll || 0) + (phase === 'assault' ? (atkCards.critAssault || 0) : (atkCards.critCombat || 0));
-    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0) + (atkAct.critBonus || 0) + cardCrit + (phase === 'combat' ? (atkAct.critCombatOnly || 0) : 0);
+    const actCrit = (atkAct.critBonus || 0) + (phase === 'assault' ? (atkAct.critAssaultOnly || 0) : (atkAct.critCombatOnly || 0));
+    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0) + actCrit + cardCrit;
     const effDodge = Math.max(defTraits.dodge, defAct.dodge || 0, defCards.dodge || 0, Number(defOpts.dodge) || 0);
-    const effTough = Math.max(defTraits.tough, defAct.tough || 0, defCards.tough || 0, Number(defOpts.tough) || 0);
+    const defenderHasShielded = Boolean((defender.stats && defender.stats.shield > 0) && !defOpts.shieldBroken && (o.defState ? o.defState.shielded : true));
+    const heavyPlatingTough = (defTraits.heavyPlating && !defOpts.siegeMode) ? 1 : 0;
+    const shieldOverchargeTough = (defAct.toughIfShielded > 0 && defenderHasShielded) ? defAct.toughIfShielded : 0;
+    const effTough = Math.max(defTraits.tough, heavyPlatingTough, defAct.tough || 0, shieldOverchargeTough, defCards.tough || 0, Number(defOpts.tough) || 0);
 
-    // Effective Armour TN (incl. Anti-Armour Missile debuff & defensive ARM buff)
+    // Effective Armour TN (incl. Anti-Armour Missile / Corrode Armor debuff & Veteran of Tarsonis ARM buff)
     const armMod = (Number(defOpts.armorMod) || 0) + (defAct.armorBonus || 0) - (atkAct.debuffEnemyArmor || 0);
     const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - armMod, ov);
 
-    // Effective Evade (incl. Guidance ANTI-EVADE (2), Slugthrower, Card Anti-Evade & Mutating Carapace +2)
+    // Effective Evade (incl. Guidance ANTI-EVADE (2), Slugthrower, Prophetic Vision 4+ unmodifiable, Dark Swarm Size 1 +1 & Mutating Carapace +2)
     let upgradeAntiEvade = 0;
     if (atkTraits.guidanceAntiEvade2 && /glaive cannon/i.test(weapon.name || '')) upgradeAntiEvade = Math.max(upgradeAntiEvade, 2);
     if (atkTraits.slugthrowerAntiEvade && /c-14/i.test(weapon.name || '') && (distance == null || distance <= 8)) upgradeAntiEvade = Math.max(upgradeAntiEvade, 1);
-    const evadeCheck = isEvadeEligible(defender, phase, kw, atkOpts, defOpts, ov);
-    const evadeMod = (Number(defOpts.evadeMod) || 0) + (defAct.evadeModBonus || 0) + (defCards.evadeModBonus || 0) - Math.max(kw.antiEvade, upgradeAntiEvade, atkCards.antiEvade || 0);
-    const effEvadeTN = evadeCheck.eligible && defender.stats.evade != null
-      ? clampTN(Number(defender.stats.evade) - evadeMod, ov)
-      : null;
+    const evadeCheck = isEvadeEligible(defender, phase, { ...kw, indirectFire: effIndirect }, { ...atkOpts, _atkIndomitable: atkTraits.indomitable }, defOpts, ov);
+    const darkSwarmBonus = (defAct.evadeSize1Bonus > 0 && (Number(defender.stats && defender.stats.size) || 2) === 1) ? defAct.evadeSize1Bonus : 0;
+    const evadeMod = (Number(defOpts.evadeMod) || 0) + (defAct.evadeModBonus || 0) + darkSwarmBonus + (defCards.evadeModBonus || 0) - Math.max(kw.antiEvade, upgradeAntiEvade, atkCards.antiEvade || 0);
+    let effEvadeTN = null;
+    if (evadeCheck.eligible) {
+      if (defAct.fixedEvade4) effEvadeTN = 4; // Prophetic Vision: exact 4+, cannot be modified!
+      else if (defender.stats.evade != null) effEvadeTN = clampTN(Number(defender.stats.evade) - evadeMod, ov);
+    }
 
-    // Effective Damage (PIERCE [TAG] (X) + Titan Killers)
+    // Effective Damage (PIERCE [TAG] (X) + Aftershock Rounds + Head Shot + Magrail Munitions + Titan Killers + Improved Barrier cap!)
     let effDmg = Math.max(1, Number(weapon.dmg) || 1);
+    let effConcentratedCap = kw.concentratedFire || 0;
     const dTagSet = new Set((defender.tags || []).map(normalizeCombatTag));
     let pierceTriggered = null;
     for (const p of kw.pierce) {
@@ -843,10 +1180,35 @@
         }
       }
     }
+    if (atkAct.pierceArmoured3 && /quad k12/i.test(weapon.name || '') && dTagSet.has('armoured') && 3 > effDmg) {
+      effDmg = 3;
+      pierceTriggered = 'MAGRAIL ARMOURED → DMG 3';
+    }
+    if (atkTraits.aftershockRounds && atkOpts.siegeMode && phase === 'assault') {
+      const tSize = Math.max(1, Number(defender.stats && defender.stats.size) || 1);
+      if (tSize > effDmg) {
+        effDmg = tSize;
+        pierceTriggered = `AFTERSHOCK (Size ${tSize}) → DMG ${tSize}`;
+      }
+    }
+    if (atkAct.headShotDmg3 && phase === 'assault' && /c-20a|canister/i.test(weapon.name || '') && !atkOpts.engaged) {
+      effDmg = Math.max(effDmg, 3);
+      effConcentratedCap = 1;
+      pierceTriggered = 'HEAD SHOT → DMG 3 (CONC. 1)';
+    }
     if (phase === 'combat' && atkTraits.titanKillers && (Number(defender.stats.size) || 0) >= 3) {
       effDmg = Math.max(effDmg, 2);
+      if (!pierceTriggered) pierceTriggered = 'TITAN KILLERS → DMG 2';
     }
     if (atkOpts.dmgBonus) effDmg += Number(atkOpts.dmgBonus);
+    // Immortal Improved Barrier (0 PE Reaction): while Shielded, incoming weapon DMG is capped to max 1!
+    let barrierCapped = false;
+    if (defAct.capDmgTo1IfShielded && defenderHasShielded && effDmg > 1) {
+      effDmg = 1;
+      barrierCapped = true;
+      pierceTriggered = 'IMPROVED BARRIER → CAPPED DMG 1';
+    }
+    const plaguedBonus = Boolean(atkTraits.plaguedMunitions && phase === 'assault' && /infested c-14/i.test(weapon.name || ''));
 
     return {
       eligible: reasons.length === 0 && totalDice > 0,
@@ -872,7 +1234,9 @@
       effEvadeTN,
       effDmg,
       pierceTriggered,
-      concentratedCap: kw.concentratedFire || 0,
+      barrierCapped,
+      plaguedBonus,
+      concentratedCap: effConcentratedCap,
       overrides: ov,
     };
   }
@@ -949,7 +1313,7 @@
    * Execute ONE granular Three-Pool attack batch (for live HD-2D Arena animation & Dice Console).
    */
   function rollSingleWeaponBatch(attacker, weapon, defender, defState, opts) {
-    const ctx = computeWeaponContext(attacker, weapon, defender, opts);
+    const ctx = computeWeaponContext(attacker, weapon, defender, { ...(opts || {}), defState });
     if (!ctx.eligible) {
       return {
         ctx,
@@ -1058,9 +1422,15 @@
       finalDamageDice = nonEvadable + evFailed;
     }
 
-    // Step 5: Damage & Casualties
+    // Step 5: Damage & Casualties (+ Plagued Munitions non-lethal bonus damage)
     const rawDamage = finalDamageDice * ctx.effDmg;
-    const outcome = applyDamageToSquad(defender, defState, rawDamage, ctx.concentratedCap);
+    let outcome = applyDamageToSquad(defender, defState, rawDamage, ctx.concentratedCap);
+    if (ctx.plaguedBonus && outcome.damageDealt > 0 && outcome.modelsAlive > 0) {
+      const hpM = Math.max(1, Number(defState.hpPerModel || (defender.stats && defender.stats.hp)) || 1);
+      if (outcome.damageMarker + 1 < hpM + outcome.remainingShield) {
+        outcome = { ...outcome, damageDealt: outcome.damageDealt + 1, damageMarker: outcome.damageMarker + 1 };
+      }
+    }
 
     return {
       ctx,
@@ -1097,6 +1467,8 @@
     const defAct = resolveActiveAbilityMods(defender, defOpts);
     const atkCards = resolveCardBoostMods(attacker, atkOpts);
     const defCards = resolveCardBoostMods(defender, defOpts);
+    const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
+    if (defTraits.immuneToImpact) return null; // Biological Structure (e.g. Bile Launcher) is immune to IMPACT
     const effImpact = traits.impact || atkCards.grantImpact;
     if (!effImpact) return null;
     if (ov.hiddenImmuneToImpact && (defOpts.hidden || defAct.hiddenGranted)) return null;
@@ -1104,7 +1476,7 @@
     if (modelsAlive <= 0) return null;
 
     const dicePerModel = effImpact.dicePerModel + (traits.impactExtraDice || 0);
-    const totalDice = modelsAlive * dicePerModel;
+    const totalDice = modelsAlive * dicePerModel + (atkAct.extraImpactDice || 0);
     const effHitTN = clampTN(effImpact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (atkAct.impactHitBonus || 0) - (atkCards.impactHitBonus || 0), ov);
     const hitRolls = [];
     let hits = 0;
@@ -1116,8 +1488,9 @@
     }
 
     const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0) - (defAct.armorBonus || 0), ov);
-    const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
-    const effTough = Math.max(defTraits.tough, defAct.tough || 0, defCards.tough || 0, Number(defOpts.tough) || 0);
+    const hpTough = (defTraits.heavyPlating && !defOpts.siegeMode) ? 1 : 0;
+    const shTough = (defAct.toughIfShielded > 0 && defState && defState.shielded) ? defAct.toughIfShielded : 0;
+    const effTough = Math.max(defTraits.tough, hpTough, defAct.tough || 0, shTough, defCards.tough || 0, Number(defOpts.tough) || 0);
     const armorRolls = [];
     let armorFailed = 0;
     let toughSaved = 0;
@@ -1140,8 +1513,8 @@
     const evadeRolls = [];
     let evadeSaved = 0;
     let finalDice = armorFailed;
-    if (evadeCheck.eligible && defender.stats.evade != null && armorFailed > 0) {
-      const effEvadeTN = clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0), ov);
+    if (evadeCheck.eligible && (defAct.fixedEvade4 || defender.stats.evade != null) && armorFailed > 0) {
+      const effEvadeTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0) - (defAct.evadeModBonus || 0), ov);
       finalDice = 0;
       for (let i = 0; i < armorFailed; i++) {
         const r = rollD6();
@@ -1175,8 +1548,12 @@
     const models = Math.max(1, Number(o.modelsAlive != null ? o.modelsAlive : size.models) || 1);
     const shield = Math.max(0, Number(unit.stats && unit.stats.shield) || 0);
     const traits = extractUnitPassiveTraits(unit, o.upgrades);
+    const actMods = resolveActiveAbilityMods(unit, o);
     const cardMods = resolveCardBoostMods(unit, o);
     const hpPerModel = Math.max(1, (Number(unit.stats && unit.stats.hp) || 1) + (traits.kineticFoamHpBonus || 0));
+    const perModelRed = actMods.dmgReductionPerModel > 0
+      ? actMods.dmgReductionPerModel * (models + (traits.stabilizerMedpacks ? 1 : 0))
+      : 0;
     return {
       modelsMax: models,
       modelsAlive: models,
@@ -1185,10 +1562,128 @@
       shieldMax: shield,
       shielded: shield > 0 && !o.shieldBroken,
       damageMarker: Math.max(0, Number(o.damageMarker) || 0),
-      dmgReduction: Math.max(0, (Number(o.dmgReduction) || 0) + (cardMods.dmgReduction || 0)),
+      dmgReduction: Math.max(0, (Number(o.dmgReduction) || 0) + (actMods.dmgReduction || 0) + perModelRed + (cardMods.dmgReduction || 0)),
       dmgReductionMin1: Boolean(o.dmgReductionMin1 || cardMods.dmgReductionMin1),
       supplyMax: getCurrentSupply(unit, models),
       supplyCurrent: getCurrentSupply(unit, models),
+    };
+  }
+
+  /**
+   * Executes a toggled direct-damage or HITS X (Y) Active Combat Ability
+   * (Psionic Storm, Psionic Gale, Corrosive Bile, Seeker Missile, Destruction Wave, Shadow Strike, Plague, Bio-Kill Switch).
+   */
+  function rollBonusAbilityBatch(attacker, strike, defender, defState, opts) {
+    if (!strike || !defender || !defState || defState.modelsAlive <= 0) return null;
+    const o = opts || {};
+    const ov = o.overrides || DEFAULT_OVERRIDES;
+    const atkOpts = o.attackerOpts || {};
+    const defOpts = o.defenderOpts || {};
+    const dist = o.distance != null ? Number(o.distance) : 10;
+    if (strike.phase === 'assault' && strike.maxRange != null && dist > strike.maxRange) return null;
+
+    const atkModels = Math.max(1, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
+    const templateHits = Math.min(defState.modelsAlive, Math.max(1, Number(o.templateHits) || 3));
+    const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
+    const defAct = resolveActiveAbilityMods(defender, defOpts);
+    const defCards = resolveCardBoostMods(defender, defOpts);
+
+    let hitRolls = [];
+    let armorRolls = [];
+    let evadeRolls = [];
+    let hits = 0;
+    let armorSaved = 0;
+    let toughSaved = 0;
+    let evadeSaved = 0;
+    let finalDamageDice = 0;
+    let rawDamage = 0;
+
+    if (strike.kind === 'hits') {
+      hits = strike.perModel ? (atkModels * strike.count) : strike.count;
+      const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0) - (defAct.armorBonus || 0) + (strike.armorDebuff || 0), ov);
+      const hpTough = (defTraits.heavyPlating && !defOpts.siegeMode) ? 1 : 0;
+      const shTough = (defAct.toughIfShielded > 0 && defState.shielded) ? defAct.toughIfShielded : 0;
+      const effTough = Math.max(defTraits.tough, hpTough, defAct.tough || 0, shTough, defCards.tough || 0, Number(defOpts.tough) || 0);
+      let armFail = 0;
+      for (let i = 0; i < hits; i++) {
+        const r = rollD6();
+        const saved = r === 6 || (r !== 1 && r >= effArmorTN);
+        armorRolls.push({ val: r, saved, toughSaved: false });
+        if (saved) armorSaved++;
+        else armFail++;
+      }
+      for (let i = 0; i < armorRolls.length && toughSaved < effTough; i++) {
+        if (!armorRolls[i].saved) { armorRolls[i].toughSaved = true; armorRolls[i].saved = true; toughSaved++; armFail--; }
+      }
+      const evChk = isEvadeEligible(defender, strike.phase || 'assault', null, atkOpts, defOpts, ov);
+      finalDamageDice = armFail;
+      if (evChk.eligible && (defAct.fixedEvade4 || defender.stats.evade != null) && armFail > 0) {
+        const eTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0) - (defAct.evadeModBonus || 0), ov);
+        finalDamageDice = 0;
+        for (let i = 0; i < armFail; i++) {
+          const r = rollD6();
+          const saved = r === 6 || (r !== 1 && r >= eTN);
+          evadeRolls.push({ val: r, saved });
+          if (saved) evadeSaved++;
+          else finalDamageDice++;
+        }
+      }
+      const effDmg = (defAct.capDmgTo1IfShielded && defState.shielded) ? Math.min(1, strike.dmg || 1) : (strike.dmg || 1);
+      rawDamage = finalDamageDice * effDmg;
+    } else if (strike.kind === 'roll_dmg') {
+      const diceCnt = (strike.baseDice || 3) + templateHits;
+      for (let i = 0; i < diceCnt; i++) {
+        const r = rollD6();
+        const ok = r >= (strike.tn || 5);
+        hitRolls.push({ val: r, ok, salvaged: false });
+        if (ok) hits++;
+      }
+      finalDamageDice = hits;
+      // Nimble / Always Evade applies vs Special Abilities!
+      if ((defTraits.alwaysEvade || defAct.fixedEvade4) && (defAct.fixedEvade4 || defender.stats.evade != null) && hits > 0) {
+        const eTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0), ov);
+        finalDamageDice = 0;
+        for (let i = 0; i < hits; i++) {
+          const r = rollD6();
+          const saved = r === 6 || (r !== 1 && r >= eTN);
+          evadeRolls.push({ val: r, saved });
+          if (saved) evadeSaved++;
+          else finalDamageDice++;
+        }
+      }
+      rawDamage = finalDamageDice * (strike.dmg || 1);
+    } else if (strike.kind === 'direct_dmg') {
+      hits = strike.dmg || 2;
+      finalDamageDice = hits;
+      rawDamage = hits;
+    }
+
+    if (strike.nonLethal && rawDamage > 0) {
+      const hpM = Math.max(1, Number(defState.hpPerModel || (defender.stats && defender.stats.hp)) || 1);
+      const maxNonLethal = Math.max(0, (defState.modelsAlive * (hpM - 1)) + defState.remainingShield - defState.damageMarker);
+      rawDamage = Math.min(rawDamage, maxNonLethal);
+    }
+
+    const outcome = applyDamageToSquad(defender, defState, rawDamage, 0);
+    return {
+      isAbilityStrike: true,
+      label: strike.name,
+      ctx: { weapon: { name: strike.name, phase: strike.phase || 'assault' }, effDmg: strike.dmg || 1, evadeEligible: evadeRolls.length > 0 },
+      skipped: false,
+      hitRolls,
+      hits,
+      precisionSaved: 0,
+      surgeRoll: null,
+      bypassCount: strike.kind === 'hits' ? 0 : finalDamageDice,
+      armorRolls,
+      armorSaved,
+      toughSaved,
+      damagePoolBeforeEvade: hits - armorSaved - toughSaved,
+      evadeRolls,
+      evadeSaved,
+      finalDamageDice,
+      rawDamage,
+      outcome,
     };
   }
 
@@ -1222,6 +1717,27 @@
             shielded: res.outcome.shielded,
             damageMarker: res.outcome.damageMarker,
             supplyCurrent: res.outcome.supplyAfter,
+          };
+        }
+      }
+      // Execute toggled direct-damage / HITS X (Y) combat abilities matching this phase!
+      const atkActSeq = resolveActiveAbilityMods(attacker, atkOpts);
+      for (const stSpec of (atkActSeq.bonusStrikes || [])) {
+        if (defState.modelsAlive <= 0) break;
+        if ((stSpec.phase || 'assault') !== phaseName) continue;
+        const abRes = rollBonusAbilityBatch(attacker, stSpec, defender, defState, {
+          ...o,
+          defenderOpts: { ...defOpts, ...phaseDefOpts, modelsAlive: defState.modelsAlive },
+        });
+        if (abRes) {
+          batches.push(abRes);
+          defState = {
+            ...defState,
+            modelsAlive: abRes.outcome.modelsAlive,
+            remainingShield: abRes.outcome.remainingShield,
+            shielded: abRes.outcome.shielded,
+            damageMarker: abRes.outcome.damageMarker,
+            supplyCurrent: abRes.outcome.supplyAfter,
           };
         }
       }
@@ -1289,9 +1805,13 @@
       : [];
     const atkTraits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
     const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
+    const atkActMc = resolveActiveAbilityMods(attacker, atkOpts);
+    const defActMc = resolveActiveAbilityMods(defender, defOpts);
     const ov = o.overrides || DEFAULT_OVERRIDES;
-    const hasImpact = phasesToRun.includes('impact') && atkTraits.impact && !(ov.hiddenImmuneToImpact && defOpts.hidden) && !isFlyingUnit(attacker) && !isFlyingUnit(defender);
+    const hasImpact = phasesToRun.includes('impact') && atkTraits.impact && !defTraits.immuneToImpact && !(ov.hiddenImmuneToImpact && (defOpts.hidden || defActMc.hiddenGranted)) && !isFlyingUnit(attacker) && !isFlyingUnit(defender);
     const atkModels = Math.max(1, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
+    const assaultAbilityStrikes = phasesToRun.includes('assault') ? (atkActMc.bonusStrikes || []).filter((s) => (s.phase || 'assault') === 'assault') : [];
+    const combatAbilityStrikes = phasesToRun.includes('combat') ? (atkActMc.bonusStrikes || []).filter((s) => s.phase === 'combat') : [];
 
     const killsHist = new Array(maxModels + 1).fill(0);
     const dmgHist = new Map();
@@ -1367,20 +1887,26 @@
 
       const rawDmg = finalDice * ctx.effDmg;
       const out = applyDamageToSquad(defender, st, rawDmg, ctx.concentratedCap);
+      let dealt = out.damageDealt;
+      let dm = out.damageMarker;
+      if (ctx.plaguedBonus && dealt > 0 && out.modelsAlive > 0 && (dm + 1 < st.hpPerModel + out.remainingShield)) {
+        dealt += 1;
+        dm += 1;
+      }
       st.modelsAlive = out.modelsAlive;
       st.remainingShield = out.remainingShield;
       st.shielded = out.shielded;
-      st.damageMarker = out.damageMarker;
-      return { dmg: out.damageDealt, hits, bypass, postArmor: preEvade, postEvade: finalDice };
+      st.damageMarker = dm;
+      return { dmg: dealt, hits, bypass, postArmor: preEvade, postEvade: finalDice };
     };
 
-    const impactHitTN = hasImpact ? clampTN(atkTraits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (resolveActiveAbilityMods(attacker, atkOpts).impactHitBonus || 0), ov) : 6;
-    const impactDice = hasImpact ? atkModels * (atkTraits.impact.dicePerModel + (atkTraits.impactExtraDice || 0)) : 0;
-    const impactArmTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0), ov);
-    const impactTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
+    const impactHitTN = hasImpact ? clampTN(atkTraits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (atkActMc.impactHitBonus || 0), ov) : 6;
+    const impactDice = hasImpact ? (atkModels * (atkTraits.impact.dicePerModel + (atkTraits.impactExtraDice || 0)) + (atkActMc.extraImpactDice || 0)) : 0;
+    const impactArmTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0) - (defActMc.armorBonus || 0), ov);
+    const impactTough = Math.max(defTraits.tough, (defTraits.heavyPlating && !defOpts.siegeMode) ? 1 : 0, defActMc.tough || 0, (defActMc.toughIfShielded > 0 && initDef.shielded) ? defActMc.toughIfShielded : 0, Number(defOpts.tough) || 0);
     const impactEvadeCheck = isEvadeEligible(defender, 'combat', null, atkOpts, defOpts, ov);
-    const impactEvTN = impactEvadeCheck.eligible && defender.stats.evade != null
-      ? clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0), ov)
+    const impactEvTN = impactEvadeCheck.eligible && (defActMc.fixedEvade4 || defender.stats.evade != null)
+      ? (defActMc.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0) - (defActMc.evadeModBonus || 0), ov))
       : null;
 
     for (let t = 0; t < N; t++) {
@@ -1397,6 +1923,20 @@
         sumBypass += r.bypass;
         sumPostArmor += r.postArmor;
         sumPostEvade += r.postEvade;
+      }
+      for (let i = 0; i < assaultAbilityStrikes.length; i++) {
+        if (st.modelsAlive <= 0) break;
+        const abR = rollBonusAbilityBatch(attacker, assaultAbilityStrikes[i], defender, st, o);
+        if (abR) {
+          st.modelsAlive = abR.outcome.modelsAlive;
+          st.remainingShield = abR.outcome.remainingShield;
+          st.shielded = abR.outcome.shielded;
+          st.damageMarker = abR.outcome.damageMarker;
+          trialDmg += abR.outcome.damageDealt;
+          sDmg += abR.outcome.damageDealt;
+          sumHits += abR.hits;
+          sumBypass += abR.bypassCount;
+        }
       }
 
       if (hasImpact && st.modelsAlive > 0) {
@@ -1436,6 +1976,20 @@
         sumBypass += r.bypass;
         sumPostArmor += r.postArmor;
         sumPostEvade += r.postEvade;
+      }
+      for (let i = 0; i < combatAbilityStrikes.length; i++) {
+        if (st.modelsAlive <= 0) break;
+        const abR = rollBonusAbilityBatch(attacker, combatAbilityStrikes[i], defender, st, { ...o, defenderOpts: { ...defOpts, engaged: true } });
+        if (abR) {
+          st.modelsAlive = abR.outcome.modelsAlive;
+          st.remainingShield = abR.outcome.remainingShield;
+          st.shielded = abR.outcome.shielded;
+          st.damageMarker = abR.outcome.damageMarker;
+          trialDmg += abR.outcome.damageDealt;
+          fDmg += abR.outcome.damageDealt;
+          sumHits += abR.hits;
+          sumBypass += abR.bypassCount;
+        }
       }
 
       const kills = maxModels - st.modelsAlive;
@@ -1515,6 +2069,8 @@
       ? Number(unit.stats.speedSingle)
       : Number(unit.stats.speed);
     if (unit.id === 'zergling' && o.metabolicBoost) spd += 2;
+    const actSpd = resolveActiveAbilityMods(unit, o).speedBonus || 0;
+    spd += actSpd;
     return Math.max(0, spd);
   }
 
@@ -1556,10 +2112,13 @@
       const curDefSt = isA ? stB : stA;
       if (curAtkSt.modelsAlive <= 0 || curDefSt.modelsAlive <= 0) return engaged;
       const curAtkOpts = { ...(isA ? aOpts : bOpts), modelsAlive: curAtkSt.modelsAlive };
+      const curDefOpts = { ...(isA ? bOpts : aOpts), modelsAlive: curDefSt.modelsAlive };
       if (!unitCanMelee(atk, curAtkOpts)) return false;
 
-      const spd = getEffectiveSpeed(atk, curAtkOpts, curAtkSt.modelsAlive);
-      if (spd <= 0) return false;
+      const baseSpd = getEffectiveSpeed(atk, curAtkOpts, curAtkSt.modelsAlive);
+      if (baseSpd <= 0) return false;
+      const chargeSlow = resolveActiveAbilityMods(def, curDefOpts).debuffEnemyChargeSpeed || 0;
+      const spd = Math.max(1, baseSpd - chargeSlow);
 
       const traits = extractUnitPassiveTraits(atk, curAtkOpts.upgrades);
       const d1 = rollD6();
@@ -1695,6 +2254,43 @@
           engaged,
           distanceAfter: curDist,
           batch,
+          stateA: { ...stA },
+          stateB: { ...stB },
+        });
+      }
+
+      // Trigger any active direct-damage / HITS X (Y) combat abilities for this phase (Psionic Storm, Corrosive Bile, Seeker Missile, Shadow Strike, Destruction Wave!)
+      const atkActDuel = resolveActiveAbilityMods(atk, curAtkOpts);
+      for (const stSpec of (atkActDuel.bonusStrikes || [])) {
+        const defLive = isA ? stB : stA;
+        if (defLive.modelsAlive <= 0) break;
+        if ((stSpec.phase || 'assault') !== phaseMode) continue;
+        const abBatch = rollBonusAbilityBatch(atk, stSpec, def, defLive, {
+          attackerOpts: curAtkOpts,
+          defenderOpts: { ...curDefOpts, engaged: phaseMode === 'combat' ? true : (engaged || curDefOpts.engaged), modelsAlive: defLive.modelsAlive },
+          distance: curDist,
+          templateHits: o.templateHits,
+          overrides: o.overrides,
+        });
+        if (!abBatch) continue;
+        const nextSt = {
+          ...defLive,
+          modelsAlive: abBatch.outcome.modelsAlive,
+          remainingShield: abBatch.outcome.remainingShield,
+          shielded: abBatch.outcome.shielded,
+          damageMarker: abBatch.outcome.damageMarker,
+          supplyCurrent: abBatch.outcome.supplyAfter,
+        };
+        if (isA) stB = nextSt; else stA = nextSt;
+        steps.push({
+          round: roundNum,
+          attackerSide: side,
+          defenderSide: isA ? 'B' : 'A',
+          phase: phaseMode,
+          weaponName: stSpec.name,
+          engaged,
+          distanceAfter: curDist,
+          batch: abBatch,
           stateA: { ...stA },
           stateB: { ...stB },
         });

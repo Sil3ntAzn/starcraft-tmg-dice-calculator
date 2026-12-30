@@ -398,7 +398,7 @@
     const simMode = effectiveSimMode();
     const anyFlying = Boolean(E && E.isFlyingUnit && (E.isFlyingUnit(uA) || E.isFlyingUnit(uB)));
     const ctxs = Array.isArray(lastSim.contexts) ? lastSim.contexts : [];
-    const noEligible = hasAnyWeps && (ctxs.length === 0 || ctxs.every((c) => !c.eligible));
+    const noEligible = hasAnyWeps && lastSim.avgDamage <= 0 && (ctxs.length === 0 || ctxs.every((c) => !c.eligible));
     const firstReason = (ctxs.find((c) => c.reasons && c.reasons.length) || {}).reasons?.[0] || '';
     const safeA = esc(uA.name);
     const safeB = esc(uB.name);
@@ -547,6 +547,10 @@
     const combatActives = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getUnitCombatActiveAbilities
       ? root.SCTMG_ENGINE.getUnitCombatActiveAbilities(unit, opts.upgrades)
       : [];
+    const passiveTraits = root.SCTMG_ENGINE && root.SCTMG_ENGINE.extractUnitPassiveTraits
+      ? root.SCTMG_ENGINE.extractUnitPassiveTraits(unit, opts.upgrades)
+      : null;
+    const autoPassives = (passiveTraits && Array.isArray(passiveTraits.autoPassives)) ? passiveTraits.autoPassives : [];
     const combatCards = (root.SCTMG_ENGINE && root.SCTMG_ENGINE.getCombatCardBoosts)
       ? root.SCTMG_ENGINE.getCombatCardBoosts(unit.faction).filter((cb) => !root.SCTMG_ENGINE.unitMatchesCardBoost || root.SCTMG_ENGINE.unitMatchesCardBoost(unit, cb))
       : [];
@@ -674,14 +678,25 @@
         </table>
       </div>
 
-      <!-- ACTIVE COMBAT ABILITIES (CP / Biomass / Psionic Energy) -->
+      <!-- AUTO-ACTIVE PASSIVES ALREADY INCLUDED IN SIMULATION -->
+      ${autoPassives.length ? `
+        <div class="unit-subsec">
+          <div class="subsec-lbl">✅ Auto-Included Passive Abilities (Always Calculated in Sim)</div>
+          <div class="auto-passive-strip">
+            ${autoPassives.map((ap) => `<span class="auto-passive-pill" title="Automatically included in every simulated roll!">✓ <strong>${esc(ap.name)}</strong>: ${esc(ap.summary)}</span>`).join('')}
+          </div>
+        </div>` : ''}
+
+      <!-- ACTIVE, REACTION & SITUATIONAL COMBAT ABILITIES (CP / Biomass / Psionic Energy) -->
       ${combatActives.length ? `
         <div class="unit-subsec">
-          <div class="subsec-lbl">⚡ Active Abilities (Click to Trigger in Combat)</div>
+          <div class="subsec-lbl">⚡ Combat Abilities — Click to Trigger in Simulation <span class="muted">(Active, Reaction &amp; Situational)</span></div>
           <div class="roster-upgrades-strip">
             ${combatActives.map((ab) => {
               const on = (opts.activeAbilities || []).some((s) => s.toLowerCase() === ab.name.toLowerCase());
-              return `<button type="button" class="upg-chip active-ab-chip ${on ? 'active' : ''}" data-side-active="${side}|${esc(ab.name)}" title="${esc(ab.text)}">${on ? '⚡ ' : '○ '}<strong>${esc(ab.name)}</strong> <span class="muted">(${esc(ab.energy)} · ${esc(ab.summary)})</span></button>`;
+              const sideIco = ab.side === 'defense' ? '🛡️' : (ab.side === 'charge' ? '🏃' : '⚔️');
+              const sideCls = ab.side === 'defense' ? 'ab-def-chip' : (ab.side === 'charge' ? 'ab-chg-chip' : '');
+              return `<button type="button" class="upg-chip active-ab-chip ${sideCls} ${on ? 'active' : ''}" data-side-active="${side}|${esc(ab.name)}" title="${esc(ab.state || 'Active')} (${esc(ab.energy)}): ${esc(ab.text)}">${on ? '✓ ' : `${sideIco} `}<strong>${esc(ab.name)}</strong> <span class="muted">(${esc(ab.state || 'Active')} · ${esc(ab.energy)} · ${esc(ab.summary)})</span></button>`;
             }).join('')}
           </div>
         </div>` : ''}
