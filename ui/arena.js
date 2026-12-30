@@ -261,7 +261,8 @@
     const isHeavy = vfx.kind === 'artillery_blast' || vfx.kind === 'missiles' || vfx.kind === 'scarab_strike';
 
     if (root.SCTMG_SFX) {
-      root.SCTMG_SFX.playAttack(fac, step.phase, isHeavy);
+      if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx(vfx.kind, fac, step.phase);
+      else root.SCTMG_SFX.playAttack(fac, step.phase, isHeavy);
       if (step.batch && step.batch.bypassCount > 0) root.SCTMG_SFX.playSurge();
       if (step.batch && step.batch.outcome && step.batch.outcome.shieldBroken) root.SCTMG_SFX.playShieldBreak();
     }

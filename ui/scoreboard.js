@@ -44,20 +44,80 @@
       { id: 4, label: 'M4 (Blue)', owner: 'P2', activated: true },
       { id: 5, label: 'M5 (Center)', owner: 'Neutral', activated: true },
     ],
-    p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false },
-    p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false },
+    p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [] },
+    p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [] },
     activeClock: null, // 'P1' | 'P2' | null
     priorityResult: null,
   };
+  let gameNightMode = false;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  function findUnitDef(unitId) {
+    const all = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+    return all.find((u) => u.id === unitId) || null;
+  }
+
+  function unitCurrentSupply(entry) {
+    if (!entry || entry.status !== 'deployed' || entry.modelsAlive <= 0) return 0;
+    const def = findUnitDef(entry.unitId);
+    if (def && root.SCTMG_ENGINE && root.SCTMG_ENGINE.getCurrentSupply) {
+      return root.SCTMG_ENGINE.getCurrentSupply(def, entry.modelsAlive);
+    }
+    return 1;
+  }
+
+  function recalcSupplyFromRoster(playerKey) {
+    const p = state[playerKey];
+    if (!p || !Array.isArray(p.rosterUnits) || !p.rosterUnits.length) return;
+    p.supplyOnBoard = p.rosterUnits.reduce((sum, u) => sum + unitCurrentSupply(u), 0);
+  }
+
+  function loadArmyIntoPlayer(playerKey) {
+    const ab = root.SCTMG_ARMY_BUILDER;
+    const army = ab && ab.getActiveArmy ? ab.getActiveArmy() : null;
+    if (!army || !army.units || !army.units.length) {
+      if (callbacks.onToast) callbacks.onToast('⚠️ Build or load a Starter Army in Army Builder first!');
+      return;
+    }
+    pushUndo();
+    const p = state[playerKey];
+    p.faction = army.faction || p.faction;
+    p.name = army.name || p.name;
+    p.rosterUnits = army.units.map((row, idx) => {
+      const def = findUnitDef(row.unitId);
+      const tier = def ? ((row.size === 'large' && def.large) ? def.large : def.small) : { models: 1, supply: 1 };
+      return {
+        uid: row.uid || `sb-${idx}-${Date.now()}`,
+        unitId: row.unitId,
+        name: def ? def.name : row.unitId,
+        size: row.size || 'small',
+        modelsMax: Number(tier.models) || 1,
+        modelsAlive: Number(tier.models) || 1,
+        status: 'reserves', // reserves | deployed | destroyed
+      };
+    });
+    recalcSupplyFromRoster(playerKey);
+    saveState(true);
+    render();
+    if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
+    if (callbacks.onToast) callbacks.onToast(`📥 Loaded "${army.name}" (${p.rosterUnits.length} units) into ${playerKey.toUpperCase()} Reserves!`);
+  }
+
   function loadStorage() {
     try {
       const raw = localStorage.getItem(STATE_KEY);
-      if (raw) state = { ...state, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = {
+          ...state,
+          ...parsed,
+          p1: { ...state.p1, ...(parsed.p1 || {}), rosterUnits: (parsed.p1 && Array.isArray(parsed.p1.rosterUnits)) ? parsed.p1.rosterUnits : [] },
+          p2: { ...state.p2, ...(parsed.p2 || {}), rosterUnits: (parsed.p2 && Array.isArray(parsed.p2.rosterUnits)) ? parsed.p2.rosterUnits : [] },
+        };
+      }
     } catch { /* ignore */ }
     try {
       const h = localStorage.getItem(HISTORY_KEY);
@@ -214,8 +274,46 @@
 
           <div class="sb-clock-row">
             <span class="sb-clock-readout ${state.activeClock === tag ? 'clock-running' : ''}" id="sbClock${tag}">⏱️ ${formatClock(p.clockSec)}</span>
-            <button type="button" class="btn btn-xs ${state.activeClock === tag ? 'btn-primary' : ''}" data-sb-clock="${tag}">${state.activeClock === tag ? '⏸ Pause' : '▶ Start Clock'}</button>
+            <div class="inline-controls">
+              <button type="button" class="btn btn-xs" data-sb-load-army="${key}" title="Pull your active Army Builder force into Reserves so Deploy &amp; Casualties auto-track Dynamic Supply!">📥 Load Army</button>
+              <button type="button" class="btn btn-xs ${state.activeClock === tag ? 'btn-primary' : ''}" data-sb-clock="${tag}">${state.activeClock === tag ? '⏸ Pause' : '▶ Start Clock'}</button>
+            </div>
           </div>
+
+          ${(p.rosterUnits && p.rosterUnits.length) ? `
+            <div class="sb-roster-deck">
+              <div class="sb-roster-deck-head">
+                <strong>🚀 Forces Tracker (Auto-Dynamic Supply)</strong>
+                <button type="button" class="btn btn-xs" data-sb-clear-roster="${key}" title="Clear loaded roster">✕</button>
+              </div>
+              <div class="sb-roster-list">
+                ${p.rosterUnits.map((ru) => {
+                  const def = findUnitDef(ru.unitId);
+                  const spr = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getSpritePath(def) : '';
+                  const baseStr = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getBaseSize(def) : '';
+                  const curSup = def && root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getCurrentSupply(def, ru.modelsAlive) : 1;
+                  return `
+                    <div class="sb-unit-row sb-st-${ru.status}">
+                      ${spr ? `<img src="${esc(spr)}" alt="${esc(ru.name)}" class="sb-unit-spr" />` : ''}
+                      <div class="sb-unit-info">
+                        <strong>${esc(ru.name)}</strong> ${baseStr ? `<span class="base-size-pill">⭕ ${esc(baseStr)}</span>` : ''}
+                        <div class="muted" style="font-size:11px;">
+                          ${ru.status === 'reserves' ? `📦 In Reserves (${curSup} Sup)` : (ru.status === 'destroyed' ? '☠️ Destroyed (0 Sup)' : `⚔️ On Board · <strong>${curSup} Sup</strong>`)}
+                        </div>
+                      </div>
+                      <div class="inline-controls">
+                        ${ru.status === 'reserves' ? `<button type="button" class="btn btn-xs btn-primary" data-sb-deploy="${key}|${esc(ru.uid)}">🚀 Deploy</button>` : `
+                          <button type="button" class="btn btn-xs" data-sb-casualty="${key}|${esc(ru.uid)}|-1" title="Remove 1 slain model (auto-updates Dynamic Supply!)">−1m</button>
+                          <strong style="font-family:var(--font-mono);font-size:12px;">${ru.modelsAlive}/${ru.modelsMax}</strong>
+                          <button type="button" class="btn btn-xs" data-sb-casualty="${key}|${esc(ru.uid)}|1">+</button>
+                          <button type="button" class="btn btn-xs" data-sb-recall="${key}|${esc(ru.uid)}" title="Return to Reserves">↩</button>
+                        `}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>` : ''}
         </div>
       `;
     };
@@ -235,6 +333,7 @@
             ${PHASES.map((ph, idx) => `<button type="button" class="tab-btn ${state.phaseIdx === idx ? 'active' : ''}" data-sb-phase="${idx}">${ph}</button>`).join('')}
           </div>
           <div class="inline-controls">
+            <button type="button" id="btnSbFullscreen" class="btn btn-sm ${gameNightMode ? 'btn-primary' : ''}" title="Toggle oversized Game-Night Fullscreen touch layout for tablets &amp; phones beside the tabletop!">${gameNightMode ? '✕ Exit Game Night' : '🖥️ Game-Night Mode'}</button>
             <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
             <button type="button" id="btnSbRollMatch" class="btn btn-sm">🎲 Roll Match</button>
             <button type="button" id="btnSbUndo" class="btn btn-sm" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button>
@@ -482,6 +581,60 @@
     }));
 
     const on = (id, fn) => { const el = container.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+    on('btnSbFullscreen', () => {
+      gameNightMode = !gameNightMode;
+      if (typeof document !== 'undefined') document.body.classList.toggle('sb-game-night-mode', gameNightMode);
+      render();
+      if (callbacks.onToast) callbacks.onToast(gameNightMode ? '🖥️ Game-Night Fullscreen Mode ON — oversized touch counters!' : '🖥️ Exited Game-Night Mode');
+    });
+    container.querySelectorAll('[data-sb-load-army]').forEach((b) => b.addEventListener('click', () => {
+      loadArmyIntoPlayer(b.dataset.sbLoadArmy);
+    }));
+    container.querySelectorAll('[data-sb-clear-roster]').forEach((b) => b.addEventListener('click', () => {
+      const pk = b.dataset.sbClearRoster;
+      pushUndo();
+      state[pk].rosterUnits = [];
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-deploy]').forEach((b) => b.addEventListener('click', () => {
+      const [pk, uidStr] = b.dataset.sbDeploy.split('|');
+      const u = (state[pk].rosterUnits || []).find((x) => x.uid === uidStr);
+      if (!u) return;
+      pushUndo();
+      u.status = 'deployed';
+      if (u.modelsAlive <= 0) u.modelsAlive = u.modelsMax;
+      recalcSupplyFromRoster(pk);
+      saveState(true);
+      render();
+      if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
+      const pool = getSupplyPoolForRound(state.round);
+      if (pool !== Infinity && state[pk].supplyOnBoard > pool && callbacks.onToast) {
+        callbacks.onToast(`⚠️ Supply Warning: ${state[pk].name} is now at ${state[pk].supplyOnBoard}/${pool} Supply!`);
+      }
+    }));
+    container.querySelectorAll('[data-sb-casualty]').forEach((b) => b.addEventListener('click', () => {
+      const [pk, uidStr, dStr] = b.dataset.sbCasualty.split('|');
+      const u = (state[pk].rosterUnits || []).find((x) => x.uid === uidStr);
+      if (!u) return;
+      pushUndo();
+      u.modelsAlive = Math.max(0, Math.min(u.modelsMax, u.modelsAlive + Number(dStr)));
+      u.status = u.modelsAlive <= 0 ? 'destroyed' : 'deployed';
+      recalcSupplyFromRoster(pk);
+      saveState(true);
+      render();
+    }));
+    container.querySelectorAll('[data-sb-recall]').forEach((b) => b.addEventListener('click', () => {
+      const [pk, uidStr] = b.dataset.sbRecall.split('|');
+      const u = (state[pk].rosterUnits || []).find((x) => x.uid === uidStr);
+      if (!u) return;
+      pushUndo();
+      u.status = 'reserves';
+      u.modelsAlive = u.modelsMax;
+      recalcSupplyFromRoster(pk);
+      saveState(true);
+      render();
+    }));
     on('btnSbNextRound', () => {
       pushUndo();
       state.round = Math.min(state.maxRounds, state.round + 1);
@@ -505,6 +658,8 @@
       state.phaseIdx = 0;
       state.p1.vp = 0; state.p2.vp = 0;
       state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
+      for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; }
+      for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; }
       state.activeClock = null;
       state.markers.forEach((m) => { m.owner = m.id === 5 ? 'Neutral' : (m.id % 2 === 1 ? 'P1' : 'P2'); });
       saveState(true);

@@ -44,10 +44,26 @@
   }
 
   /**
-   * Computes exact Army Buy Cost (individual boxes vs Smart Starter-Set Optimizer!).
+   * Computes exact Army Buy Cost (individual boxes vs Smart Starter-Set Optimizer + Owned Boxes Collection!).
    * entries: [{ unitId, faction, models, minerals }]
+   * ownedBoxes: optional { [slug]: qty } map of physical boxes already owned by the player.
    */
-  function calculateArmyCost(entries) {
+  function calculateArmyCost(entries, ownedBoxes) {
+    const ownedMap = ownedBoxes && typeof ownedBoxes === 'object' ? ownedBoxes : {};
+    const ownedModelsByKey = {};
+    let ownedBoxesTotal = 0;
+    for (const [slug, qtyRaw] of Object.entries(ownedMap)) {
+      const qty = Math.max(0, Math.floor(Number(qtyRaw) || 0));
+      if (!qty) continue;
+      ownedBoxesTotal += qty;
+      const prod = getProductBySlug(slug);
+      if (prod && prod.contents) {
+        for (const [uk, cnt] of Object.entries(prod.contents)) {
+          ownedModelsByKey[uk] = (ownedModelsByKey[uk] || 0) + cnt * qty;
+        }
+      }
+    }
+
     const byBox = new Map();
     const unpriced = [];
     let totalMinerals = 0;
@@ -80,34 +96,61 @@
 
     let alaCartePrice = 0;
     let alaCarteMsrp = 0;
+    let remainingPrice = 0;
+    let remainingBoxes = 0;
     let totalBoxes = 0;
     const boxBreakdown = [];
     for (const b of byBox.values()) {
       const boxes = Math.max(1, Math.ceil(b.neededModels / b.modelsPerBox));
       const subPrice = +(boxes * b.price).toFixed(2);
       const subMsrp = +(boxes * b.msrp).toFixed(2);
+      let ownedModels = 0;
+      const prod = getProductBySlug(b.slug);
+      if (prod && prod.contents) {
+        for (const uk of Object.keys(prod.contents)) {
+          ownedModels += ownedModelsByKey[uk] || 0;
+        }
+      }
+      const missingModels = Math.max(0, b.neededModels - ownedModels);
+      const boxesToBuy = missingModels > 0 ? Math.ceil(missingModels / b.modelsPerBox) : 0;
+      const remSubPrice = +(boxesToBuy * b.price).toFixed(2);
       alaCartePrice += subPrice;
       alaCarteMsrp += subMsrp;
+      remainingPrice += remSubPrice;
+      remainingBoxes += boxesToBuy;
       totalBoxes += boxes;
-      boxBreakdown.push({ ...b, boxes, subPrice, subMsrp });
+      boxBreakdown.push({
+        ...b,
+        boxes,
+        subPrice,
+        subMsrp,
+        ownedModels,
+        missingModels,
+        boxesToBuy,
+        remainingPrice: remSubPrice,
+        fullyOwned: boxesToBuy === 0,
+      });
     }
     alaCartePrice = +alaCartePrice.toFixed(2);
     alaCarteMsrp = +alaCarteMsrp.toFixed(2);
+    remainingPrice = +remainingPrice.toFixed(2);
 
-    // Check if buying 1 Faction Starter Set reduces total street cost!
+    // Check if buying 1 Faction Starter Set reduces street cost (respecting any already-owned models!)
+    const targetBaseline = ownedBoxesTotal > 0 ? remainingPrice : alaCartePrice;
     let bestStarterOption = null;
     for (const starter of STARTER_SETS) {
       if (!starter.contents) continue;
-      // Count how many models of each box are covered by 1 Starter Set
       let remPrice = starter.price;
       let remMsrp = starter.msrp;
       let coveredAny = false;
       const coveredUnits = [];
       for (const b of boxBreakdown) {
+        const needCount = ownedBoxesTotal > 0 ? b.missingModels : b.neededModels;
+        if (needCount <= 0) continue;
         let coveredModels = 0;
         const prod = getProductBySlug(b.slug);
         if (prod && prod.contents) {
-          for (const [k, cnt] of Object.entries(prod.contents)) {
+          for (const [k] of Object.entries(prod.contents)) {
             if (starter.contents[k]) {
               coveredModels += starter.contents[k];
               coveredAny = true;
@@ -115,7 +158,7 @@
             }
           }
         }
-        const leftover = Math.max(0, b.neededModels - coveredModels);
+        const leftover = Math.max(0, needCount - coveredModels);
         if (leftover > 0) {
           const extraBoxes = Math.ceil(leftover / b.modelsPerBox);
           remPrice += extraBoxes * b.price;
@@ -124,8 +167,8 @@
       }
       remPrice = +remPrice.toFixed(2);
       remMsrp = +remMsrp.toFixed(2);
-      if (coveredAny && remPrice < alaCartePrice) {
-        const extraSave = +(alaCartePrice - remPrice).toFixed(2);
+      if (coveredAny && remPrice < targetBaseline) {
+        const extraSave = +(targetBaseline - remPrice).toFixed(2);
         if (!bestStarterOption || remPrice < bestStarterOption.optimizedPrice) {
           bestStarterOption = {
             starterName: starter.name,
@@ -142,7 +185,7 @@
       }
     }
 
-    const bestTotalPrice = bestStarterOption ? bestStarterOption.optimizedPrice : alaCartePrice;
+    const bestTotalPrice = bestStarterOption ? bestStarterOption.optimizedPrice : targetBaseline;
     return {
       totalPrice: alaCartePrice,
       totalMsrp: alaCarteMsrp,
@@ -154,6 +197,10 @@
       unpricedCount: unpriced.length,
       starterRecommendation: bestStarterOption,
       bestTotalPrice,
+      ownedBoxesTotal,
+      remainingPrice,
+      remainingBoxes,
+      ownedSavings: Math.max(0, +(alaCartePrice - remainingPrice).toFixed(2)),
     };
   }
 

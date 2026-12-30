@@ -368,16 +368,150 @@
     return sTags.some((t) => dTags.has(t));
   }
 
+  /**
+   * Returns all toggleable combat-relevant Active Abilities on a unit (base + equipped upgrades)
+   * with parsed exact rulebook effects (CP / Biomass / Psionic Energy buffs & debuffs).
+   */
+  function getUnitCombatActiveAbilities(unit, selectedUpgrades) {
+    if (!unit) return [];
+    const selSet = new Set((selectedUpgrades || []).map((s) => String(s).toLowerCase()));
+    const pool = [
+      ...(unit.abilities || []),
+      ...(unit.abilityUpgrades || []).filter((a) => selSet.has(String(a.name || '').toLowerCase())),
+    ];
+    const results = [];
+    const seen = new Set();
+
+    for (const ab of pool) {
+      if (String(ab.state || '').toLowerCase() !== 'active') continue;
+      const name = String(ab.name || '').trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      const txt = String(ab.text || '');
+      const energy = String(ab.energy || 'Free').trim() || 'Free';
+      const fx = {};
+      const summaries = [];
+      let m;
+
+      if (/^Target Lock$/i.test(name) || /gains Surge Type:.*Light.*Armoured/i.test(txt)) {
+        fx.targetLockSurge = true;
+        summaries.push('Autocannon Surge Light/Armoured (D3+1)');
+      }
+      if (/^Combat Shield$/i.test(name)) {
+        fx.evadeCombat = true;
+        summaries.push('Evade vs Melee');
+      }
+      if (/^Mutating Carapace$/i.test(name)) {
+        fx.evadeAll = true;
+        fx.evadeModBonus = 2;
+        summaries.push('Evade (+2) vs all attacks');
+      } else if (/eligible to make an Evade Roll against any attacks/i.test(txt) || /^Farsight$/i.test(name)) {
+        fx.evadeAll = true;
+        summaries.push('Evade vs all attacks');
+      }
+      if (/^Path of Shadows$/i.test(name) || /gains HIDDEN Status/i.test(txt)) {
+        fx.hiddenGranted = true;
+        summaries.push('HIDDEN Status');
+      }
+      if (/Adrenal Overload/i.test(name) || /\+1 Modifier to all IMPACT Hit Rolls/i.test(txt)) {
+        fx.impactHitBonus = 1;
+        summaries.push('+1 IMPACT Hit');
+      }
+      if ((m = txt.match(/BUFF\s+RoA\s*\((\d+)\)/i))) {
+        fx.roaBonus = parseInt(m[1], 10);
+        if (/bane blades/i.test(txt)) fx.combatOnly = true;
+        if (/glaive cannon/i.test(txt)) fx.assaultOnly = true;
+        summaries.push(`+${fx.roaBonus} RoA`);
+      }
+      if ((m = txt.match(/BUFF\s+Hit\s*\((\d+)\)/i))) {
+        fx.hitBonus = parseInt(m[1], 10);
+        summaries.push(`+${fx.hitBonus} Hit`);
+      }
+      if ((m = txt.match(/PRECISION\s*\((\d+)\)/i))) {
+        fx.precision = parseInt(m[1], 10);
+        summaries.push(`PRECISION (${fx.precision})`);
+      }
+      if ((m = txt.match(/CRITICAL\s+HIT\s*\((\d+)\)/i))) {
+        fx.critBonus = parseInt(m[1], 10);
+        if (/Close Combat Attack/i.test(txt)) fx.critCombatOnly = true;
+        summaries.push(`CRIT (${fx.critBonus})${fx.critCombatOnly ? ' Melee' : ''}`);
+      }
+      if ((m = txt.match(/DEBUFF\s+Armou?r\s*\((\d+)\)/i))) {
+        fx.debuffEnemyArmor = parseInt(m[1], 10);
+        summaries.push(`Enemy ARM -${fx.debuffEnemyArmor}`);
+      }
+      if ((m = txt.match(/BUFF\s+Armou?r\s*\((\d+)\)/i))) {
+        fx.armorBonus = parseInt(m[1], 10);
+        summaries.push(`+${fx.armorBonus} ARM`);
+      }
+      if ((m = txt.match(/TOUGH\s*\((\d+)\)/i))) {
+        fx.tough = parseInt(m[1], 10);
+        summaries.push(`TOUGH (${fx.tough})`);
+      }
+      if ((m = txt.match(/DODGE\s*\((\d+)\)/i))) {
+        fx.dodge = parseInt(m[1], 10);
+        summaries.push(`DODGE (${fx.dodge})`);
+      }
+
+      if (summaries.length > 0) {
+        seen.add(name.toLowerCase());
+        results.push({ name, energy, summary: summaries.join(' · '), text: txt, fx });
+      }
+    }
+    return results;
+  }
+
+  function resolveActiveAbilityMods(unit, opts) {
+    const out = {
+      roaAll: 0, roaAssault: 0, roaCombat: 0, hitBonus: 0, precision: 0, critBonus: 0, critCombatOnly: 0,
+      debuffEnemyArmor: 0, armorBonus: 0, tough: 0, dodge: 0,
+      evadeAll: false, evadeCombat: false, evadeModBonus: 0,
+      hiddenGranted: false, impactHitBonus: 0, targetLockSurge: false,
+    };
+    const activeNames = (opts && Array.isArray(opts.activeAbilities)) ? opts.activeAbilities : [];
+    if (!unit || !activeNames.length) return out;
+    const activeSet = new Set(activeNames.map((s) => String(s).toLowerCase()));
+    const list = getUnitCombatActiveAbilities(unit, opts.upgrades);
+    for (const ab of list) {
+      if (!activeSet.has(ab.name.toLowerCase())) continue;
+      const fx = ab.fx || {};
+      if (fx.roaBonus) {
+        if (fx.combatOnly) out.roaCombat += fx.roaBonus;
+        else if (fx.assaultOnly) out.roaAssault += fx.roaBonus;
+        else out.roaAll += fx.roaBonus;
+      }
+      if (fx.hitBonus) out.hitBonus += fx.hitBonus;
+      if (fx.precision) out.precision = Math.max(out.precision, fx.precision);
+      if (fx.critBonus) {
+        if (fx.critCombatOnly) out.critCombatOnly += fx.critBonus;
+        else out.critBonus += fx.critBonus;
+      }
+      if (fx.debuffEnemyArmor) out.debuffEnemyArmor += fx.debuffEnemyArmor;
+      if (fx.armorBonus) out.armorBonus += fx.armorBonus;
+      if (fx.tough) out.tough = Math.max(out.tough, fx.tough);
+      if (fx.dodge) out.dodge = Math.max(out.dodge, fx.dodge);
+      if (fx.evadeAll) out.evadeAll = true;
+      if (fx.evadeCombat) out.evadeCombat = true;
+      if (fx.evadeModBonus) out.evadeModBonus += fx.evadeModBonus;
+      if (fx.hiddenGranted) out.hiddenGranted = true;
+      if (fx.impactHitBonus) out.impactHitBonus += fx.impactHitBonus;
+      if (fx.targetLockSurge) out.targetLockSurge = true;
+    }
+    return out;
+  }
+
   function isEvadeEligible(defender, phase, weaponKw, atkOpts, defOpts, overrides) {
     const ov = overrides || DEFAULT_OVERRIDES;
     if (!defender || !defender.stats || defender.stats.evade == null) return { eligible: false, reason: 'No EVA stat' };
     const dTags = (defender.tags || []).map((t) => String(t).toLowerCase());
     const isFlying = dTags.includes('flying');
     const traits = extractUnitPassiveTraits(defender, defOpts && defOpts.upgrades);
+    const actMods = resolveActiveAbilityMods(defender, defOpts);
 
     if (defOpts && defOpts.evadeGranted) return { eligible: true, reason: 'Ability / Upgrade Evade' };
     if (traits.alwaysEvade) return { eligible: true, reason: 'Passive Ability (All Attacks)' };
-    if (defOpts && defOpts.hidden) return { eligible: true, reason: 'HIDDEN Status' };
+    if (actMods.evadeAll) return { eligible: true, reason: 'Active Ability Evade' };
+    if (phase === 'combat' && actMods.evadeCombat) return { eligible: true, reason: 'Combat Shield Evade' };
+    if ((defOpts && defOpts.hidden) || actMods.hiddenGranted) return { eligible: true, reason: 'HIDDEN Status' };
     if (defOpts && defOpts.burrowed) return { eligible: true, reason: 'BURROWED Status' };
     if (phase === 'assault') {
       if (traits.lurkingStationaryEvade && defOpts && defOpts.stationary) {
@@ -407,6 +541,8 @@
     const kw = parseWeaponKeywords(weapon);
     const atkTraits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
     const defTraits = extractUnitPassiveTraits(defender, defOpts.upgrades);
+    const atkAct = resolveActiveAbilityMods(attacker, atkOpts);
+    const defAct = resolveActiveAbilityMods(defender, defOpts);
     const phase = weapon.phase || 'assault';
     const modelsAlive = Math.max(0, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
     const distance = o.distance != null ? Number(o.distance) : null;
@@ -426,7 +562,7 @@
     if (phase === 'assault' && defOpts.engaged && !kw.pinpoint && !o.allowShootingEngaged) {
       reasons.push('Target is Engaged (needs PINPOINT)');
     }
-    if (phase === 'assault' && defOpts.hidden && distance != null && distance > 4) {
+    if (phase === 'assault' && (defOpts.hidden || defAct.hiddenGranted) && distance != null && distance > 4) {
       reasons.push('Target HIDDEN (>4")');
     }
 
@@ -486,19 +622,24 @@
       lockedInBonus = kw.lockedIn;
     }
 
-    const extraRoaMod = Number(atkOpts.roaMod) || 0;
+    const extraRoaMod = (Number(atkOpts.roaMod) || 0) + (atkAct.roaAll || 0) + (phase === 'assault' ? (atkAct.roaAssault || 0) : (atkAct.roaCombat || 0));
     const stimpackRoa = (atkOpts.stimpack && phase === 'assault') ? 1 : 0;
     const totalDice = Math.max(0, firingModels * Math.max(1, roaPerModel + burstBonus + lockedInBonus + extraRoaMod + stimpackRoa));
 
     // Effective Hit TN (+X modifier reduces TN; -X modifier increases TN)
-    const hitMod = (Number(atkOpts.hitMod) || 0) + rangeHitMod;
+    const hitMod = (Number(atkOpts.hitMod) || 0) + (atkAct.hitBonus || 0) + rangeHitMod;
     const effHitTN = clampTN((Number(weapon.hit) || 4) - hitMod, ov);
 
-    // Effective Surge (incl. Grenades - Frag & Hydriodic Bile passive upgrades)
+    // Effective Surge (incl. Grenades - Frag, Hydriodic Bile & Goliath Target Lock active ability)
     const effectiveSurgeTags = [...(weapon.surge || [])];
     let effSurgeDice = String(weapon.surgeDice || '-').trim();
     if (atkTraits.hydriodicBile && /acid saliva/i.test(weapon.name || '')) {
       if (!effectiveSurgeTags.some((t) => t.toLowerCase() === 'light')) effectiveSurgeTags.push('Light');
+      effSurgeDice = 'D3+1';
+    }
+    if (atkAct.targetLockSurge && /autocannon/i.test(weapon.name || '')) {
+      if (!effectiveSurgeTags.some((t) => t.toLowerCase() === 'light')) effectiveSurgeTags.push('Light');
+      if (!effectiveSurgeTags.some((t) => t.toLowerCase() === 'armoured')) effectiveSurgeTags.push('Armoured');
       effSurgeDice = 'D3+1';
     }
     const surgeMatches = surgeTagMatches(effectiveSurgeTags, defender.tags);
@@ -507,26 +648,26 @@
     }
     if (atkOpts.overrideSurgeDice) effSurgeDice = atkOpts.overrideSurgeDice;
 
-    // Effective Precision, Crit, Dodge, Tough (incl. Adrenal Glands, Ares-Class Targeting, For the Ancients)
+    // Effective Precision, Crit, Dodge, Tough (incl. Passive Upgrades + Active Abilities)
     let upgradePrec = 0;
     if (atkTraits.adrenalGlandsPrec2 && /claws/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 2);
     if (atkTraits.aresTargetingPrec1 && /autocannon|underbelly/i.test(weapon.name || '')) upgradePrec = Math.max(upgradePrec, 1);
     if (atkTraits.forTheAncientsPrec && phase === 'assault' && (distance == null || distance > 8)) upgradePrec = Math.max(upgradePrec, 1);
-    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, Number(atkOpts.precision) || 0);
-    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0);
-    const effDodge = Math.max(defTraits.dodge, Number(defOpts.dodge) || 0);
-    const effTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
+    const effPrecision = Math.max(kw.precision, atkTraits.precision, upgradePrec, atkAct.precision || 0, Number(atkOpts.precision) || 0);
+    const effCrit = kw.criticalHit + (Number(atkOpts.critBonus) || 0) + (atkAct.critBonus || 0) + (phase === 'combat' ? (atkAct.critCombatOnly || 0) : 0);
+    const effDodge = Math.max(defTraits.dodge, defAct.dodge || 0, Number(defOpts.dodge) || 0);
+    const effTough = Math.max(defTraits.tough, defAct.tough || 0, Number(defOpts.tough) || 0);
 
-    // Effective Armour TN
-    const armMod = Number(defOpts.armorMod) || 0;
+    // Effective Armour TN (incl. Anti-Armour Missile debuff & defensive ARM buff)
+    const armMod = (Number(defOpts.armorMod) || 0) + (defAct.armorBonus || 0) - (atkAct.debuffEnemyArmor || 0);
     const effArmorTN = clampTN((Number(defender.stats.armor) || 6) - armMod, ov);
 
-    // Effective Evade (incl. Guidance ANTI-EVADE (2) & Slugthrower ANTI-EVADE (1) within 8")
+    // Effective Evade (incl. Guidance ANTI-EVADE (2), Slugthrower & Mutating Carapace +2)
     let upgradeAntiEvade = 0;
     if (atkTraits.guidanceAntiEvade2 && /glaive cannon/i.test(weapon.name || '')) upgradeAntiEvade = Math.max(upgradeAntiEvade, 2);
     if (atkTraits.slugthrowerAntiEvade && /c-14/i.test(weapon.name || '') && (distance == null || distance <= 8)) upgradeAntiEvade = Math.max(upgradeAntiEvade, 1);
     const evadeCheck = isEvadeEligible(defender, phase, kw, atkOpts, defOpts, ov);
-    const evadeMod = (Number(defOpts.evadeMod) || 0) - Math.max(kw.antiEvade, upgradeAntiEvade);
+    const evadeMod = (Number(defOpts.evadeMod) || 0) + (defAct.evadeModBonus || 0) - Math.max(kw.antiEvade, upgradeAntiEvade);
     const effEvadeTN = evadeCheck.eligible && defender.stats.evade != null
       ? clampTN(Number(defender.stats.evade) - evadeMod, ov)
       : null;
@@ -791,14 +932,16 @@
     const defOpts = o.defenderOpts || {};
     if (isFlyingUnit(attacker) || isFlyingUnit(defender)) return null; // Part 11 FLYING: cannot Charge or be Charged
     const traits = extractUnitPassiveTraits(attacker, atkOpts.upgrades);
+    const atkAct = resolveActiveAbilityMods(attacker, atkOpts);
+    const defAct = resolveActiveAbilityMods(defender, defOpts);
     if (!traits.impact) return null;
-    if (ov.hiddenImmuneToImpact && defOpts.hidden) return null;
+    if (ov.hiddenImmuneToImpact && (defOpts.hidden || defAct.hiddenGranted)) return null;
     const modelsAlive = Math.max(0, Number(atkOpts.modelsAlive != null ? atkOpts.modelsAlive : (attacker.small ? attacker.small.models : 1)));
     if (modelsAlive <= 0) return null;
 
     const dicePerModel = traits.impact.dicePerModel + (traits.impactExtraDice || 0);
     const totalDice = modelsAlive * dicePerModel;
-    const effHitTN = clampTN(traits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0), ov);
+    const effHitTN = clampTN(traits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (atkAct.impactHitBonus || 0), ov);
     const hitRolls = [];
     let hits = 0;
     for (let i = 0; i < totalDice; i++) {
@@ -1065,7 +1208,7 @@
       return { dmg: out.damageDealt, hits, bypass, postArmor: preEvade, postEvade: finalDice };
     };
 
-    const impactHitTN = hasImpact ? clampTN(atkTraits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0), ov) : 6;
+    const impactHitTN = hasImpact ? clampTN(atkTraits.impact.hitTN - (Number(atkOpts.impactHitMod) || 0) - (resolveActiveAbilityMods(attacker, atkOpts).impactHitBonus || 0), ov) : 6;
     const impactDice = hasImpact ? atkModels * (atkTraits.impact.dicePerModel + (atkTraits.impactExtraDice || 0)) : 0;
     const impactArmTN = clampTN((Number(defender.stats.armor) || 6) - (Number(defOpts.armorMod) || 0), ov);
     const impactTough = Math.max(defTraits.tough, Number(defOpts.tough) || 0);
@@ -1626,6 +1769,39 @@
     };
   }
 
+  /**
+   * "What Counters This?" Finder — ranks every attacking unit in the chosen faction(s)
+   * against a target unit by Mineral Efficiency, Expected Damage, Wipe % & Shield Break %.
+   */
+  function findBestCounters(targetUnit, candidateUnits, mode, opts, limit) {
+    if (!targetUnit || !Array.isArray(candidateUnits)) return [];
+    const o = opts || {};
+    const rows = [];
+    for (const u of candidateUnits) {
+      if (!u || !(u.weapons && u.weapons.length)) continue;
+      const cost = (u.small && Number(u.small.cost)) || 0;
+      const sim = runMonteCarlo(u, targetUnit, mode || 'both', {
+        ...o,
+        attackerOpts: { size: 'small', modelsAlive: (u.small && u.small.models) || 1, upgrades: [], activeAbilities: [] },
+      }, 600);
+      if (sim.avgDamage <= 0) continue;
+      const dmgPer100Min = cost > 0 ? +((sim.avgDamage / cost) * 100).toFixed(2) : sim.avgDamage;
+      rows.push({
+        unit: u,
+        minerals: cost,
+        avgDamage: sim.avgDamage,
+        avgKills: sim.avgKills,
+        wipeProb: sim.wipeProb,
+        shieldBreakProb: sim.shieldBreakProb,
+        mineralsEfficiency: sim.mineralsEfficiency,
+        dmgPer100Min,
+        surgeBypass: sim.funnel.avgSurgeBypass,
+      });
+    }
+    rows.sort((a, b) => (b.dmgPer100Min - a.dmgPer100Min) || (b.avgDamage - a.avgDamage));
+    return rows.slice(0, Math.max(1, Number(limit) || 10));
+  }
+
   return {
     DEFAULT_OVERRIDES,
     CANONICAL_TARGETS,
@@ -1637,6 +1813,8 @@
     surgeDistribution,
     parseWeaponKeywords,
     extractUnitPassiveTraits,
+    getUnitCombatActiveAbilities,
+    resolveActiveAbilityMods,
     getCurrentSupply,
     getEffectiveWeapons,
     getMultiProfileChoices,
@@ -1659,5 +1837,6 @@
     runAttritionForecast,
     runResourceRoi,
     computeChargeOdds,
+    findBestCounters,
   };
 }));

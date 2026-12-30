@@ -13,6 +13,7 @@
 
   const STORAGE_KEY = 'sctmg_saved_armies_v1';
   const PAINT_KEY = 'sctmg_paint_progress_v1';
+  const OWNED_KEY = 'sctmg_owned_boxes_v1';
   const PAINT_STAGES = ['Unbuilt', 'Built', 'Primed', 'Battle Ready'];
 
   let container = null;
@@ -22,6 +23,7 @@
   let searchQuery = '';
   let savedArmies = [];
   let paintProgress = {};
+  let ownedBoxes = {};
   let activeArmy = null;
 
   function uid() {
@@ -76,6 +78,10 @@
       const pr = localStorage.getItem(PAINT_KEY);
       if (pr) paintProgress = JSON.parse(pr);
     } catch { paintProgress = {}; }
+    try {
+      const ob = localStorage.getItem(OWNED_KEY);
+      if (ob) ownedBoxes = JSON.parse(ob);
+    } catch { ownedBoxes = {}; }
 
     if (!Array.isArray(savedArmies) || !savedArmies.length) {
       const starter = buildFromStarter(getStarterLists()[0]);
@@ -88,6 +94,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedArmies));
       localStorage.setItem(PAINT_KEY, JSON.stringify(paintProgress));
+      localStorage.setItem(OWNED_KEY, JSON.stringify(ownedBoxes));
     } catch { /* ignore */ }
     if (callbacks.onArmyUpdated) callbacks.onArmyUpdated(activeArmy, validateArmy(activeArmy));
   }
@@ -237,7 +244,7 @@
 
     const totalSlotsMax = Object.values(slotsMax).reduce((x, y) => x + y, 0);
     const totalSlotsUsed = Object.values(slotsUsed).reduce((x, y) => x + y, 0);
-    const costSummary = root.SCTMG_PRICES ? root.SCTMG_PRICES.calculateArmyCost(costEntries) : null;
+    const costSummary = root.SCTMG_PRICES ? root.SCTMG_PRICES.calculateArmyCost(costEntries, ownedBoxes) : null;
 
     return {
       valid: errors.length === 0,
@@ -315,16 +322,29 @@
     const cs = val.costSummary;
     if (!cs) return '';
     const st = cs.starterRecommendation;
+    const hasOwned = cs.ownedBoxesTotal > 0;
+    const nextExpansions = (root.SCTMG_PRICES && root.SCTMG_PRICES.CATALOG || [])
+      .filter((c) => c.faction === activeArmy.faction && (c.kind === 'unit' || c.kind === 'hero') && !(ownedBoxes[c.slug] > 0))
+      .slice(0, 2);
     return `
       <div class="th-cost-banner">
         <div class="th-cost-head">
           <div>
             <strong>💰 Live ThriftHammer Army Buy Cost</strong>
-            <span class="muted"> (Synced ${root.SCTMG_PRICES ? root.SCTMG_PRICES.LAST_UPDATED_DATE : ''} · 25 StarCraft TMG SKUs)</span>
+            <span class="muted"> (Synced ${root.SCTMG_PRICES ? root.SCTMG_PRICES.LAST_UPDATED_DATE : ''} · 25 SKUs${hasOwned ? ` · 📦 ${cs.ownedBoxesTotal} Owned Boxes Applied` : ''})</span>
           </div>
-          <a href="https://thrifthammer.com/products/?category=starcraft" target="_blank" rel="noopener" class="btn btn-xs">🛒 Browse ThriftHammer</a>
+          <div class="inline-controls">
+            <button type="button" class="btn btn-xs" id="btnAbOpenCollection">📦 My Owned Boxes (${cs.ownedBoxesTotal})</button>
+            <a href="https://thrifthammer.com/products/?category=starcraft" target="_blank" rel="noopener" class="btn btn-xs">🛒 ThriftHammer ↗</a>
+          </div>
         </div>
         <div class="th-cost-kpis">
+          ${hasOwned ? `
+          <div class="th-kpi th-kpi-owned">
+            <span>📦 Remaining to Buy</span>
+            <strong>${cs.remainingPrice <= 0 ? '$0.00 🎉' : `$${cs.remainingPrice.toFixed(2)}`}</strong>
+            <small>${cs.remainingPrice <= 0 ? '100% covered by your collection!' : `${cs.remainingBoxes} box${cs.remainingBoxes === 1 ? '' : 'es'} left · Saved $${cs.ownedSavings.toFixed(2)} owned`}</small>
+          </div>` : ''}
           <div class="th-kpi">
             <span>Single-Box Street</span>
             <strong>$${cs.totalPrice.toFixed(2)}</strong>
@@ -350,12 +370,17 @@
         ${cs.boxBreakdown.length ? `
           <div class="th-box-chips">
             ${cs.boxBreakdown.map((b) => `
-              <a class="th-box-chip" href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.bestRetailer)} · MSRP $${b.msrp.toFixed(2)}">
-                <span>${b.boxes}× ${esc(b.boxName)}</span>
-                <strong>$${b.subPrice.toFixed(2)}</strong>
-                ${b.pctOff > 0 ? `<em class="pct-off">-${b.pctOff}%</em>` : ''}
+              <a class="th-box-chip ${b.fullyOwned ? 'th-box-owned' : ''}" href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.bestRetailer)} · MSRP $${b.msrp.toFixed(2)}">
+                <span>${b.fullyOwned ? '✓ ' : `${b.boxesToBuy || b.boxes}× `}${esc(b.boxName)}</span>
+                <strong>${b.fullyOwned ? '$0 OWNED' : `$${(hasOwned ? b.remainingPrice : b.subPrice).toFixed(2)}`}</strong>
+                ${!b.fullyOwned && b.pctOff > 0 ? `<em class="pct-off">-${b.pctOff}%</em>` : ''}
               </a>
             `).join('')}
+          </div>` : ''}
+        ${hasOwned && nextExpansions.length ? `
+          <div class="muted" style="font-size:11.5px;margin-top:8px;">
+            🚀 <strong>Next Expansion Ideas (${esc(activeArmy.faction)}):</strong>
+            ${nextExpansions.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ($${x.price.toFixed(2)})</a>`).join(' · ')}
           </div>` : ''}
       </div>
     `;
@@ -366,24 +391,45 @@
     if (!P) return '<div class="card"><p>ThriftHammer pricing data not loaded.</p></div>';
     const q = searchQuery.toLowerCase();
     const list = (P.CATALOG || []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.faction.toLowerCase().includes(q) || (c.sku || '').toLowerCase().includes(q));
+    let ownedCount = 0;
+    let ownedValue = 0;
+    for (const item of (P.CATALOG || [])) {
+      const qty = Number(ownedBoxes[item.slug]) || 0;
+      if (qty > 0) { ownedCount += qty; ownedValue += qty * item.price; }
+    }
     return `
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">💰 ThriftHammer Live StarCraft TMG Retail Price Tracker (${list.length} SKUs)</h3>
+          <h3 class="card-title">💰 ThriftHammer Prices &amp; My Owned Boxes Collection (${list.length} SKUs)</h3>
           <div class="inline-controls">
             <input type="search" id="abPriceSearch" class="input-sm" placeholder="Filter StarCraft SKU, unit, faction..." value="${esc(searchQuery)}" />
             <a href="${esc(P.SOURCE_URL)}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Open ThriftHammer ↗</a>
           </div>
         </div>
         <div class="card-body">
+          <div class="beginner-helper-strip" style="margin-bottom:12px;">
+            <div>
+              📦 <strong>My Collection:</strong> <strong>${ownedCount}</strong> box${ownedCount === 1 ? '' : 'es'} owned (est. street value <strong>$${ownedValue.toFixed(2)}</strong>) — check off boxes you already own and Army Builder automatically deducts them to show your exact remaining cost!
+            </div>
+            <div class="inline-controls">
+              ${(P.STARTER_SETS || []).map((st) => {
+                const has = (Number(ownedBoxes[st.slug]) || 0) > 0;
+                return `<button type="button" class="btn btn-xs ${has ? 'btn-primary' : ''}" data-own-toggle="${esc(st.slug)}">${has ? '✓ Own ' : '+ Own '}${esc(st.faction)} Starter</button>`;
+              }).join('')}
+              ${ownedCount > 0 ? '<button type="button" class="btn btn-xs btn-danger" id="btnClearOwned">Clear Owned</button>' : ''}
+            </div>
+          </div>
           <p class="muted" style="margin-top:0">Live US street prices vs official Archon Studio MSRP across eBay, Warpfire Minis, Miniature Market, Frontline Gaming, Noble Knight Games, and Archon Studio. Last synced: <strong>${esc(P.LAST_UPDATED)}</strong>.</p>
           <div class="price-grid">
-            ${list.map((item) => `
-              <div class="price-card">
+            ${list.map((item) => {
+              const qtyOwned = Number(ownedBoxes[item.slug]) || 0;
+              return `
+              <div class="price-card ${qtyOwned > 0 ? 'price-card-owned' : ''}">
                 <div class="price-card-top">
                   <div>
                     <span class="faction-pill faction-${item.faction.toLowerCase()}">${esc(item.faction)}</span>
                     ${item.sku ? `<span class="sku-pill">${esc(item.sku)}</span>` : ''}
+                    ${qtyOwned > 0 ? `<span class="discount-badge">✓ OWNED ×${qtyOwned}</span>` : ''}
                   </div>
                   ${item.pctOff > 0 ? `<span class="discount-badge">-${item.pctOff}% vs MSRP</span>` : ''}
                 </div>
@@ -407,11 +453,18 @@
                       `).join('')}
                     </tbody>
                   </table>` : ''}
-                <div style="margin-top:8px;display:flex;justify-content:flex-end;">
-                  <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">View Deal on ThriftHammer ↗</a>
+                <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <div class="inline-controls">
+                    <span class="muted" style="font-size:11.5px;">📦 Owned:</span>
+                    <button type="button" class="btn btn-xs" data-own-delta="${esc(item.slug)}|-1">−</button>
+                    <strong style="min-width:18px;text-align:center;">${qtyOwned}</strong>
+                    <button type="button" class="btn btn-xs btn-primary" data-own-delta="${esc(item.slug)}|1">+</button>
+                  </div>
+                  <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">View Deal ↗</a>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         </div>
       </div>
@@ -922,6 +975,28 @@
     container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.abTab; render(); }));
     container.querySelectorAll('[data-ab-quick-starter]').forEach((b) => b.addEventListener('click', () => {
       loadStarterByFaction(b.dataset.abQuickStarter);
+    }));
+    on('btnAbOpenCollection', 'click', () => { subTab = 'prices'; render(); });
+    on('btnClearOwned', 'click', () => {
+      ownedBoxes = {};
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast('📦 Cleared Owned Boxes collection.');
+    });
+    container.querySelectorAll('[data-own-toggle]').forEach((b) => b.addEventListener('click', () => {
+      const slug = b.dataset.ownToggle;
+      ownedBoxes[slug] = (Number(ownedBoxes[slug]) || 0) > 0 ? 0 : 1;
+      if (!ownedBoxes[slug]) delete ownedBoxes[slug];
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast('📦 Updated My Owned Boxes collection!');
+    }));
+    container.querySelectorAll('[data-own-delta]').forEach((b) => b.addEventListener('click', () => {
+      const [slug, d] = b.dataset.ownDelta.split('|');
+      const next = Math.max(0, (Number(ownedBoxes[slug]) || 0) + Number(d));
+      if (next > 0) ownedBoxes[slug] = next; else delete ownedBoxes[slug];
+      persist();
+      render();
     }));
     container.querySelectorAll('[data-ab-role]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abRole; render(); }));
     container.querySelectorAll('[data-ab-cat-filter]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abCatFilter; render(); }));

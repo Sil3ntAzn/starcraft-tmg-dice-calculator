@@ -31,8 +31,8 @@
     liveWatch: false,
     unitAId: 'marine',
     unitBId: 'zergling',
-    aOpts: { size: 'small', modelsAlive: null, upgrades: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
-    bOpts: { size: 'small', modelsAlive: null, upgrades: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
+    aOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
+    bOpts: { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], hitMod: 0, roaMod: 0, armorMod: 0, evadeMod: 0, precision: 0, tough: 0, dodge: 0, siegeMode: false, stimpack: false, highGround: false, engaged: false, hidden: false, burrowed: false, stationary: false, evadeGranted: false, noLos: false },
     focusExtraIds: ['marauder', ''],
     pinnedBuild: null,
     chargeDist: 8,
@@ -230,8 +230,9 @@
         </div>
         <div class="welcome-actions">
           <button type="button" class="btn btn-sm btn-primary" id="btnWelcomePlayDemo">▶ Watch Demo Battle</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomePractice">🎮 Play 1st Turn</button>
           <button type="button" class="btn btn-sm" id="btnWelcomeHowTo">🧭 How to Play</button>
-          <button type="button" class="btn btn-sm" id="btnWelcomePickRace">🚀 Which Race Fits Me?</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomePickRace">🚀 Which Race?</button>
           <button type="button" class="btn btn-sm" id="btnWelcomeTour">🎯 60s Tour</button>
           <button type="button" class="btn btn-xs" id="btnWelcomeDismiss" title="Hide this welcome bar (you can always open How to Play at the top)">✕ Hide</button>
         </div>
@@ -245,6 +246,7 @@
       recomputeAndRender(true);
       toast('🎬 Playing Marines vs Zerglings — watch the plain-English dice narration below the arena!');
     });
+    el.querySelector('#btnWelcomePractice').addEventListener('click', () => openNewcomerModal('practice'));
     el.querySelector('#btnWelcomeHowTo').addEventListener('click', () => openNewcomerModal('setup'));
     el.querySelector('#btnWelcomePickRace').addEventListener('click', () => openNewcomerModal('races'));
     el.querySelector('#btnWelcomeTour').addEventListener('click', () => { tourIdx = 0; renderTourStep(); });
@@ -302,9 +304,16 @@
       ? `⚡ Surge/Crit bypasses <strong>${lastSim.funnel.avgSurgeBypass}</strong> Armour saves on average.`
       : `ℹ️ No Surge Tag trigger against ${uB.name} (${(uB.tags || []).join(', ')}).`;
     el.innerHTML = `
-      <div class="insight-main"><strong>${verdict}</strong></div>
-      <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${uA.name} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${uB.name} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
+      <div class="insight-row-flex">
+        <div>
+          <div class="insight-main"><strong>${verdict}</strong></div>
+          <div class="insight-sub">${surgeHint} ${lastWinRate ? ` · Full Duel Win Rate: <strong>${uA.name} ${Math.round(lastWinRate.winRateA * 100)}%</strong> vs <strong>${uB.name} ${Math.round(lastWinRate.winRateB * 100)}%</strong>` : ''}</div>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnInsightFindCounters" title="Find the best Terran, Zerg &amp; Protoss counters against ${esc(uB.name)}!">🎯 Best Counters vs ${esc(uB.name)}</button>
+      </div>
     `;
+    const cBtn = el.querySelector('#btnInsightFindCounters');
+    if (cBtn) cBtn.addEventListener('click', () => openCounterFinderModal());
   }
 
   function renderKpiStrip(uA, uB, aO, bO) {
@@ -356,6 +365,9 @@
     const curSup = root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getCurrentSupply(unit, opts.modelsAlive) : tier.supply;
     const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(unit.id, opts.modelsAlive) : null;
     const allUpgrades = [...(unit.weaponUpgrades || []), ...(unit.abilityUpgrades || [])];
+    const combatActives = root.SCTMG_ENGINE && root.SCTMG_ENGINE.getUnitCombatActiveAbilities
+      ? root.SCTMG_ENGINE.getUnitCombatActiveAbilities(unit, opts.upgrades)
+      : [];
     const hasSiege = (unit.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
     const multiProfiles = root.SCTMG_ENGINE ? root.SCTMG_ENGINE.getMultiProfileChoices(unit, null, opts) : [];
     const activePrimary = (opts.selectedPrimaryWeapon && multiProfiles.includes(opts.selectedPrimaryWeapon)) ? opts.selectedPrimaryWeapon : (multiProfiles[0] || '');
@@ -370,7 +382,7 @@
 
     host.innerHTML = `
       <div class="unit-hero-header">
-        ${sprPath ? `<div class="unit-sprite-thumb-box"><img src="${esc(sprPath)}" alt="${esc(unit.name)} HD-2D miniature" class="unit-sprite-thumb" loading="lazy" /></div>` : ''}
+        ${sprPath ? `<button type="button" class="unit-sprite-thumb-box unit-sprite-btn" data-open-picker="${side}" title="Click to browse Visual HD-2D Roster for Unit ${side}"><img src="${esc(sprPath)}" alt="${esc(unit.name)} HD-2D miniature" class="unit-sprite-thumb" loading="lazy" /></button>` : ''}
         <div class="unit-hero-controls">
           <div class="unit-selector-row">
             <select class="input-full unit-sel" data-side-unit="${side}" aria-label="Select Unit ${side}">
@@ -380,6 +392,7 @@
                 </optgroup>
               `).join('')}
             </select>
+            <button type="button" class="btn btn-sm btn-primary" data-open-picker="${side}" title="Open Visual HD-2D StarCraft Unit Picker with search, race filters &amp; prices">🔍 Pick</button>
             ${unit.large ? `
               <div class="tab-strip">
                 <button type="button" class="tab-btn ${opts.size === 'small' ? 'active' : ''}" data-side-size="${side}|small">S (${unit.small.models})</button>
@@ -394,6 +407,7 @@
             <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
             <span>💎 <strong>${curMin}</strong> Min</span>
             <span>📦 <strong>${curSup}</strong> Sup</span>
+            ${!isA ? `<button type="button" class="btn btn-xs" data-open-counters="1" title="Rank the best Terran, Zerg &amp; Protoss counters against ${esc(unit.name)}!">🎯 Counters</button>` : ''}
             <label class="btn btn-xs photo-upload-lbl" title="Upload photo of your own painted miniature to show in the HD-2D Arena!">
               📸 Photo <input type="file" accept="image/*" data-side-photo="${side}" hidden />
             </label>
@@ -474,6 +488,18 @@
         </table>
       </div>
 
+      <!-- ACTIVE COMBAT ABILITIES (CP / Biomass / Psionic Energy) -->
+      ${combatActives.length ? `
+        <div class="unit-subsec">
+          <div class="subsec-lbl">⚡ Active Abilities (Click to Trigger in Combat)</div>
+          <div class="roster-upgrades-strip">
+            ${combatActives.map((ab) => {
+              const on = (opts.activeAbilities || []).some((s) => s.toLowerCase() === ab.name.toLowerCase());
+              return `<button type="button" class="upg-chip active-ab-chip ${on ? 'active' : ''}" data-side-active="${side}|${esc(ab.name)}" title="${esc(ab.text)}">${on ? '⚡ ' : '○ '}<strong>${esc(ab.name)}</strong> <span class="muted">(${esc(ab.energy)} · ${esc(ab.summary)})</span></button>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
+
       <!-- UPGRADES -->
       ${allUpgrades.length ? `
         <div class="unit-subsec">
@@ -538,11 +564,44 @@
     bindUnitCardEvents(host);
   }
 
+  function selectUnitForSide(side, unitId) {
+    if (side === 'A') {
+      appState.unitAId = unitId;
+      appState.aOpts.modelsAlive = null;
+      appState.aOpts.upgrades = [];
+      appState.aOpts.activeAbilities = [];
+      appState.aOpts.size = 'small';
+      appState.aOpts.selectedPrimaryWeapon = '';
+      appState.aOpts.siegeMode = false;
+    } else {
+      appState.unitBId = unitId;
+      appState.bOpts.modelsAlive = null;
+      appState.bOpts.upgrades = [];
+      appState.bOpts.activeAbilities = [];
+      appState.bOpts.size = 'small';
+      appState.bOpts.selectedPrimaryWeapon = '';
+      appState.bOpts.siegeMode = false;
+    }
+    if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
+    recomputeAndRender(false);
+  }
+
   function bindUnitCardEvents(host) {
     host.querySelectorAll('[data-side-unit]').forEach((sel) => sel.addEventListener('change', () => {
-      const side = sel.dataset.sideUnit;
-      if (side === 'A') { appState.unitAId = sel.value; appState.aOpts.modelsAlive = null; appState.aOpts.upgrades = []; appState.aOpts.size = 'small'; appState.aOpts.selectedPrimaryWeapon = ''; appState.aOpts.siegeMode = false; }
-      else { appState.unitBId = sel.value; appState.bOpts.modelsAlive = null; appState.bOpts.upgrades = []; appState.bOpts.size = 'small'; appState.bOpts.selectedPrimaryWeapon = ''; appState.bOpts.siegeMode = false; }
+      selectUnitForSide(sel.dataset.sideUnit, sel.value);
+    }));
+    host.querySelectorAll('[data-open-picker]').forEach((btn) => btn.addEventListener('click', () => {
+      openUnitPickerModal(btn.dataset.openPicker);
+    }));
+    host.querySelectorAll('[data-open-counters]').forEach((btn) => btn.addEventListener('click', () => {
+      openCounterFinderModal();
+    }));
+    host.querySelectorAll('[data-side-active]').forEach((btn) => btn.addEventListener('click', () => {
+      const [side, name] = btn.dataset.sideActive.split('|');
+      const o = side === 'A' ? appState.aOpts : appState.bOpts;
+      o.activeAbilities = o.activeAbilities || [];
+      const idx = o.activeAbilities.findIndex((x) => x.toLowerCase() === name.toLowerCase());
+      if (idx >= 0) o.activeAbilities.splice(idx, 1); else o.activeAbilities.push(name);
       recomputeAndRender(false);
     }));
     host.querySelectorAll('[data-side-primary]').forEach((btn) => btn.addEventListener('click', () => {
@@ -1102,8 +1161,159 @@
     }, 80);
   }
 
+  function openUnitPickerModal(side) {
+    const titleEl = document.getElementById('unitPickerTitle');
+    const body = document.getElementById('unitPickerBody');
+    if (!body) return;
+    if (titleEl) titleEl.textContent = `🔍 Visual HD-2D StarCraft Roster — Choose Unit ${side}`;
+    const curId = side === 'A' ? appState.unitAId : appState.unitBId;
+    let facFilter = 'All';
+    let roleFilter = 'All';
+    let q = '';
+
+    const renderPicker = () => {
+      const lq = q.trim().toLowerCase();
+      const units = getUnits().filter((u) => {
+        if (facFilter !== 'All' && u.faction !== facFilter) return false;
+        if (roleFilter !== 'All' && u.unitType !== roleFilter) return false;
+        if (lq && !u.name.toLowerCase().includes(lq) && !(u.tags || []).some((t) => t.toLowerCase().includes(lq))) return false;
+        return true;
+      });
+      body.innerHTML = `
+        <div class="picker-toolbar">
+          <input type="search" id="pickerSearchInp" class="input-sm" placeholder="Search unit name or tag (e.g. Zealot, Light, Flying)..." value="${esc(q)}" style="flex:1;min-width:200px;" />
+          <div class="tab-strip">
+            ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${facFilter === f ? 'active' : ''}" data-pk-fac="${f}">${f}</button>`).join('')}
+          </div>
+          <div class="tab-strip">
+            ${['All', 'Hero', 'Core', 'Elite', 'Support', 'Air'].map((r) => `<button type="button" class="tab-btn ${roleFilter === r ? 'active' : ''}" data-pk-role="${r}">${r}</button>`).join('')}
+          </div>
+        </div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px;">Showing <strong>${units.length}</strong> of ${getUnits().length} official StarCraft TMG units · Click any card to deploy as Unit ${side}:</div>
+        <div class="visual-picker-grid">
+          ${units.map((u) => {
+            const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
+            const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+            const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
+            return `
+              <button type="button" class="visual-unit-tile faction-border-${u.faction.toLowerCase()} ${u.id === curId ? 'tile-selected' : ''}" data-pk-pick="${esc(u.id)}">
+                <div class="vut-sprite-box">${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" loading="lazy" />` : ''}</div>
+                <div class="vut-info">
+                  <div class="vut-name">${esc(u.name)}</div>
+                  <div class="vut-meta">
+                    <span class="faction-pill faction-${u.faction.toLowerCase()}">${esc(u.faction)}</span>
+                    <span class="tag-pill">${esc(u.unitType)}</span>
+                    <span class="base-size-pill">⭕ ${esc(baseStr)}</span>
+                  </div>
+                  <div class="vut-stats">💎 ${u.small.cost} Min · ${u.small.models}m · ARM ${esc(u.stats.armorRaw)} · HP ${u.stats.hp}</div>
+                  <div class="vut-price">${pr ? `💰 $${pr.price.toFixed(2)} <span class="muted">(${pr.pctOff}% off)</span>` : '<span class="muted">📦 Wave 3/4 / Summon</span>'}</div>
+                </div>
+              </button>
+            `;
+          }).join('') || '<p class="muted">No matching units.</p>'}
+        </div>
+      `;
+      const sr = body.querySelector('#pickerSearchInp');
+      if (sr) sr.addEventListener('input', (e) => { q = e.target.value; renderPicker(); const s2 = body.querySelector('#pickerSearchInp'); if (s2) { s2.focus(); s2.setSelectionRange(q.length, q.length); } });
+      body.querySelectorAll('[data-pk-fac]').forEach((b) => b.addEventListener('click', () => { facFilter = b.dataset.pkFac; renderPicker(); }));
+      body.querySelectorAll('[data-pk-role]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.pkRole; renderPicker(); }));
+      body.querySelectorAll('[data-pk-pick]').forEach((b) => b.addEventListener('click', () => {
+        const picked = b.dataset.pkPick;
+        closeModal('unitPickerModal');
+        selectUnitForSide(side, picked);
+        toast(`✅ Deployed ${findUnit(picked).name} as Unit ${side}!`);
+      }));
+    };
+    renderPicker();
+    openModal('unitPickerModal');
+  }
+
+  function openCounterFinderModal() {
+    const uB = findUnit(appState.unitBId);
+    const titleEl = document.getElementById('counterFinderTitle');
+    const body = document.getElementById('counterFinderBody');
+    if (!uB || !body || !root.SCTMG_ENGINE) return;
+    if (titleEl) titleEl.textContent = `🎯 Best Counters vs ${uB.name} (${uB.faction} · ${(uB.tags || []).join(', ')})`;
+
+    let facFilter = 'All';
+    let sortMode = 'eff'; // eff | dmg | wipe
+
+    const renderCounters = () => {
+      const pool = getUnits().filter((u) => facFilter === 'All' || u.faction === facFilter);
+      const bModels = getUnitModelsForOpts(uB, appState.bOpts);
+      const rows = root.SCTMG_ENGINE.findBestCounters(uB, pool, effectiveSimMode(), {
+        defenderOpts: { ...appState.bOpts, modelsAlive: bModels },
+        distance: appState.distance,
+        templateHits: appState.templateHits,
+        overrides: appState.overrides,
+      }, 30);
+      if (sortMode === 'dmg') rows.sort((a, b) => b.avgDamage - a.avgDamage);
+      else if (sortMode === 'wipe') rows.sort((a, b) => (b.wipeProb - a.wipeProb) || (b.avgDamage - a.avgDamage));
+      const top = rows.slice(0, 12);
+
+      body.innerHTML = `
+        <div class="picker-toolbar" style="margin-bottom:10px;">
+          <div class="tab-strip">
+            ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${facFilter === f ? 'active' : ''}" data-cf-fac="${f}">${f === 'All' ? 'All Races' : f}</button>`).join('')}
+          </div>
+          <div class="tab-strip">
+            <button type="button" class="tab-btn ${sortMode === 'eff' ? 'active' : ''}" data-cf-sort="eff">💎 Best per 100 Min</button>
+            <button type="button" class="tab-btn ${sortMode === 'dmg' ? 'active' : ''}" data-cf-sort="dmg">💥 Highest Raw DMG</button>
+            <button type="button" class="tab-btn ${sortMode === 'wipe' ? 'active' : ''}" data-cf-sort="wipe">☠️ Highest Wipe %</button>
+          </div>
+          <span class="muted" style="font-size:12px;">Simulated @ ${appState.distance}" (${effectiveSimMode()})</span>
+        </div>
+        <div class="table-scroll">
+          <table class="audit-table">
+            <thead><tr><th>#</th><th>Counter Unit</th><th>Minerals</th><th>Avg DMG</th><th>DMG / 100 Min</th><th>Wipe %</th><th>Surge Bypass</th><th>Box Price</th><th>Action</th></tr></thead>
+            <tbody>
+              ${top.map((r, i) => {
+                const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(r.unit) : '';
+                const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(r.unit.id, r.unit.small.models) : null;
+                return `
+                  <tr>
+                    <td><strong>#${i + 1}</strong></td>
+                    <td>
+                      <div class="inline-controls">
+                        ${spr ? `<img src="${esc(spr)}" alt="${esc(r.unit.name)}" class="mini-sprite-icon" loading="lazy" />` : ''}
+                        <div>
+                          <strong>${esc(r.unit.name)}</strong>
+                          <div><span class="faction-pill faction-${r.unit.faction.toLowerCase()}">${esc(r.unit.faction)}</span> <span class="tag-pill">${esc(r.unit.unitType)}</span></div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>💎 ${r.minerals}</td>
+                    <td><strong>${r.avgDamage}</strong> <small class="muted">(${r.avgKills} slain)</small></td>
+                    <td class="txt-good"><strong>${r.dmgPer100Min}</strong></td>
+                    <td><strong>${Math.round(r.wipeProb * 100)}%</strong></td>
+                    <td class="txt-accent">${r.surgeBypass > 0 ? `⚡ ${r.surgeBypass}` : '—'}</td>
+                    <td>${pr ? `$${pr.price.toFixed(2)}` : '<span class="muted">—</span>'}</td>
+                    <td><button type="button" class="btn btn-xs btn-primary" data-cf-load="${esc(r.unit.id)}">⚔️ Load Unit A</button></td>
+                  </tr>
+                `;
+              }).join('') || '<tr><td colspan="9" class="muted">No units deal damage at this distance/mode. Try Full Duel or adjust Distance!</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+      body.querySelectorAll('[data-cf-fac]').forEach((b) => b.addEventListener('click', () => { facFilter = b.dataset.cfFac; renderCounters(); }));
+      body.querySelectorAll('[data-cf-sort]').forEach((b) => b.addEventListener('click', () => { sortMode = b.dataset.cfSort; renderCounters(); }));
+      body.querySelectorAll('[data-cf-load]').forEach((b) => b.addEventListener('click', () => {
+        const uid = b.dataset.cfLoad;
+        closeModal('counterFinderModal');
+        selectUnitForSide('A', uid);
+        recomputeAndRender(true);
+        toast(`🎯 Loaded top counter ${findUnit(uid).name} vs ${uB.name}!`);
+      }));
+    };
+    renderCounters();
+    openModal('counterFinderModal');
+  }
+
   function openNewcomerModal(initialTab) {
     const body = document.getElementById('guideModalBody');
+    let pState = { step: 0, supplyAvail: 6, hitRolls: [], hits: 0, surgeRoll: 0, armRolls: [], kills: 0, claimed: false };
+
     const renderTab = (tab) => {
       body.innerHTML = `
         <div class="guide-banner-top">
@@ -1114,13 +1324,51 @@
           <button type="button" id="btnStartLiveTour" class="btn btn-sm btn-primary">🎯 Launch 60-Second Live App Tour</button>
         </div>
         <div class="tab-strip" style="margin-bottom:12px;width:100%;">
+          <button type="button" class="tab-btn ${tab === 'practice' ? 'active' : ''}" data-gd-tab="practice">🎮 Play 1st Turn</button>
           <button type="button" class="tab-btn ${tab === 'setup' ? 'active' : ''}" data-gd-tab="setup">1️⃣ Setup &amp; Armies</button>
           <button type="button" class="tab-btn ${tab === 'phases' ? 'active' : ''}" data-gd-tab="phases">2️⃣ The 4 Round Phases</button>
           <button type="button" class="tab-btn ${tab === 'combat' ? 'active' : ''}" data-gd-tab="combat">3️⃣ Three-Pool Dice</button>
           <button type="button" class="tab-btn ${tab === 'example' ? 'active' : ''}" data-gd-tab="example">4️⃣ Round-1 Playthrough</button>
           <button type="button" class="tab-btn ${tab === 'races' ? 'active' : ''}" data-gd-tab="races">5️⃣ Pick a Race &amp; Cheat Sheet</button>
         </div>
-        ${tab === 'setup' ? `
+        ${tab === 'practice' ? `
+          <div class="guide-step practice-sim-box">
+            <div class="inline-controls" style="justify-content:space-between;margin-bottom:8px;">
+              <h4 style="margin:0;">🎮 Interactive 2-Minute Practice: Play Your First StarCraft TMG Turn!</h4>
+              <span class="tag-pill">Step ${Math.min(5, pState.step + 1)} / 5</span>
+            </div>
+            <div class="practice-hud-bar">
+              <span>📦 Round 1 Supply Pool: <strong>6</strong> (Available: <strong class="txt-accent">${pState.supplyAvail}</strong>)</span>
+              <span>🛡️ Your Marines: <strong>${pState.step >= 1 ? '6 On Board (Supply 1)' : 'In Reserves'}</strong></span>
+              <span>🦠 Enemy Zerglings: <strong>${12 - pState.kills}/12</strong> (Supply: <strong>${(12 - pState.kills) >= 7 ? 1 : 0}</strong>)</span>
+              <span>🎯 Objective #5: <strong>${pState.claimed ? 'TERRAN (Sticky!)' : 'Neutral'}</strong></span>
+            </div>
+            ${pState.step === 0 ? `
+              <p><strong>Phase 1 — Movement (Deploy from Reserves):</strong> Remember the #1 StarCraft TMG rule — <em>nothing starts on the board!</em> Your 6-model Marine squad costs <strong>1 Supply</strong> (out of your 6 Available Supply in Round 1).</p>
+              <button type="button" class="btn btn-primary" id="btnPracNext">🚀 Deploy 6 Marines onto Red Entry Edge (Uses 1 Supply)</button>
+            ` : (pState.step === 1 ? `
+              <p><strong>Phase 2 — Assault (Pool 1: Roll Attack Dice):</strong> 12 Zerglings sprint to 10" away! Each of your 6 Marines shoots a <strong>C-14 Rifle</strong> (<code>RoA 2</code> = 12 dice hitting on <code>3+</code>) plus 1 colored <strong>Surge Die</strong> (<code>D3</code> vs <em>Light</em>).</p>
+              <button type="button" class="btn btn-primary" id="btnPracNext">🎲 Roll 12 Attack Dice + Surge D3!</button>
+            ` : (pState.step === 2 ? `
+              <p><strong>Step 2 Result — Apply Surge vs Light!</strong> You rolled <strong>${pState.hits}/12 hits</strong> and rolled <strong>${pState.surgeRoll}</strong> on your Surge Die!</p>
+              <div class="dice-strip" style="margin-bottom:8px;">${pState.hitRolls.map((r) => `<span class="die-pip ${r >= 3 ? 'die-hit' : 'die-miss'}">${r}</span>`).join('')}</div>
+              <p>Because Zerglings have the <strong>Light</strong> tag, up to <strong>${Math.min(pState.hits, pState.surgeRoll)}</strong> of those hits skip Armour completely! Click below to roll Zergling Armour Saves (<code>6+</code>) for the remaining <strong>${Math.max(0, pState.hits - pState.surgeRoll)}</strong> hits.</p>
+              <button type="button" class="btn btn-primary" id="btnPracNext">⚡ Apply Surge (${Math.min(pState.hits, pState.surgeRoll)} Bypass) &amp; Roll Armour Saves!</button>
+            ` : (pState.step === 3 ? `
+              <p><strong>Pool 2 Result — Dynamic Supply Drops Immediately!</strong> Zerglings rolled Armour Saves (<code>6+</code>):</p>
+              <div class="dice-strip" style="margin-bottom:8px;">${pState.armRolls.map((r) => `<span class="die-pip ${r >= 6 ? 'die-save' : 'die-fail'}">${r}</span>`).join('') || '<span class="muted">All hits bypassed Armour via Surge!</span>'}</div>
+              <p>💥 <strong>${pState.kills} Zerglings</strong> (1 HP each) are eliminated! ${(12 - pState.kills) < 7 ? 'Their surviving squad dropped below 7 models — their <strong>Dynamic Supply immediately fell from 1 → 0!</strong>' : 'Your Marines hold 1 Supply within 3" of Objective #5!'}</p>
+              <button type="button" class="btn btn-primary" id="btnPracNext">🏆 Phase 4: Score Sticky Objective #5!</button>
+            ` : `
+              <p>🎉 <strong>Round 1 Complete — You Just Played StarCraft: TMG!</strong></p>
+              <p>Your Marines hold <strong>Sticky Control</strong> of Objective #5 (ties never flip it!), your Exhausted cards refresh, Round 2 Supply Pool escalates to <strong>8</strong>, and whoever trails in VP takes the <strong>First Player Marker</strong>.</p>
+              <div class="inline-controls">
+                <button type="button" class="btn btn-primary" id="btnPracFinishArena">⚔️ Play Full Marines vs Zerglings Duel in Arena!</button>
+                <button type="button" class="btn" id="btnPracRestart">↺ Replay Practice</button>
+              </div>
+            `)))}
+          </div>
+        ` : (tab === 'setup' ? `
           <div class="guide-step">
             <h4>Step 1 — Pick Your Scale, Race &amp; Build Your Army (Part 9.1)</h4>
             <p>Choose an Engagement Scale: <strong>Skirmish</strong> (1,000 Minerals / 100 Gas · 36"×36"), <strong>Standard</strong> (2,000 Minerals / 200 Gas · 54"×36"), or <strong>Grand Offensive</strong> (3,000 Minerals / 300 Gas · 72"×36").</p>
@@ -1246,10 +1494,52 @@
               <div><code>Base (mm)</code> <strong>Base Size:</strong> Official Archon Studio base diameter — all ranges are base-to-base!</div>
             </div>
           </div>
-        `)))}
+        `))))}
       `;
 
       body.querySelectorAll('[data-gd-tab]').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.gdTab)));
+      const pNext = body.querySelector('#btnPracNext');
+      if (pNext) pNext.addEventListener('click', () => {
+        if (pState.step === 0) {
+          pState.supplyAvail = 5;
+          pState.step = 1;
+          if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
+        } else if (pState.step === 1) {
+          pState.hitRolls = Array.from({ length: 12 }, () => Math.floor(Math.random() * 6) + 1);
+          pState.hits = pState.hitRolls.filter((r) => r >= 3).length;
+          if (pState.hits < 4) { pState.hitRolls[0] = 5; pState.hitRolls[1] = 4; pState.hitRolls[2] = 6; pState.hitRolls[3] = 3; pState.hits = pState.hitRolls.filter((r) => r >= 3).length; }
+          pState.surgeRoll = Math.floor(Math.random() * 3) + 1;
+          pState.step = 2;
+          if (root.SCTMG_SFX) root.SCTMG_SFX.playWeaponVfx ? root.SCTMG_SFX.playWeaponVfx('gauss_burst', 'Terran', 'assault') : root.SCTMG_SFX.playDiceRoll();
+        } else if (pState.step === 2) {
+          const bypass = Math.min(pState.hits, pState.surgeRoll);
+          const armPool = Math.max(0, pState.hits - bypass);
+          pState.armRolls = Array.from({ length: armPool }, () => Math.floor(Math.random() * 6) + 1);
+          const armFails = pState.armRolls.filter((r) => r < 6).length;
+          pState.kills = Math.min(12, bypass + armFails);
+          pState.step = 3;
+          if (root.SCTMG_SFX) root.SCTMG_SFX.playSurge();
+        } else if (pState.step === 3) {
+          pState.claimed = true;
+          pState.step = 4;
+          if (root.SCTMG_SFX) root.SCTMG_SFX.playVictory();
+        }
+        renderTab('practice');
+      });
+      const pRestart = body.querySelector('#btnPracRestart');
+      if (pRestart) pRestart.addEventListener('click', () => {
+        pState = { step: 0, supplyAvail: 6, hitRolls: [], hits: 0, surgeRoll: 0, armRolls: [], kills: 0, claimed: false };
+        renderTab('practice');
+      });
+      const pArena = body.querySelector('#btnPracFinishArena');
+      if (pArena) pArena.addEventListener('click', () => {
+        closeModal('guideModal');
+        selectUnitForSide('A', 'marine');
+        selectUnitForSide('B', 'zergling');
+        appState.combatMode = 'duel';
+        switchView('arena');
+        recomputeAndRender(true);
+      });
       const startTour = body.querySelector('#btnStartLiveTour');
       if (startTour) startTour.addEventListener('click', () => { closeModal('guideModal'); tourIdx = 0; renderTourStep(); });
       body.querySelectorAll('[data-pick-race-army]').forEach((b) => b.addEventListener('click', () => {

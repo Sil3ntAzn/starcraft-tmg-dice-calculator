@@ -1043,6 +1043,104 @@ html[data-theme="light"] .stat-strip-6.big-stats > div { background: #f8fafc; }
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75), 0 0 24px rgba(56, 189, 248, 0.22);
 }
 
+/* ==========================================================================
+   V1.2.0 FEATURE SUITE: VISUAL UNIT PICKER, COUNTER FINDER, PRACTICE SIM,
+   OWNED BOXES COLLECTION & GAME-NIGHT SCOREBOARD RESERVES TRACKER
+   ========================================================================== */
+.insight-row-flex {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.unit-sprite-btn {
+  cursor: pointer; padding: 4px; transition: transform 0.14s, border-color 0.14s;
+}
+.unit-sprite-btn:hover { transform: scale(1.04); border-color: var(--accent) !important; }
+.active-ab-chip { border-color: rgba(250, 204, 21, 0.35); }
+.active-ab-chip.active {
+  background: rgba(250, 204, 21, 0.22) !important;
+  border-color: var(--accent) !important;
+  color: #fef08a !important;
+}
+html[data-theme="light"] .active-ab-chip.active { color: #92400e !important; }
+
+/* Visual HD-2D Roster Picker Modal */
+.picker-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.visual-picker-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 9px;
+  max-height: 58vh; overflow-y: auto; padding-right: 4px;
+}
+.visual-unit-tile {
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  background: linear-gradient(180deg, rgba(20, 32, 56, 0.9), rgba(11, 18, 34, 0.96));
+  color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 8px 9px;
+  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+html[data-theme="light"] .visual-unit-tile { background: #ffffff; color: #0f172a; }
+.visual-unit-tile:hover {
+  transform: translateY(-2px); border-color: var(--primary);
+  box-shadow: 0 6px 18px rgba(56, 189, 248, 0.2);
+}
+.visual-unit-tile.tile-selected {
+  border-color: var(--accent); box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35);
+}
+.vut-sprite-box {
+  width: 56px; height: 56px; flex: 0 0 56px; border-radius: 8px; padding: 3px;
+  display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 50% 72%, rgba(56, 189, 248, 0.2), rgba(4, 8, 18, 0.92));
+  border: 1px solid var(--border);
+}
+.vut-sprite-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.vut-info { flex: 1; min-width: 0; }
+.vut-name { font-family: var(--font-display); font-weight: 800; font-size: 13.5px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vut-meta { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 3px; }
+.vut-stats { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.vut-price { font-size: 11.5px; font-weight: 700; color: #4ade80; margin-top: 2px; }
+html[data-theme="light"] .vut-price { color: #15803d; }
+
+/* Interactive 2-Minute Practice Turn Simulator */
+.practice-sim-box {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.14), rgba(11, 18, 34, 0.85));
+}
+html[data-theme="light"] .practice-sim-box { background: linear-gradient(180deg, rgba(2, 132, 199, 0.08), #f8fafc); }
+.practice-hud-bar {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px;
+  background: rgba(2, 6, 23, 0.48); border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 10px; margin-bottom: 10px;
+}
+html[data-theme="light"] .practice-hud-bar { background: #ffffff; }
+
+/* Owned Boxes Collection Highlight */
+.th-kpi-owned { border-color: #22c55e; background: rgba(34, 197, 94, 0.12); }
+.th-box-owned { border-color: rgba(34, 197, 94, 0.55) !important; background: rgba(34, 197, 94, 0.14) !important; }
+.price-card-owned { border-color: rgba(34, 197, 94, 0.65) !important; box-shadow: 0 0 16px rgba(34, 197, 94, 0.14); }
+
+/* Live Scoreboard Reserves/Deployed Forces Deck */
+.sb-roster-deck {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+}
+.sb-roster-deck-head {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px;
+}
+.sb-roster-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.sb-unit-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border); flex-wrap: wrap;
+}
+.sb-unit-row.sb-st-deployed { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
+.sb-unit-row.sb-st-destroyed { opacity: 0.52; filter: grayscale(0.7); }
+.sb-unit-spr { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+.sb-unit-info { flex: 1; min-width: 130px; font-size: 12px; }
+
+/* Game-Night Fullscreen Mode (oversized touch counters for tabletop play!) */
+body.sb-game-night-mode .top-bar,
+body.sb-game-night-mode .mobile-bottom-nav { display: none !important; }
+body.sb-game-night-mode .app-shell { max-width: 100%; padding: 8px 10px 24px; }
+body.sb-game-night-mode .sb-val-big { font-size: 32px; min-width: 44px; }
+body.sb-game-night-mode .sb-step-row .btn { min-width: 44px; min-height: 44px; font-size: 18px; justify-content: center; }
+body.sb-game-night-mode .marker-btn { padding: 14px 8px; font-size: 13.5px; }
+
 @media (max-width: 960px) {
   .matchup-grid, .ab-two-col, .sb-players-grid, .arena-wounds-hud, .three-pool-row, .share-qr-layout {
     grid-template-columns: 1fr;

@@ -21,6 +21,7 @@ const PRICES_MOD = require('../data/sc-prices-thrifthammer.js');
 const MODELS_MOD = require('../data/sc-unit-models.js');
 const ENGINE = require('../engine/sc-dice-engine.js');
 const ARENA = require('../ui/arena.js');
+const SFX = require('../ui/sfx.js');
 const LIVE_SYNC = require('../ui/live-sync.js');
 const QR = require('../ui/qr.js');
 const ARMY = require('../ui/army-builder.js');
@@ -494,6 +495,88 @@ test('Arena Commander HUD & Dice Console render cleanly without ReferenceError (
   ARENA.renderDiceConsole(consoleMock);
   assert.ok(consoleMock.innerHTML.includes('dice-plain-narration'), 'Dice Console must render plain-English play-by-play narration');
   assert.ok(consoleMock.innerHTML.includes('TACTICAL FEED'), 'Dice Console must include Adjutant Tactical Feed tag');
+});
+
+// 6. v1.2.0 Feature Suite Verification (Active Abilities, Counter Finder, Owned Boxes, Weapon SFX)
+test('Active Combat Abilities (CP / BM / PE) parse and modify Hit/RoA/Precision/Crit/Armour/Evade accurately', () => {
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const adept = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'adept');
+  const zeratul = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zeratul');
+  const raven = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'raven');
+  const kerrigan = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'kerrigan');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+
+  // Marine Stimpack -> PRECISION (3)
+  const mAct = ENGINE.getUnitCombatActiveAbilities(marine, []);
+  assert.ok(mAct.some((a) => a.name === 'Stimpack'), 'Marine must expose Stimpack active ability');
+  const rifle = marine.weapons.find((w) => /c-14/i.test(w.name));
+  const mCtx = ENGINE.computeWeaponContext(marine, rifle, stalker, { distance: 10, attackerOpts: { activeAbilities: ['Stimpack'] } });
+  assert.equal(mCtx.effPrecision, 3, 'Toggled Marine Stimpack must apply PRECISION (3)');
+
+  // Adept Resonating Glaives upgrade -> BUFF RoA (1)
+  const glaive = adept.weapons.find((w) => /glaive/i.test(w.name));
+  const aBase = ENGINE.computeWeaponContext(adept, glaive, marine, { distance: 8, attackerOpts: { modelsAlive: 4, upgrades: ['Resonating Glaives'], activeAbilities: [] } });
+  const aBuff = ENGINE.computeWeaponContext(adept, glaive, marine, { distance: 8, attackerOpts: { modelsAlive: 4, upgrades: ['Resonating Glaives'], activeAbilities: ['Resonating Glaives'] } });
+  assert.equal(aBuff.totalDice, aBase.totalDice + 4, 'Resonating Glaives adds +1 RoA per model (+4 dice for 4 Adepts)');
+
+  // Zeratul Sentenced to Death -> CRITICAL HIT (2) in Melee
+  const blade = zeratul.weapons.find((w) => w.phase === 'combat');
+  const zBase = ENGINE.computeWeaponContext(zeratul, blade, stalker, { attackerOpts: { activeAbilities: [] } });
+  const zBuff = ENGINE.computeWeaponContext(zeratul, blade, stalker, { attackerOpts: { activeAbilities: ['Sentenced to Death'] } });
+  assert.equal(zBuff.effCrit, zBase.effCrit + 2, 'Sentenced to Death grants CRITICAL HIT (2) in Melee');
+
+  // Raven Anti-Armour Missile -> DEBUFF Armour (1)
+  const rBase = ENGINE.computeWeaponContext(raven, rifle, stalker, { distance: 10, attackerOpts: { activeAbilities: [] } });
+  const rDeb = ENGINE.computeWeaponContext(raven, rifle, stalker, { distance: 10, attackerOpts: { activeAbilities: ['Anti-Armour Missile'] } });
+  assert.equal(rDeb.effArmorTN, rBase.effArmorTN + 1, 'Anti-Armour Missile worsens target Armour TN by 1');
+
+  // Kerrigan Mutating Carapace -> Evade eligible with +2 bonus
+  const kBase = ENGINE.computeWeaponContext(marine, rifle, kerrigan, { distance: 10, defenderOpts: { activeAbilities: [] } });
+  const kBuf = ENGINE.computeWeaponContext(marine, rifle, kerrigan, { distance: 10, defenderOpts: { activeAbilities: ['Mutating Carapace'] } });
+  assert.equal(kBase.evadeEligible, false);
+  assert.equal(kBuf.evadeEligible, true, 'Mutating Carapace grants Evade');
+  assert.equal(kBuf.effEvadeTN, ENGINE.clampTN(kerrigan.stats.evade - 2), 'Mutating Carapace +2 Evade improves Kerrigan Evade TN by 2 (6+ -> 4+)');
+});
+
+test('Best Counters Finder ranks top faction counters by Damage per 100 Minerals', () => {
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+  const terranUnits = UNITS_MOD.OFFICIAL_UNITS.filter((u) => u.faction === 'Terran');
+  const counters = ENGINE.findBestCounters(immortal, terranUnits, 'both', { distance: 10 }, 5);
+  assert.equal(counters.length, 5, 'Should return top 5 Terran counters vs Immortal');
+  assert.ok(counters[0].dmgPer100Min >= counters[1].dmgPer100Min, 'Counters must be sorted descending by Damage/100 Min');
+  assert.ok(counters[0].avgDamage > 0);
+});
+
+test('Owned Boxes Collection deducts owned Starter Set contents down to $0.00 remaining cost', () => {
+  const entries = [
+    { unitId: 'jim_raynor', faction: 'Terran', models: 1, minerals: 280 },
+    { unitId: 'marine', faction: 'Terran', models: 6, minerals: 170 },
+    { unitId: 'marauder', faction: 'Terran', models: 4, minerals: 290 },
+    { unitId: 'medic', faction: 'Terran', models: 3, minerals: 120 },
+    { unitId: 'goliath', faction: 'Terran', models: 1, minerals: 180 },
+  ];
+  const withOwned = PRICES_MOD.calculateArmyCost(entries, { 'starcraft-terran-starter-set': 1 });
+  assert.equal(withOwned.ownedBoxesTotal, 1);
+  assert.equal(withOwned.remainingPrice, 0, 'Owning Terran Starter Set covers all 5 starter units ($0 remaining)');
+  assert.equal(withOwned.remainingBoxes, 0);
+  assert.ok(withOwned.boxBreakdown.every((b) => b.fullyOwned), 'Every box row should be marked fullyOwned');
+
+  // Add Siege Tank -> only Siege Tank remains to buy!
+  const withTank = PRICES_MOD.calculateArmyCost(
+    [...entries, { unitId: 'siege_tank', faction: 'Terran', models: 1, minerals: 240 }],
+    { 'starcraft-terran-starter-set': 1 }
+  );
+  assert.equal(withTank.remainingBoxes, 1, 'Only 1 Siege Tank box remains unowned');
+  assert.ok(withTank.remainingPrice > 50 && withTank.remainingPrice < 80);
+});
+
+test('Weapon-matched procedural SFX exposes playWeaponVfx & playWarpIn safely', () => {
+  assert.equal(typeof SFX.playWeaponVfx, 'function');
+  assert.equal(typeof SFX.playWarpIn, 'function');
+  // Calling without window/AudioContext in Node must be a clean no-op
+  SFX.playWeaponVfx('psi_blade_melee', 'Protoss', 'combat');
+  SFX.playWeaponVfx('artillery_blast', 'Terran', 'assault');
+  SFX.playWarpIn();
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

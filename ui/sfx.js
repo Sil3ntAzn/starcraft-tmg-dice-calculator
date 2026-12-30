@@ -68,6 +68,110 @@
     src.start(now);
   }
 
+  function playWeaponVfx(vfxKind, faction, phase) {
+    const k = String(vfxKind || '').toLowerCase();
+    if (k === 'impact_charge') {
+      playNoise(0.2, 380, 0.34, 0);
+      playTone(170, 42, 0.24, 'triangle', 0.32, 0);
+      playTone(95, 36, 0.22, 'sawtooth', 0.22, 0.04);
+      return;
+    }
+    if (k === 'flamethrower') {
+      // Roaring Perdition Flamethrower whoosh + crackle
+      playNoise(0.42, 680, 0.28, 0);
+      playNoise(0.32, 1650, 0.16, 0.06);
+      playTone(135, 78, 0.35, 'sawtooth', 0.14, 0.02);
+      return;
+    }
+    if (k === 'artillery_blast') {
+      // Heavy Siege Tank Shock Cannon thump + shockwave rumble
+      playTone(165, 32, 0.42, 'sawtooth', 0.38, 0);
+      playNoise(0.4, 290, 0.36, 0.03);
+      playTone(88, 28, 0.45, 'triangle', 0.28, 0.12);
+      return;
+    }
+    if (k === 'missiles') {
+      // Staggered Hellfire rocket launches + blasts
+      for (let i = 0; i < 3; i++) {
+        playNoise(0.14, 1900 - i * 220, 0.16, i * 0.07);
+        playTone(420, 140, 0.13, 'sawtooth', 0.14, i * 0.07 + 0.05);
+      }
+      playNoise(0.24, 380, 0.26, 0.22);
+      return;
+    }
+    if (k === 'sniper_beam') {
+      // High-tech Nova/Ghost lock chirp + crisp electromagnetic rail crack
+      playTone(1680, 2240, 0.06, 'sine', 0.14, 0);
+      playTone(1120, 190, 0.18, 'sawtooth', 0.26, 0.07);
+      playNoise(0.12, 3400, 0.22, 0.07);
+      return;
+    }
+    if (k === 'psionic_storm') {
+      // Crackling Khala storm lightning bolts
+      for (let i = 0; i < 4; i++) {
+        playNoise(0.12, 2600 + i * 380, 0.2, i * 0.075);
+        playTone(920 + i * 160, 260, 0.15, 'sawtooth', 0.16, i * 0.075);
+      }
+      return;
+    }
+    if (k === 'psi_blade_melee') {
+      // Iconic harmonic twin-tone Protoss Psi Blade slash
+      playTone(960, 310, 0.17, 'sine', 0.24, 0);
+      playTone(1440, 480, 0.16, 'triangle', 0.16, 0.015);
+      playTone(640, 240, 0.14, 'sine', 0.16, 0.08);
+      return;
+    }
+    if (k === 'scarab_strike') {
+      // Whirring Reaver scarab hum + plasma detonation
+      playTone(320, 740, 0.18, 'triangle', 0.16, 0);
+      playTone(180, 42, 0.34, 'sawtooth', 0.34, 0.19);
+      playNoise(0.32, 460, 0.3, 0.19);
+      return;
+    }
+    if (k === 'plasma_disruptor') {
+      // Resonant Stalker / Adept plasma pulse
+      playTone(760, 210, 0.2, 'sawtooth', 0.2, 0);
+      playTone(1520, 410, 0.18, 'sine', 0.15, 0.025);
+      return;
+    }
+    if (k === 'acid_spit') {
+      // Roach bubbling acid splash + sizzle
+      playTone(280, 520, 0.11, 'sine', 0.18, 0);
+      playNoise(0.24, 3100, 0.2, 0.09);
+      playTone(460, 150, 0.14, 'triangle', 0.14, 0.09);
+      return;
+    }
+    if (k === 'needle_spines') {
+      // Hydralisk rapid organic spine whip-cracks
+      for (let i = 0; i < 3; i++) {
+        playNoise(0.06, 2900 - i * 240, 0.17, i * 0.055);
+        playTone(540, 190, 0.07, 'triangle', 0.15, i * 0.055);
+      }
+      return;
+    }
+    if (k === 'claw_pounce') {
+      // Zergling savage claw rake
+      playNoise(0.14, 1650, 0.25, 0);
+      playTone(360, 92, 0.16, 'sawtooth', 0.2, 0.02);
+      playNoise(0.1, 2100, 0.18, 0.09);
+      return;
+    }
+    if (k === 'gauss_burst') {
+      // Crisp 4-round Terran C-14 Impaler Gauss burst
+      for (let i = 0; i < 4; i++) {
+        playNoise(0.048, 2350, 0.18, i * 0.052);
+        playTone(560 - i * 32, 125, 0.046, 'square', 0.12, i * 0.052);
+      }
+      return;
+    }
+    playAttack(faction, phase, false);
+  }
+
+  function playWarpIn() {
+    playTone(330, 660, 0.16, 'sine', 0.14, 0);
+    playTone(660, 990, 0.18, 'triangle', 0.12, 0.06);
+  }
+
   function playAttack(faction, phase, isHeavy) {
     const f = String(faction || 'Terran').toLowerCase();
     if (phase === 'impact') {
@@ -140,6 +244,8 @@
 
   return {
     playAttack,
+    playWeaponVfx,
+    playWarpIn,
     playSurge,
     playShieldBreak,
     playDiceRoll,
