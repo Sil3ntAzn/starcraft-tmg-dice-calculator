@@ -41,7 +41,7 @@
   function getSignatureAbility(def) {
     if (!def) return { id: 'surge', label: '⚡ Tactical Surge', desc: '+1 Hit on next attack' };
     const id = String(def.id || '').toLowerCase();
-    if (id === 'siege_tank') return { id: 'siege', label: '💣 Toggle Siege Mode', desc: 'Swap Tank ↔ Deployed Shock Cannon' };
+    if (id === 'siege_tank' || id === 'infested_siege_tank') return { id: 'siege', label: '💣 Toggle Siege Mode', desc: 'Swap Tank ↔ Deployed Shock Cannon' };
     if (id === 'stalker' || id === 'slayer__stalker_') return { id: 'blink', label: '⚡ Blink (+6")', desc: 'Teleport 6" toward center/nearest objective' };
     if (id.includes('templar') || id === 'tassadar') return { id: 'psistorm', label: '⚡ Psionic Storm', desc: 'Deal 2–4 direct Psionic dmg within 12"' };
     if (id === 'ravager' || id === 'bile_launcher') return { id: 'bile', label: '🟠 Corrosive Bile', desc: 'Deal 2–4 acid mortar dmg within 12"' };
@@ -80,7 +80,10 @@
     const tier = def ? (useLarge ? def.large : def.small) : { models: 3, supply: 1 };
     const weapons = (def && def.weapons) || [];
     const maxRng = weapons.reduce((m, w) => Math.max(m, Number(w.rangeInches) || 0), 1);
-    const spd = Number(def && def.stats && def.stats.speed) || 5;
+    const rawSpd = (def && def.stats && String(def.stats.speedRaw || '').trim() === '-')
+      ? 0
+      : Number(def && def.stats && def.stats.speed);
+    const spd = Number.isFinite(rawSpd) ? Math.max(0, rawSpd) : 4;
     const sig = getSignatureAbility(def);
     return {
       uid: `${side}-${idx}-${def ? def.id : 'unit'}`,
@@ -320,9 +323,9 @@
       return ctx.eligible;
     });
     if (!eligible) {
-      // Allow Charge if within Speed + 4" and melee weapon exists (Part 11: FLYING units never Charge or get Charged!)
+      // Allow Charge if mobile, undeployed, within Speed + 4" and melee weapon exists (Part 11: FLYING units never Charge or get Charged!)
       const meleeW = E.getEffectiveWeapons(defA, atkOpts.upgrades, 'combat', atkOpts)[0];
-      if (meleeW && dist <= attacker.speed + 4 && !E.isFlyingUnit(defA) && !E.isFlyingUnit(defB)) {
+      if (meleeW && !attacker.siegeMode && attacker.speed > 0 && dist <= attacker.speed + 4 && !E.isFlyingUnit(defA) && !E.isFlyingUnit(defB)) {
         const angle = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
         attacker.x = Math.max(1, Math.min(BOARD_W - 1, +(defender.x - Math.cos(angle) * 1.0).toFixed(1)));
         attacker.y = Math.max(1, Math.min(BOARD_H - 1, +(defender.y - Math.sin(angle) * 1.0).toFixed(1)));
@@ -330,10 +333,10 @@
         sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
         sqState.remainingShield = Number(defender.shieldRemaining) || 0;
         sqState.shielded = sqState.remainingShield > 0;
-        const roll = E.rollAttackSequence(defA, meleeW, defB, sqState, {
+        const roll = E.rollSingleWeaponBatch(defA, meleeW, defB, sqState, {
           distance: 1,
           attackerOpts: atkOpts,
-          defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive },
+          defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive, engaged: true },
         });
         const out = (roll && roll.outcome) || {};
         const dmg = Number(out.damageDealt) || 0;
@@ -356,10 +359,10 @@
     sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
     sqState.remainingShield = Number(defender.shieldRemaining) || 0;
     sqState.shielded = sqState.remainingShield > 0;
-    const roll = E.rollAttackSequence(defA, eligible, defB, sqState, {
+    const roll = E.rollSingleWeaponBatch(defA, eligible, defB, sqState, {
       distance: dist,
       attackerOpts: atkOpts,
-      defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
+      defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade, engaged: phase === 'combat' },
     });
     const out = (roll && roll.outcome) || {};
     const dmg = Number(out.damageDealt) || 0;
@@ -436,7 +439,7 @@
       } else if (!goal && liveP1.length) {
         goal = liveP1.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
       }
-      if (goal && !sq.moved) {
+      if (goal && !sq.moved && !sq.siegeMode && sq.speed > 0) {
         const d = Math.hypot(goal.x - sq.x, goal.y - sq.y);
         if (d > 1.5) {
           const step = Math.min(sq.speed, d - 1.0);
@@ -480,7 +483,7 @@
       for (const s of st.squads) {
         s.moved = false; s.attacked = false; s.abilityUsed = false; s.buffHit = 0; s.buffStim = false;
         const d0 = findUnit(s.unitId);
-        if (d0 && d0.stats && d0.stats.speed) s.speed = Number(d0.stats.speed);
+        if (d0 && d0.stats) s.speed = String(d0.stats.speedRaw || '').trim() === '-' ? 0 : Math.max(0, Number(d0.stats.speed) || 0);
       }
       const nextPool = getSupplyPool(st.round, st.maxRounds);
       st.log.unshift(`🧭 Round ${st.round}/${st.maxRounds} — Supply Pool expanded to ${nextPool === Infinity ? '∞ (Final Round!)' : nextPool}!`);
@@ -829,6 +832,7 @@
       canvas.addEventListener('pointerdown', (e) => {
         if (match.winner) return;
         const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         const px = (e.clientX - rect.left) * (canvas.width / rect.width);
         const py = (e.clientY - rect.top) * (canvas.height / rect.height);
         const pad = 22;
@@ -857,8 +861,8 @@
           return;
         }
 
-        // 3. Clicked open board -> move selected squad up to its SPD!
-        if (!sel.moved) {
+        // 3. Clicked open board -> move selected squad up to its SPD (blocked if Siege Mode or Immobile)!
+        if (!sel.moved && !sel.siegeMode && sel.speed > 0) {
           const d = Math.hypot(ix - sel.x, iy - sel.y);
           const distMove = Math.min(sel.speed, d);
           if (d > 0.3) {

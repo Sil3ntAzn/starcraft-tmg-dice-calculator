@@ -189,6 +189,18 @@
    *  - High Ground Cover: Target on Size 3+ terrain gains EVADE vs ranged attacks from lower elevation (Flying never gets it)
    */
   function evaluate2dLos(modelA, modelB, pieces) {
+    const aPt = {
+      ...(modelA || {}),
+      x: Number.isFinite(Number(modelA && modelA.x)) ? Number(modelA.x) : 0,
+      y: Number.isFinite(Number(modelA && modelA.y)) ? Number(modelA.y) : 0,
+    };
+    const bPt = {
+      ...(modelB || {}),
+      x: Number.isFinite(Number(modelB && modelB.x)) ? Number(modelB.x) : 0,
+      y: Number.isFinite(Number(modelB && modelB.y)) ? Number(modelB.y) : 0,
+    };
+    modelA = aPt;
+    modelB = bPt;
     const terrain = (pieces || []).filter((p) => getTerrainSize(p) >= 1);
     const dist = +Math.hypot(modelB.x - modelA.x, modelB.y - modelA.y).toFixed(1);
     const flyA = Boolean(modelA.flying);

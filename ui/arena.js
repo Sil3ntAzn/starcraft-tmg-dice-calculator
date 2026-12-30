@@ -1478,10 +1478,13 @@
       ctx.globalAlpha = Math.min(1, ft.life * 1.4);
       ctx.font = '800 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
+      const maxTw = Math.max(80, W - 20);
+      const halfTw = Math.min(maxTw * 0.5, ctx.measureText(ft.text).width * 0.5);
+      const drawX = Math.max(halfTw + 10, Math.min(W - halfTw - 10, ft.x));
       ctx.fillStyle = '#020617';
-      ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+      ctx.fillText(ft.text, drawX + 1, ft.y + 1, maxTw);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.fillText(ft.text, drawX, ft.y, maxTw);
     }
     ctx.globalAlpha = 1;
 

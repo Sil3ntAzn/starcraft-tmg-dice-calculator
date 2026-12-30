@@ -157,8 +157,12 @@
     const pA = params.get('a');
     const pB = params.get('b');
     const pMode = params.get('mode');
+    const pDist = Number(params.get('dist'));
+    const pAtk = params.get('atk');
     if (pA && getUnits().some((u) => u.id === pA)) appState.unitAId = pA;
     if (pB && getUnits().some((u) => u.id === pB)) appState.unitBId = pB;
+    if (Number.isFinite(pDist) && pDist >= 1 && pDist <= 24) appState.distance = Math.round(pDist);
+    if (pAtk === 'B' || pAtk === 'A') appState.firstStrike = pAtk;
     if (pMode && VALID_MODES.includes(pMode)) {
       appState.combatMode = pMode;
       if (PRO_ONLY_MODES.includes(pMode)) appState.uiMode = 'full';
@@ -588,7 +592,7 @@
             <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
             <span>💎 <strong>${curMin}</strong> Min</span>
             <span>📦 <strong>${curSup}</strong> Sup</span>
-            ${!isA ? `<button type="button" class="btn btn-xs" data-open-counters="1" title="Rank the best Terran, Zerg &amp; Protoss counters against ${esc(unit.name)}!">🎯 Counters</button>` : ''}
+            ${((appState.firstStrike === 'B') ? isA : !isA) ? `<button type="button" class="btn btn-xs" data-open-counters="1" title="Rank the best Terran, Zerg &amp; Protoss counters against ${esc(unit.name)}!">🎯 Counters</button>` : ''}
             <label class="btn btn-xs photo-upload-lbl" title="Upload photo of your own painted miniature to show in the HD-2D Arena!">
               📸 Photo <input type="file" accept="image/*" data-side-photo="${side}" hidden />
             </label>
@@ -1112,19 +1116,23 @@
             <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <strong>🎯 Sticky Objective Flip Calculator (Part 8.9.1)</strong>
               <div class="inline-controls">
-                <label style="font-size:12px;">Your Supply within 3": <input type="number" id="inpObjFlipSup" class="input-xs" min="1" max="12" value="${appState.objFlipSupply}" /></label>
-                <label class="chk-inline" style="font-size:12px;"><input type="checkbox" id="chkObjFlipSticky" ${appState.objFlipSticky ? 'checked' : ''} /> Enemy holds Sticky Marker</label>
+                <label style="font-size:12px;">Your Supply within 3": <input type="number" id="inpObjFlipSup" class="input-xs" min="0" max="12" value="${appState.objFlipSupply}" /></label>
+                <label class="chk-inline" style="font-size:12px;" title="Checked: Enemy holds Sticky Marker (ties stay Enemy). Unchecked: You already hold Sticky Marker (ties stay Yours)."><input type="checkbox" id="chkObjFlipSticky" ${appState.objFlipSticky ? 'checked' : ''} /> Enemy holds Sticky (ties stay Enemy)</label>
               </div>
             </div>
             <div class="kpi-strip">
-              <div class="kpi-tile"><span>🎯 Flip / Steal Odds</span><strong class="${objFlip.stealProbPct >= 70 ? 'txt-good' : (objFlip.stealProbPct >= 40 ? 'txt-accent' : 'txt-danger')}">${objFlip.stealProbPct}%</strong><small>With ${objFlip.attackerBoardSupply} Supply within 3"</small></div>
+              <div class="kpi-tile"><span>${appState.objFlipSticky ? '🎯 Flip / Steal Odds' : '🛡️ Hold Marker Odds'}</span><strong class="${objFlip.stealProbPct >= 70 ? 'txt-good' : (objFlip.stealProbPct >= 40 ? 'txt-accent' : 'txt-danger')}">${objFlip.stealProbPct}%</strong><small>With ${objFlip.attackerBoardSupply} Supply within 3" (${appState.objFlipSticky ? 'must beat enemy' : 'ties stay yours'})</small></div>
               <div class="kpi-tile"><span>Enemy Supply Erosion</span><strong>${objFlip.defSupBefore} → ${objFlip.avgDefSupAfter} Sup</strong><small>-${objFlip.avgSupplyEroded} avg eroded (${objFlip.supplyDropProbPct}% drop)</small></div>
-              <div class="kpi-tile"><span>Recommended Supply</span><strong>${objFlip.minSupplyFor75} Sup</strong><small>Needed within 3" for ≥75% Flip!</small></div>
+              <div class="kpi-tile"><span>Recommended Supply</span><strong>${objFlip.minSupplyFor75} Sup</strong><small>Needed within 3" for ≥75% ${appState.objFlipSticky ? 'Flip' : 'Hold'}!</small></div>
             </div>
           </div>` : ''}
       `;
       const oSup = rootEl.querySelector('#inpObjFlipSup');
-      if (oSup) oSup.addEventListener('change', () => { appState.objFlipSupply = Math.max(1, Math.min(12, Number(oSup.value) || 1)); renderActiveDeck(uA, uB, aO, bO); });
+      if (oSup) oSup.addEventListener('change', () => {
+        const raw = Number(oSup.value);
+        appState.objFlipSupply = Number.isFinite(raw) ? Math.max(0, Math.min(12, Math.round(raw))) : 1;
+        renderActiveDeck(uA, uB, aO, bO);
+      });
       const oStk = rootEl.querySelector('#chkObjFlipSticky');
       if (oStk) oStk.addEventListener('change', () => { appState.objFlipSticky = oStk.checked; renderActiveDeck(uA, uB, aO, bO); });
       rootEl.querySelectorAll('[data-ff-unit]').forEach((el) => el.addEventListener('change', () => {
@@ -1208,22 +1216,26 @@
       `;
     } else if (appState.deckTab === 'charge') {
       const rootEl = document.getElementById('chargeRoot');
-      const isImmobile = String((uA.stats && uA.stats.speedRaw) || '').trim() === '-' || Number(uA.stats && uA.stats.speed) <= 0;
+      const effSpd = E.getEffectiveSpeed ? E.getEffectiveSpeed(uA, aO, aO.modelsAlive) : (Number(uA.stats && uA.stats.speed) || 0);
+      const isSieged = Boolean(aO && aO.siegeMode);
+      const isImmobile = isSieged || effSpd <= 0;
       const isFly = E.isFlyingUnit && E.isFlyingUnit(uA);
-      if (isImmobile || isFly) {
+      const defIsFly = E.isFlyingUnit && E.isFlyingUnit(uB);
+      if (isImmobile || isFly || defIsFly) {
         rootEl.innerHTML = `
           <div class="beginner-helper-strip" style="margin:0;">
-            <div>🚫 <strong>${esc(uA.name)} cannot declare a Charge</strong> — ${isFly ? 'FLYING units can never Charge, be Charged, or suffer IMPACT hits (Part 11).' : 'Immobile structure / unit (Speed: <code>-</code>) cannot move or Charge (Part 5.1).'}</div>
+            <div>🚫 <strong>${esc(uA.name)} cannot declare a Charge${defIsFly && !isFly && !isImmobile ? ` against ${esc(uB.name)}` : ''}</strong> — ${isFly ? 'FLYING units can never Charge, be Charged, or suffer IMPACT hits (Part 11).' : (defIsFly ? `${esc(uB.name)} is a FLYING unit — Ground units can never Charge or Engage FLYING targets (Part 11).` : (isSieged ? 'Deployed in <strong>SIEGE MODE</strong> (immobile — pack into Tank Mode to move or Charge).' : 'Immobile structure / unit (Speed: <code>-</code>) cannot move or Charge (Part 5.1).'))}</div>
           </div>
         `;
       } else {
         const isSolo = aO.modelsAlive === 1 && uA.stats.speedSingle && uA.stats.speedSingle !== uA.stats.speed;
-        const spd = isSolo ? uA.stats.speedSingle : (uA.stats.speed || 4);
+        const hasMetabolic = Boolean(uA.id === 'zergling' && aO.metabolicBoost);
+        const spd = effSpd;
         const res = E.computeChargeOdds(spd, appState.chargeDist, appState.chargeMode);
         const table = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => ({ d, r: E.computeChargeOdds(spd, d, appState.chargeMode) }));
         rootEl.innerHTML = `
           <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
-            <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed Active!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}</span>
+            <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}${hasMetabolic ? ' <span class="tag-pill">🦠 Metabolic Boost (+2")</span>' : ''}</span>
             <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
             <select id="chgModeSel" class="input-sm">
               <option value="d6" ${appState.chargeMode === 'd6' ? 'selected' : ''}>Standard Charge (Speed + 1D6 + 1" ER)</option>
@@ -1558,7 +1570,7 @@
   }
 
   function openShareModal(customTitle, customUrl, seedCode) {
-    const shareUrl = customUrl || `${window.location.origin}${window.location.pathname}?v=${appState.view}&a=${encodeURIComponent(appState.unitAId)}&b=${encodeURIComponent(appState.unitBId)}&mode=${encodeURIComponent(appState.combatMode)}`;
+    const shareUrl = customUrl || `${window.location.origin}${window.location.pathname}?v=${appState.view}&a=${encodeURIComponent(appState.unitAId)}&b=${encodeURIComponent(appState.unitBId)}&mode=${encodeURIComponent(appState.combatMode)}&dist=${appState.distance}${appState.firstStrike === 'B' ? '&atk=B' : ''}`;
     const prof = summarizeProfileStore();
     document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Transfer';
     const qrTooLong = Boolean(root.SCTMG_QR && root.SCTMG_QR.exceedsCapacity && root.SCTMG_QR.exceedsCapacity(shareUrl));

@@ -1684,4 +1684,72 @@ test('v5.0.1 Stress Hardening: Sieged Tank immobility, Objective Flip NaN guard,
   }
 });
 
+test('v5.0.2 Solo Skirmish Sandbox deals real rollSingleWeaponBatch damage & blocks Immobile/Sieged movement', () => {
+  const SKIRM = require('../ui/skirmish-sandbox.js');
+  // 1. Deployed squads executing ranged attacks must deal positive damage across repeated trials (was 0 due to rollAttackSequence mismatch!)
+  const st = SKIRM.createMatchState('Terran', 'Zerg', { difficulty: 'brutal' });
+  const marines = st.squads.find((s) => s.side === 'P1' && s.unitId === 'marine');
+  const zerglings = st.squads.find((s) => s.side === 'AI' && s.unitId === 'zergling');
+  SKIRM.deploySquad(st, marines, 10, 18);
+  SKIRM.deploySquad(st, zerglings, 18, 18);
+  let totalDmg = 0;
+  for (let i = 0; i < 6; i++) {
+    marines.attacked = false;
+    zerglings.modelsAlive = zerglings.modelsMax;
+    zerglings.status = 'deployed';
+    const res = SKIRM.executeSquadAttack(st, marines, zerglings);
+    totalDmg += (res && res.damageDealt) || 0;
+  }
+  assert.ok(totalDmg > 0, `Solo Skirmish Marine volleys must deal real damage, got ${totalDmg}`);
+
+  // 2. Immobile custom structures must stay at speed 0 & Sieged Siege Tank must never charge
+  const custom = SKIRM.createMatchFromArmy({
+    name: 'Fortress', faction: 'Terran',
+    units: [
+      { uid: 't1', unitId: 'auto_turret', size: 'small', upgrades: [] },
+      { uid: 't2', unitId: 'siege_tank', size: 'small', upgrades: [] },
+    ],
+  }, 'Zerg', 'veteran');
+  const turret = custom.squads.find((s) => s.unitId === 'auto_turret');
+  const stank = custom.squads.find((s) => s.unitId === 'siege_tank');
+  assert.equal(turret.speed, 0, 'Immobile Auto-Turret must have speed 0 in Solo Skirmish');
+  SKIRM.deploySquad(custom, stank, 10, 18);
+  SKIRM.useSquadAbility(custom, stank);
+  assert.equal(stank.siegeMode, true);
+});
+
+test('v5.0.2 Range Profile, Best Play Advisor & Sticky Objective Flip tie-handling regressions', () => {
+  const tank = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'siege_tank');
+  const kRaptor = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'kerrigan_swarm_raptor__zergling_');
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const immortal = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'immortal');
+
+  // 1. Sieged Siege Tank has 0 chargeMax/chargeAvg in Range Profile & never gets Charge/Advance advice
+  const rpSiege = ENGINE.getUnitRangeProfile(tank, { siegeMode: true });
+  assert.equal(rpSiege.chargeMax, 0, 'Sieged Siege Tank range profile must have chargeMax 0');
+  const advSiege = ENGINE.computeBestPlayAdvisor(tank, marine, { distance: 10, attackerOpts: { siegeMode: true } }, 150);
+  assert.equal(advSiege.actions.some((a) => a.id === 'charge_melee' || a.id === 'shoot_charge' || a.id === 'advance_shoot'), false, 'Sieged Tank advisor must never recommend Charge or Advance');
+
+  // 2. Kerrigan Swarm Raptor Leap (+2"), Zealot 2D6-high avg reach & Zergling Metabolic Boost (+2") all register in Range Profile
+  const rpRaptor = ENGINE.getUnitRangeProfile(kRaptor, {});
+  assert.equal(rpRaptor.chargeMax, kRaptor.stats.speed + 2 + 7, 'Kerrigan Swarm Raptor Leap (+2") must add to chargeMax');
+  const rpZealot = ENGINE.getUnitRangeProfile(zealot, {});
+  assert.equal(rpZealot.chargeAvg, +(zealot.stats.speed + 5.47).toFixed(1), 'Zealot 2D6-high Charge must increase avg reach to SPD + 5.47');
+  const rpZergMeta = ENGINE.getUnitRangeProfile(zergling, { metabolicBoost: true });
+  assert.equal(rpZergMeta.speed, zergling.stats.speed + 2, 'Zergling Metabolic Boost must add +2" to Range Profile speed');
+
+  // 3. Sticky Objective Flip honors defenderControls (true = ties stay Enemy, false = ties stay Yours!)
+  const enemySticky = ENGINE.computeObjectiveFlipOdds([], immortal, { size: 'small', modelsAlive: 1 }, { attackerBoardSupply: 2, defenderControls: true }, 200);
+  const yourSticky = ENGINE.computeObjectiveFlipOdds([], immortal, { size: 'small', modelsAlive: 1 }, { attackerBoardSupply: 2, defenderControls: false }, 200);
+  assert.equal(enemySticky.stealProbPct, 0, '2 vs 2 Supply tie must NEVER steal an Enemy Sticky Marker');
+  assert.equal(yourSticky.stealProbPct, 100, '2 vs 2 Supply tie must ALWAYS hold Your Sticky Marker');
+
+  // 4. Tactical Map evaluate2dLos tolerates NaN coordinates safely
+  const TMAP = require('../ui/tactical-map.js');
+  const safeLos = TMAP.evaluate2dLos({ x: NaN, y: 10, size: 2 }, { x: 20, y: 10, size: 2 }, []);
+  assert.ok(Number.isFinite(safeLos.distanceInches), 'evaluate2dLos must guard NaN coordinates');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

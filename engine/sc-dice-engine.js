@@ -2246,9 +2246,9 @@
     const o = opts || {};
     const traits = extractUnitPassiveTraits(unit, o.upgrades);
     const cardMods = resolveCardBoostMods(unit, o);
-    const rawSpd = (unit.stats && unit.stats.speed != null) ? Number(unit.stats.speed) : NaN;
-    const speed = Number.isFinite(rawSpd) ? Math.max(0, rawSpd) : 4;
-    const leap = traits.chargeBonus || 0;
+    const speed = getEffectiveSpeed(unit, o);
+    const leap = traits.chargeBonusInches || 0;
+    const avgChargeDie = traits.chargeRoll2D6High ? 5.47 : 4.5;
     const flying = isFlyingUnit(unit);
     const rWeapons = getEffectiveWeapons(unit, o.upgrades, 'assault', o);
     const mWeapons = getEffectiveWeapons(unit, o.upgrades, 'combat', o);
@@ -2271,7 +2271,7 @@
     return {
       speed,
       flying,
-      chargeAvg: canCharge ? +(speed + leap + 4.5).toFixed(1) : 0,
+      chargeAvg: canCharge ? +(speed + leap + avgChargeDie).toFixed(1) : 0,
       chargeMax: canCharge ? speed + leap + 7 : 0,
       baseRange,
       longRange: Math.max(baseRange, longRange),
@@ -2505,9 +2505,8 @@
     const dO = o.defenderOpts || {};
     const dist = Math.max(1, Number(o.distance) || 10);
     const modelsA = aO.modelsAlive != null ? aO.modelsAlive : (attacker.small ? attacker.small.models : 1);
-    const isSolo = modelsA === 1 && attacker.stats && attacker.stats.speedSingle && attacker.stats.speedSingle !== attacker.stats.speed;
-    const speed = isSolo ? Number(attacker.stats.speedSingle) : (Number(attacker.stats && attacker.stats.speed) || 4);
-    const canMove = attacker.stats && attacker.stats.speedRaw !== '-' && !aO.siegeMode;
+    const speed = getEffectiveSpeed(attacker, aO, modelsA);
+    const canMove = speed > 0;
     const atkFlying = isFlyingUnit(attacker);
     const defFlying = isFlyingUnit(defender);
     const hasSiegeWeapons = (attacker.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
@@ -2585,8 +2584,8 @@
       }
     }
 
-    // 3. Charge + Melee (+IMPACT) — strictly prohibited if either unit is FLYING!
-    if (meleeWeps.length && !atkFlying && !defFlying) {
+    // 3. Charge + Melee (+IMPACT) — strictly prohibited if either unit is FLYING or attacker cannot move (Siege Mode / Immobile)!
+    if (meleeWeps.length && !atkFlying && !defFlying && (dist <= 1 || canMove)) {
       const uNameL = String(attacker.name || '').toLowerCase();
       const chMode = uNameL.includes('zealot') ? '2d6-high' : (uNameL.includes('raptor') ? 'leap' : 'd6');
       const chOdds = dist <= 1 ? { prob: 1, neededRoll: 0 } : computeChargeOdds(speed, dist, chMode);
@@ -2761,16 +2760,21 @@
       sumKills += Math.max(0, initDef.modelsMax - st.modelsAlive);
       if (st.modelsAlive <= 0) wipes++;
       if (defSupAfter < defSupBefore) drops++;
-      const flipped = attackerBoardSupply > 0 && attackerBoardSupply > defSupAfter;
+      // Part 8.9.1 Sticky Control: if Enemy holds Sticky Marker, ties stay Enemy (need strictly more Supply);
+      // if You already hold Sticky Marker (defenderControls === false), ties stay Yours (>=)!
+      const flipped = defenderControls
+        ? (attackerBoardSupply > 0 && attackerBoardSupply > defSupAfter)
+        : (attackerBoardSupply >= defSupAfter);
       if (flipped) steals++;
     }
 
-    // Compute minimum Supply you must move within 3" of the Marker for >=75% flip probability!
-    let minSupplyFor75 = 1;
-    for (let s = 1; s <= 12; s++) {
+    // Compute minimum Supply you must move within 3" of the Marker for >=75% flip/hold probability!
+    let minSupplyFor75 = defenderControls ? 1 : 0;
+    const startSup = defenderControls ? 1 : 0;
+    for (let s = startSup; s <= 12; s++) {
       let ok = 0;
       for (const [remSup, cnt] of supAfterHist.entries()) {
-        if (s > remSup) ok += cnt;
+        if (defenderControls ? (s > remSup) : (s >= remSup)) ok += cnt;
       }
       if ((ok / N) >= 0.75) { minSupplyFor75 = s; break; }
       minSupplyFor75 = s + 1;
