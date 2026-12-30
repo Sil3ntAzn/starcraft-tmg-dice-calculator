@@ -475,6 +475,7 @@ test('Crash-free stress audit: all 59 official units run Assault, Combat & Full 
     const duel = ENGINE.runFullDuel(u, marine, 'duel', { distance: 10 });
     assert.ok(['A', 'B', 'DRAW'].includes(duel.winner), `Invalid duel winner for ${u.id}`);
   }
+  assert.equal(typeof ARMY.loadStarterByFaction, 'function', 'Army Builder must expose 1-click loadStarterByFaction for beginners');
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

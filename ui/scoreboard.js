@@ -243,6 +243,13 @@
           </div>
         </div>
         <div class="sb-phase-guide-strip">🧭 <strong>Official Step Guide:</strong> ${esc(PHASE_GUIDANCE[state.phaseIdx] || PHASE_GUIDANCE[0])}</div>
+        <div class="sb-beginner-reminders">
+          <span>🌱 <strong>First-Game Reminders:</strong></span>
+          <span>• All units start OFF the table in Reserves</span>
+          <span>• Measure strictly base-to-base</span>
+          <span>• 1st to Pass in Phase 1/2 takes 1st Player next phase</span>
+          <span>• Objectives stay Sticky on ties</span>
+        </div>
       </div>
 
       <div class="sb-players-grid">

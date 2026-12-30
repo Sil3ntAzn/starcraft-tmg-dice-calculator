@@ -888,15 +888,16 @@
     if (!activeStep) {
       containerEl.innerHTML = `
         <div class="dice-console-empty">
-          Press <strong>▶ Play</strong> or <strong>⏭ Step</strong> to animate weapon-specific HD-2D combat VFX &amp; the Three-Pool StarCraft TMG dice sequence (Attack Pool → Surge/Crit → Armour Pool → Evade → Damage &amp; Supply Drop).
+          👆 Press <strong>▶ Play</strong> above to watch the battle animate, or press <strong>⏭ Step</strong> to walk through each StarCraft TMG dice roll one step at a time (Attack → Surge → Armour → Evade → Damage).
         </div>
       `;
       return;
     }
     const b = activeStep.batch;
     const atkUnit = activeStep.attackerSide === 'A' ? unitA : unitB;
+    const defUnit = activeStep.defenderSide === 'A' ? unitA : unitB;
     const atkName = atkUnit.name;
-    const defName = activeStep.defenderSide === 'A' ? unitA.name : unitB.name;
+    const defName = defUnit.name;
     const vfx = classifyWeaponVfx(activeStep, atkUnit);
 
     const renderDie = (val, cls, title) => `<span class="die-pip ${cls}" title="${title || ''}">${val}</span>`;
@@ -908,14 +909,31 @@
       ? `<span class="surge-pill ${b.surgeRoll.matched ? 'surge-active' : 'surge-inactive'}">⚡ Surge ${b.surgeRoll.expr}: ${b.surgeRoll.matched ? `Rolled ${b.surgeRoll.rolled} → ${b.bypassCount} bypassed Armour!` : 'Tag Mismatch (Ignored)'}</span>`
       : (b.bypassCount > 0 ? `<span class="surge-pill surge-active">⚡ CRIT HIT → ${b.bypassCount} bypassed Armour!</span>` : '');
 
+    // Plain-English play-by-play narration so beginners understand every step at a glance!
+    const totalRolled = (b.hitRolls || []).length;
+    const armSaved = (b.armorRolls || []).filter((r) => r.saved || r.toughSaved).length;
+    const evaSaved = (b.evadeRolls || []).filter((r) => r.saved).length;
+    const actionVerb = b.isImpact ? 'slams in on the Charge with' : (activeStep.phase === 'combat' ? 'strikes in melee with' : 'shoots');
+    const surgePhrase = b.bypassCount > 0
+      ? ` ⚡ <strong>${b.bypassCount}</strong> ${b.bypassCount === 1 ? 'hit skips' : 'hits skip'} Armour automatically!`
+      : '';
+    const defPhrase = armSaved > 0 || evaSaved > 0
+      ? ` ${defName} blocks ${armSaved > 0 ? `<strong>${armSaved}</strong> Armour` : ''}${armSaved > 0 && evaSaved > 0 ? ' + ' : ''}${evaSaved > 0 ? `<strong>${evaSaved}</strong> Evade` : ''}.`
+      : '';
+    const dmgPhrase = b.outcome.damageDealt > 0
+      ? ` → <strong>${b.outcome.damageDealt} damage</strong>${b.outcome.kills > 0 ? ` knocks out <strong>${b.outcome.kills} ${b.outcome.kills === 1 ? 'model' : 'models'}</strong>!` : (b.outcome.shieldBroken ? ` shatters ${defName}'s Plasma Shields!` : ' marks damage on the squad.')}`
+      : ` → <strong>0 damage</strong> gets through!`;
+    const plainNarration = `💬 <strong>${atkName}</strong> ${actionVerb} <em>${activeStep.weaponName}</em> (${totalRolled} dice → <strong>${b.hits}</strong> ${b.hits === 1 ? 'hit' : 'hits'}).${surgePhrase}${defPhrase}${dmgPhrase}`;
+
     containerEl.innerHTML = `
       <div class="dice-console-head">
         <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${activeStep.weaponName}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
         <span class="console-outcome-pill">${b.outcome.damageDealt} DMG · ${b.outcome.kills} Slain${b.outcome.supplyLost > 0 ? ` · -${b.outcome.supplyLost} Supply` : ''}</span>
       </div>
+      <div class="dice-plain-narration">${plainNarration}</div>
       <div class="three-pool-row">
         <div class="pool-box">
-          <div class="pool-title">1. Attack Pool (${b.hits}/${(b.hitRolls || []).length} Hits${b.precisionSaved ? ` · +${b.precisionSaved} Precision` : ''})</div>
+          <div class="pool-title">1. Attack Pool (${b.hits}/${totalRolled} Hits${b.precisionSaved ? ` · +${b.precisionSaved} Precision` : ''})</div>
           <div class="dice-strip">${hitHtml || '<span class="muted">—</span>'}</div>
           ${surgeBadge}
         </div>

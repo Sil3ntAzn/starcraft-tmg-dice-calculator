@@ -6,6 +6,8 @@
 
   const PHOTOS_KEY = 'sctmg_custom_photos_v1';
   const OVERRIDES_KEY = 'sctmg_rule_overrides_v1';
+  const UI_MODE_KEY = 'sctmg_ui_mode_v1';
+  const WELCOME_KEY = 'sctmg_welcome_dismissed_v1';
 
   const QUICK_DUELS = [
     { label: '🛡️ Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
@@ -37,6 +39,7 @@
     chargeMode: 'd6',
     overrides: { ...(root.SCTMG_ENGINE ? root.SCTMG_ENGINE.DEFAULT_OVERRIDES : {}) },
     customPhotos: {},
+    welcomeDismissed: false,
   };
 
   let lastSim = null;
@@ -99,6 +102,11 @@
     try {
       const ov = localStorage.getItem(OVERRIDES_KEY);
       if (ov) appState.overrides = { ...appState.overrides, ...JSON.parse(ov) };
+    } catch { /* ignore */ }
+    try {
+      const um = localStorage.getItem(UI_MODE_KEY);
+      if (um === 'beginner' || um === 'full') appState.uiMode = um;
+      appState.welcomeDismissed = localStorage.getItem(WELCOME_KEY) === '1';
     } catch { /* ignore */ }
 
     // Check URL params (?a=marine&b=zergling&mode=duel&v=arena)
@@ -170,12 +178,100 @@
       root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
     }
 
+    renderWelcomeStrip();
     renderBeginnerBanner(uA, uB, aO, bO);
     renderKpiStrip(uA, uB, aO, bO);
     renderUnitCard('A', uA, aO, document.getElementById('attackerPanel'));
     renderUnitCard('B', uB, bO, document.getElementById('defenderPanel'));
     renderActiveDeck(uA, uB, aO, bO);
     updateCatalogHeader();
+  }
+
+  function setUiMode(mode, silent) {
+    appState.uiMode = mode === 'full' ? 'full' : 'beginner';
+    document.documentElement.setAttribute('data-ui-mode', appState.uiMode);
+    document.querySelectorAll('.vm-btn').forEach((x) => x.classList.toggle('active', x.dataset.uiMode === appState.uiMode));
+    try { localStorage.setItem(UI_MODE_KEY, appState.uiMode); } catch { /* ignore */ }
+    if (appState.uiMode === 'beginner') {
+      if (!['duel', 'shooting', 'fighting'].includes(appState.combatMode)) {
+        appState.combatMode = 'duel';
+        document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'duel'));
+      }
+      if (!['d6', 'chart', 'charge'].includes(appState.deckTab)) {
+        appState.deckTab = 'd6';
+      }
+    }
+    if (!silent) {
+      recomputeAndRender(false);
+      toast(appState.uiMode === 'beginner' ? '🌱 Beginner Mode ON — simplified layout & plain-English tips!' : '⚙️ Pro / Full Mode ON — all 7 duel modes, modifiers & 9 math tabs unlocked!');
+    }
+  }
+
+  function renderWelcomeStrip() {
+    const el = document.getElementById('welcomeQuickStart');
+    if (!el) return;
+    if (appState.uiMode !== 'beginner' || appState.welcomeDismissed) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = `
+      <div class="welcome-strip-inner">
+        <div class="welcome-copy">
+          <div class="welcome-title">👋 <strong>New to StarCraft: Tabletop Miniatures Game?</strong> Start in 3 easy steps:</div>
+          <div class="welcome-steps-row">
+            <span class="w-step"><b>1</b> Pick 2 units below (or tap a Quick Matchup)</span>
+            <span class="w-arrow">→</span>
+            <span class="w-step"><b>2</b> Tap <strong>▶ Watch Battle</strong> for live animations &amp; plain-English dice</span>
+            <span class="w-arrow">→</span>
+            <span class="w-step"><b>3</b> Open <strong>🛡️ Army Builder</strong> for starter lists &amp; real US box prices</span>
+          </div>
+        </div>
+        <div class="welcome-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="btnWelcomePlayDemo">▶ Watch Demo Battle</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomeHowTo">🧭 How to Play</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomePickRace">🚀 Which Race Fits Me?</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomeTour">🎯 60s Tour</button>
+          <button type="button" class="btn btn-xs" id="btnWelcomeDismiss" title="Hide this welcome bar (you can always open How to Play at the top)">✕ Hide</button>
+        </div>
+      </div>
+    `;
+    el.querySelector('#btnWelcomePlayDemo').addEventListener('click', () => {
+      appState.unitAId = 'marine';
+      appState.unitBId = 'zergling';
+      appState.combatMode = 'duel';
+      appState.distance = 10;
+      recomputeAndRender(true);
+      toast('🎬 Playing Marines vs Zerglings — watch the plain-English dice narration below the arena!');
+    });
+    el.querySelector('#btnWelcomeHowTo').addEventListener('click', () => openNewcomerModal('setup'));
+    el.querySelector('#btnWelcomePickRace').addEventListener('click', () => openNewcomerModal('races'));
+    el.querySelector('#btnWelcomeTour').addEventListener('click', () => { tourIdx = 0; renderTourStep(); });
+    el.querySelector('#btnWelcomeDismiss').addEventListener('click', () => {
+      appState.welcomeDismissed = true;
+      try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* ignore */ }
+      renderWelcomeStrip();
+    });
+  }
+
+  function buildUnitQuickRead(unit, opts) {
+    const bits = [];
+    const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(unit, opts) : '32mm';
+    const isFly = root.SCTMG_ENGINE && root.SCTMG_ENGINE.isFlyingUnit(unit);
+    if (isFly) bits.push('✈️ Flying (immune to Charge & Melee)');
+    if (unit.stats && unit.stats.shield > 0) bits.push(`💠 Plasma Shield (${unit.stats.shield} extra HP on 1st model)`);
+    const ranged = (unit.weapons || []).filter((w) => w.phase === 'assault');
+    const melee = (unit.weapons || []).filter((w) => w.phase === 'combat');
+    const maxRng = ranged.reduce((m, w) => Math.max(m, Number(w.rangeInches) || 0), 0);
+    if (ranged.length && melee.length) bits.push(`🎯 Ranged (${maxRng}") + 🗡️ Melee`);
+    else if (ranged.length) bits.push(`🎯 Ranged shooter (${maxRng}" range)`);
+    else if (melee.length) bits.push('🗡️ Close-combat specialist');
+    const surgeTags = [...new Set((unit.weapons || []).flatMap((w) => w.surge || []).filter(Boolean))];
+    if (surgeTags.length) bits.push(`⚡ Surge skips Armour vs ${surgeTags.join('/')}`);
+    const traits = root.SCTMG_ENGINE ? root.SCTMG_ENGINE.extractUnitPassiveTraits(unit, opts.upgrades) : null;
+    if (traits && traits.impact) bits.push(`💥 Charge IMPACT (${traits.impact.dicePerModel + (traits.impactExtraDice || 0)} dice/model)`);
+    return `💡 <strong>Quick Read:</strong> ${esc(unit.faction)} ${esc(unit.unitType)} (${esc(baseStr)} base) · ${bits.slice(0, 3).join(' · ') || 'Support & tactical utility unit'}`;
   }
 
   function updateCatalogHeader() {
@@ -214,33 +310,34 @@
   function renderKpiStrip(uA, uB, aO, bO) {
     const el = document.getElementById('kpiStrip');
     if (!el || !lastSim) return;
+    const isBeg = appState.uiMode === 'beginner';
     const prA = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(uA.id, aO.modelsAlive) : null;
     const prB = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(uB.id, bO.modelsAlive) : null;
     const costA = getUnitMineralsForOpts(uA, aO);
     const costB = getUnitMineralsForOpts(uB, bO);
     el.innerHTML = `
-      <div class="kpi-tile">
-        <span>Expected Damage</span>
+      <div class="kpi-tile" title="Average total HP + Shield damage dealt across 8,000 simulated rolls">
+        <span>${isBeg ? 'Average Damage' : 'Expected Damage'}</span>
         <strong>${lastSim.avgDamage}</strong>
-        <small>Median ${lastSim.medianDamage} · P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage}</small>
+        <small>${isBeg ? `Typical roll: ${lastSim.p10Damage}–${lastSim.p90Damage} dmg` : `Median ${lastSim.medianDamage} · P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage}`}</small>
       </div>
-      <div class="kpi-tile">
-        <span>Models Slain / Wipe %</span>
+      <div class="kpi-tile" title="Average defender models removed from the board in 1 attack">
+        <span>${isBeg ? 'Models Knocked Out' : 'Models Slain / Wipe %'}</span>
         <strong>${lastSim.avgKills} / ${bO.modelsAlive}</strong>
-        <small>${Math.round(lastSim.wipeProb * 100)}% Full Wipe${lastSim.shieldBreakProb > 0 ? ` · ${Math.round(lastSim.shieldBreakProb * 100)}% Shield Break` : ''}</small>
+        <small>${Math.round(lastSim.wipeProb * 100)}% chance to wipe squad${lastSim.shieldBreakProb > 0 ? ` · ${Math.round(lastSim.shieldBreakProb * 100)}% break Shields` : ''}</small>
       </div>
-      <div class="kpi-tile">
-        <span>Supply Eroded</span>
+      <div class="kpi-tile" title="How much enemy Supply drops when models die, plus Surge/Crit dice that skip Armour">
+        <span>${isBeg ? 'Enemy Supply Lost' : 'Supply Eroded'}</span>
         <strong>-${lastSim.avgSupplyLost} Sup</strong>
-        <small>Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass} dice</small>
+        <small>${isBeg ? `${lastSim.funnel.avgSurgeBypass} hits skip Armour (Surge)` : `Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass} dice`}</small>
       </div>
-      <div class="kpi-tile">
-        <span>${lastWinRate ? 'Full Duel Win Rate' : 'Mineral Efficiency'}</span>
+      <div class="kpi-tile" title="Full multi-round head-to-head battle winner over 600 simulated duels">
+        <span>${lastWinRate ? (isBeg ? 'Who Wins Full Duel?' : 'Full Duel Win Rate') : 'Mineral Efficiency'}</span>
         <strong>${lastWinRate ? `${Math.round(lastWinRate.winRateA * 100)}%` : `${lastSim.mineralsEfficiency}×`}</strong>
-        <small>${lastWinRate ? `vs ${Math.round(lastWinRate.winRateB * 100)}% (${lastWinRate.avgRounds} rds)` : `Kills ~${lastSim.expectedMineralsKilled} of ${costB} Min (${costA} Min atk)`}</small>
+        <small>${lastWinRate ? `${esc(uA.name)} vs ${Math.round(lastWinRate.winRateB * 100)}% ${esc(uB.name)} (~${lastWinRate.avgRounds} rds)` : `Kills ~${lastSim.expectedMineralsKilled} of ${costB} Min (${costA} Min atk)`}</small>
       </div>
-      <div class="kpi-tile kpi-price">
-        <span>💰 ThriftHammer Box Cost</span>
+      <div class="kpi-tile kpi-price" title="Live lowest US retail box price from ThriftHammer.com">
+        <span>💰 ${isBeg ? 'Real Box Cost (US)' : 'ThriftHammer Box Cost'}</span>
         <strong>${prA ? `$${prA.totalPrice.toFixed(2)}` : 'Wave 3/4'} vs ${prB ? `$${prB.totalPrice.toFixed(2)}` : 'Wave 3/4'}</strong>
         <small>${prA ? `${prA.pctOff}% off $${prA.totalMsrp.toFixed(0)}` : 'Upcoming'} · ${prB ? `${prB.pctOff}% off $${prB.totalMsrp.toFixed(0)}` : 'Upcoming'}</small>
       </div>
@@ -309,15 +406,17 @@
         </div>` : `<div class="unit-price-strip muted">📦 Upcoming Retail Wave / Summoned Unit (Not yet listed on ThriftHammer)</div>`}
 
       <div class="stat-strip-6 big-stats">
-        <div><span>SHLD</span><strong>${esc(unit.stats.shieldRaw)}</strong></div>
-        <div><span>SPD</span><strong>${esc(unit.stats.speedRaw)}</strong></div>
-        <div><span>EVA</span><strong>${esc(unit.stats.evadeRaw)}</strong></div>
-        <div><span>ARM</span><strong>${esc(unit.stats.armorRaw)}</strong></div>
-        <div><span>HP</span><strong>${unit.stats.hp}</strong></div>
-        <div><span>SIZ</span><strong>${esc(unit.stats.sizeRaw)}</strong></div>
+        <div title="Plasma Shields (Protoss): Extra HP buffer on the first model; Shielded status breaks once exceeded"><span>${appState.uiMode === 'beginner' ? 'Shield' : 'SHLD'}</span><strong>${esc(unit.stats.shieldRaw)}</strong></div>
+        <div title="Movement Speed in inches (second number like 4/7 applies when only 1 model remains!)"><span>${appState.uiMode === 'beginner' ? 'Speed' : 'SPD'}</span><strong>${esc(unit.stats.speedRaw)}</strong></div>
+        <div title="Evade Save (D6 target): Rolled only when granted Evade by High Ground, Cover, Hidden, Burrowed, or an Ability"><span>${appState.uiMode === 'beginner' ? 'Evade' : 'EVA'}</span><strong>${esc(unit.stats.evadeRaw)}</strong></div>
+        <div title="Armour Save (D6 target): Lower is tougher! Roll this or higher on D6 to block each incoming hit"><span>${appState.uiMode === 'beginner' ? 'Armour' : 'ARM'}</span><strong>${esc(unit.stats.armorRaw)}</strong></div>
+        <div title="Hit Points per model: How much damage removes 1 miniature from the squad"><span>HP</span><strong>${unit.stats.hp}</strong></div>
+        <div title="Model Size (1–5): Size 3+ grants High Ground cover &amp; interacts with terrain / anti-titan weapons"><span>${appState.uiMode === 'beginner' ? 'Size' : 'SIZ'}</span><strong>${esc(unit.stats.sizeRaw)}</strong></div>
       </div>
 
-      <div class="tags-row">
+      ${appState.uiMode === 'beginner' ? `<div class="unit-beginner-blurb">${buildUnitQuickRead(unit, opts)}</div>` : ''}
+
+      <div class="tags-row" title="Combat Tags — enemy weapons with matching SURGE or PIERCE tags deal extra damage to these!">
         ${(unit.tags || []).map((t) => `<span class="combat-tag-pill">${esc(t)}</span>`).join('')}
       </div>
 
@@ -339,7 +438,18 @@
       <!-- WEAPONS TABLE -->
       <div class="table-scroll" style="margin-top:8px;">
         <table class="weapon-table">
-          <thead><tr><th>Weapon</th><th>Ph</th><th>RNG</th><th>TGT</th><th>RoA</th><th>HIT</th><th>SURGE</th><th>S.DIE</th><th>DMG</th><th>Keywords</th></tr></thead>
+          <thead><tr>
+            <th>Weapon</th>
+            <th title="Phase: 🎯 Ranged Assault Phase or 🗡️ Close Combat Melee Phase">Ph</th>
+            <th title="Range in inches (E = Engaged 1&quot; melee)">RNG</th>
+            <th title="Allowed Target type (All, Ground only, or Flying only)">TGT</th>
+            <th title="Rate of Attack: Number of D6 dice rolled per model">RoA</th>
+            <th title="Hit Target Number on a D6 (lower is more accurate)">HIT</th>
+            <th title="Surge Tag: If target has this tag, roll the Surge Die to bypass Armour!">SURGE</th>
+            <th title="Surge Die (D3, D3+1, or D6): How many hits skip Armour automatically on a tag match!">S.DIE</th>
+            <th title="Damage dealt by each unsaved die">DMG</th>
+            <th title="Click any yellow keyword badge to read its official rulebook definition!">Keywords</th>
+          </tr></thead>
           <tbody>
             ${[...(unit.weapons || []), ...(unit.weaponUpgrades || []).filter((w) => (opts.upgrades || []).some((s) => s.toLowerCase() === w.name.toLowerCase()))].map((w) => `
               <tr>
@@ -352,7 +462,7 @@
                 <td>${esc(w.surgeRaw)}</td>
                 <td><span class="sdie-badge">${esc(w.surgeDice)}</span></td>
                 <td><strong>${w.dmg}</strong></td>
-                <td>${(w.effects || []).map((ef) => `<button type="button" class="kw-pill" data-kw-lookup="${esc(ef)}">${esc(ef)}</button>`).join(' ') || '—'}</td>
+                <td>${(w.effects || []).map((ef) => `<button type="button" class="kw-pill" data-kw-lookup="${esc(ef)}" title="Click to read official ${esc(ef)} rule">${esc(ef)}</button>`).join(' ') || '—'}</td>
               </tr>
             `).join('') || '<tr><td colspan="10" class="muted">No direct weapons (Utility / Summon unit)</td></tr>'}
           </tbody>
@@ -372,27 +482,44 @@
           </div>
         </div>` : ''}
 
-      <!-- TACTICAL CONDITIONS & BUFFS -->
-      <div class="unit-subsec">
-        <div class="subsec-lbl">Tactical Statuses &amp; Combat Buffs</div>
-        <div class="status-chips">
-          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode">💣 Siege Mode</button>` : ''}
-          ${isA ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack">💉 Stimpack (+1 RoA)</button>` : ''}
-          <button type="button" class="status-chip ${opts.highGround ? 'active' : ''}" data-side-bool="${side}|highGround">⛰️ High Ground</button>
-          <button type="button" class="status-chip ${opts.evadeGranted ? 'active' : ''}" data-side-bool="${side}|evadeGranted">🛡️ Evade Granted</button>
-          <button type="button" class="status-chip ${opts.engaged ? 'active' : ''}" data-side-bool="${side}|engaged">⚔️ Engaged</button>
-          <button type="button" class="status-chip ${opts.hidden ? 'active' : ''}" data-side-bool="${side}|hidden">👁️ Hidden</button>
-          <button type="button" class="status-chip ${opts.burrowed ? 'active' : ''}" data-side-bool="${side}|burrowed">🕳️ Burrowed</button>
-          <button type="button" class="status-chip ${opts.stationary ? 'active' : ''}" data-side-bool="${side}|stationary">⚓ Stationary</button>
-        </div>
-        <div class="mods-mini-grid">
-          <label>Hit Mod <select class="input-xs" data-side-num="${side}|hitMod">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${opts.hitMod === v ? 'selected' : ''}>${v >= 0 ? '+' + v : v}</option>`).join('')}</select></label>
-          <label>Arm Mod <select class="input-xs" data-side-num="${side}|armorMod">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${opts.armorMod === v ? 'selected' : ''}>${v >= 0 ? '+' + v : v}</option>`).join('')}</select></label>
-          <label>Precision <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|precision" value="${opts.precision}" /></label>
-          <label>Tough <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|tough" value="${opts.tough}" /></label>
-          <label>Dodge <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|dodge" value="${opts.dodge}" /></label>
-        </div>
-      </div>
+      <!-- TACTICAL CONDITIONS & BUFFS (Signature toggles always visible; situational modifiers neatly tucked in Beginner Mode) -->
+      ${(() => {
+        const activeModCount = [opts.highGround, opts.evadeGranted, opts.engaged, opts.hidden, opts.burrowed, opts.stationary].filter(Boolean).length
+          + [opts.hitMod, opts.armorMod, opts.precision, opts.tough, opts.dodge].filter((n) => Number(n) !== 0).length;
+        const sigBtns = `
+          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template!">💣 Siege Mode</button>` : ''}
+          ${isA ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack" title="Adds +1 Rate of Attack die per model (e.g. Terran Stimpack)">💉 Stimpack (+1 RoA)</button>` : ''}
+        `;
+        const sitControls = `
+          <div class="status-chips">
+            <button type="button" class="status-chip ${opts.highGround ? 'active' : ''}" data-side-bool="${side}|highGround" title="Grants Evade vs lower ranged shooters (ground units only)">⛰️ High Ground</button>
+            <button type="button" class="status-chip ${opts.evadeGranted ? 'active' : ''}" data-side-bool="${side}|evadeGranted" title="Unit has an Evade roll from an ability, cover, or Tactical Card">🛡️ Evade Granted</button>
+            <button type="button" class="status-chip ${opts.engaged ? 'active' : ''}" data-side-bool="${side}|engaged" title="Within 1&quot; of an enemy unit (blocks normal shooting unless weapon has PINPOINT)">⚔️ Engaged</button>
+            <button type="button" class="status-chip ${opts.hidden ? 'active' : ''}" data-side-bool="${side}|hidden" title="Cannot be targeted beyond 4&quot; and immune to IMPACT hits">👁️ Hidden</button>
+            <button type="button" class="status-chip ${opts.burrowed ? 'active' : ''}" data-side-bool="${side}|burrowed" title="Zerg underground ambush status — grants Evade">🕳️ Burrowed</button>
+            <button type="button" class="status-chip ${opts.stationary ? 'active' : ''}" data-side-bool="${side}|stationary" title="Unit did not move this round (triggers Stationary abilities like Lurking)">⚓ Stationary</button>
+          </div>
+          <div class="mods-mini-grid">
+            <label title="Bonus/penalty to Hit roll (+1 makes 4+ into 3+)">Hit Mod <select class="input-xs" data-side-num="${side}|hitMod">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${opts.hitMod === v ? 'selected' : ''}>${v >= 0 ? '+' + v : v}</option>`).join('')}</select></label>
+            <label title="Bonus/penalty to Armour Save (+1 makes 5+ into 4+)">Arm Mod <select class="input-xs" data-side-num="${side}|armorMod">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${opts.armorMod === v ? 'selected' : ''}>${v >= 0 ? '+' + v : v}</option>`).join('')}</select></label>
+            <label title="Salvage up to X missed Attack dice into Hits">Precision <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|precision" value="${opts.precision}" /></label>
+            <label title="Convert up to X failed Armour rolls into saves">Tough <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|tough" value="${opts.tough}" /></label>
+            <label title="Reduce incoming Surge / Crit bypass dice by X">Dodge <input type="number" class="input-xs" min="0" max="10" data-side-num="${side}|dodge" value="${opts.dodge}" /></label>
+          </div>
+        `;
+        if (appState.uiMode === 'full') {
+          return `<div class="unit-subsec"><div class="subsec-lbl">Tactical Statuses &amp; Combat Buffs</div><div class="status-chips" style="margin-bottom:5px;">${sigBtns}</div>${sitControls}</div>`;
+        }
+        return `
+          <div class="unit-subsec">
+            ${(hasSiege || isA) ? `<div class="status-chips" style="margin-bottom:6px;">${sigBtns}</div>` : ''}
+            <details class="beginner-mods-drawer" ${activeModCount > 0 ? 'open' : ''}>
+              <summary>⚙️ Terrain, Cover &amp; Buffs <span class="muted">(Optional)</span>${activeModCount > 0 ? ` <span class="tag-pill">${activeModCount} Active</span>` : ''}</summary>
+              <div style="margin-top:8px;">${sitControls}</div>
+            </details>
+          </div>
+        `;
+      })()}
 
       ${appState.uiMode === 'full' && (unit.abilities || []).length ? `
         <div class="unit-subsec">
@@ -986,6 +1113,7 @@
           <button type="button" class="tab-btn ${tab === 'phases' ? 'active' : ''}" data-gd-tab="phases">2️⃣ The 4 Round Phases</button>
           <button type="button" class="tab-btn ${tab === 'combat' ? 'active' : ''}" data-gd-tab="combat">3️⃣ Three-Pool Dice</button>
           <button type="button" class="tab-btn ${tab === 'example' ? 'active' : ''}" data-gd-tab="example">4️⃣ Round-1 Playthrough</button>
+          <button type="button" class="tab-btn ${tab === 'races' ? 'active' : ''}" data-gd-tab="races">5️⃣ Pick a Race &amp; Cheat Sheet</button>
         </div>
         ${tab === 'setup' ? `
           <div class="guide-step">
@@ -1050,7 +1178,7 @@
               <li><strong>Damage, Shields &amp; Dynamic Supply:</strong> Multiply surviving dice by <strong>DMG</strong> (note: <code>PIERCE [Tag] (X)</code> upgrades weapon DMG to X against matching tags!). Protoss <strong>SHLD</strong> adds to the 1st model's HP until broken. Remove Visible models (or Priority 1→2→3 when Engaged) and immediately update the unit's <strong>Current Supply Value</strong>!</li>
             </ol>
           </div>
-        ` : `
+        ` : (tab === 'example' ? `
           <div class="guide-step">
             <h4>Worked Round-1 Example: Terran (Raynor) vs Zerg (Kerrigan)</h4>
             <p><strong>Mission:</strong> Supply Drop (5 Rounds · Starting Supply: 6 · +2 Supply/Round). Terran wins the 2D6 Roll-Off and holds the First Player Marker.</p>
@@ -1065,12 +1193,76 @@
               <button type="button" id="btnLoadWorkedExample" class="btn btn-sm btn-primary">⚔️ Play This Exact Marines vs Zerglings Duel in the HD-2D Arena!</button>
             </div>
           </div>
-        `))}
+        ` : `
+          <div class="guide-step">
+            <h4>🚀 Which Race Should I Pick First?</h4>
+            <div class="race-picker-grid">
+              <div class="race-guide-card faction-border-terran">
+                <h5>🛡️ Terran <span class="tag-pill">⭐ Easiest First Race</span></h5>
+                <p><strong>Playstyle:</strong> Versatile sci-fi gunline — durable Marines, Medics, and long-range Siege Tanks powered by <strong>Command Points</strong>.</p>
+                <p class="muted" style="font-size:12px;">Great if you love shooting tactics, combined arms &amp; iconic heroes like Jim Raynor and Nova.</p>
+                <div class="inline-controls" style="margin-top:6px;">
+                  <button type="button" class="btn btn-xs btn-primary" data-pick-race-army="Terran">🛡️ Load Terran Starter</button>
+                  <button type="button" class="btn btn-xs" data-pick-race-duel="marine|zergling">⚔️ Test in Arena</button>
+                </div>
+              </div>
+              <div class="race-guide-card faction-border-zerg">
+                <h5>🦠 Zerg <span class="tag-pill">⚡ Fast Swarm Rush</span></h5>
+                <p><strong>Playstyle:</strong> Relentless melee swarms, acid shooters, underground Burrow ambushes &amp; Queen evolutions powered by <strong>Biomass</strong>.</p>
+                <p class="muted" style="font-size:12px;">Great if you love overwhelming numbers, fast charges &amp; Sarah Kerrigan.</p>
+                <div class="inline-controls" style="margin-top:6px;">
+                  <button type="button" class="btn btn-xs btn-primary" data-pick-race-army="Zerg">🦠 Load Zerg Starter</button>
+                  <button type="button" class="btn btn-xs" data-pick-race-duel="zergling|marine">⚔️ Test in Arena</button>
+                </div>
+              </div>
+              <div class="race-guide-card faction-border-protoss">
+                <h5>💠 Protoss <span class="tag-pill">💎 Elite &amp; Fewest Models</span></h5>
+                <p><strong>Playstyle:</strong> High-tech warriors with rechargeable <strong>Plasma Shields</strong>, devastating Psi Blades &amp; Psionic Storms powered by <strong>Psionic Energy</strong>.</p>
+                <p class="muted" style="font-size:12px;">Great if you want tough, forgiving units and fewer miniatures to build &amp; paint!</p>
+                <div class="inline-controls" style="margin-top:6px;">
+                  <button type="button" class="btn btn-xs btn-primary" data-pick-race-army="Protoss">💠 Load Protoss Starter</button>
+                  <button type="button" class="btn btn-xs" data-pick-race-duel="zealot|hydralisk">⚔️ Test in Arena</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="guide-step">
+            <h4>📋 1-Minute Stat &amp; Weapon Symbol Cheat Sheet</h4>
+            <div class="cheat-grid">
+              <div><code>SHLD</code> <strong>Shield:</strong> Extra Protoss HP buffer on the 1st model until broken.</div>
+              <div><code>SPD</code> <strong>Speed:</strong> Move inches (e.g. <code>4/7</code> = 7" when 1 model is left).</div>
+              <div><code>ARM</code> <strong>Armour:</strong> Roll this or higher on D6 to block hits (lower = tougher!).</div>
+              <div><code>EVA</code> <strong>Evade:</strong> Bonus second save when granted by High Ground, Cover, or Abilities.</div>
+              <div><code>HP</code> <strong>Hit Points:</strong> Damage needed to remove 1 model from the squad.</div>
+              <div><code>SIZ</code> <strong>Size:</strong> Physical stature (1–5); Size 3+ grants High Ground cover.</div>
+              <div><code>RoA</code> <strong>Rate of Attack:</strong> How many D6 dice each model rolls to hit.</div>
+              <div><code>SURGE / S.DIE</code> <strong>Surge:</strong> Bonus dice that skip Armour when target matches the Surge Tag!</div>
+              <div><code>Supply</code> <strong>Dynamic Supply:</strong> Determines Reserves deployment &amp; shrinks as models die!</div>
+              <div><code>Base (mm)</code> <strong>Base Size:</strong> Official Archon Studio base diameter — all ranges are base-to-base!</div>
+            </div>
+          </div>
+        `)))}
       `;
 
       body.querySelectorAll('[data-gd-tab]').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.gdTab)));
       const startTour = body.querySelector('#btnStartLiveTour');
       if (startTour) startTour.addEventListener('click', () => { closeModal('guideModal'); tourIdx = 0; renderTourStep(); });
+      body.querySelectorAll('[data-pick-race-army]').forEach((b) => b.addEventListener('click', () => {
+        const fac = b.dataset.pickRaceArmy;
+        closeModal('guideModal');
+        if (root.SCTMG_ARMY_BUILDER && root.SCTMG_ARMY_BUILDER.loadStarterByFaction) {
+          root.SCTMG_ARMY_BUILDER.loadStarterByFaction(fac);
+        }
+        switchView('army');
+      }));
+      body.querySelectorAll('[data-pick-race-duel]').forEach((b) => b.addEventListener('click', () => {
+        const [idA, idB] = b.dataset.pickRaceDuel.split('|');
+        closeModal('guideModal');
+        appState.unitAId = idA; appState.unitBId = idB; appState.combatMode = 'duel';
+        appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+        switchView('arena');
+        recomputeAndRender(true);
+      }));
       const loadEx = body.querySelector('#btnLoadWorkedExample');
       if (loadEx) loadEx.addEventListener('click', () => {
         closeModal('guideModal');
@@ -1171,10 +1363,12 @@
     }));
 
     document.querySelectorAll('.vm-btn').forEach((b) => b.addEventListener('click', () => {
-      appState.uiMode = b.dataset.uiMode;
-      document.querySelectorAll('.vm-btn').forEach((x) => x.classList.toggle('active', x === b));
-      recomputeAndRender(false);
+      setUiMode(b.dataset.uiMode, false);
     }));
+    const unlockModes = document.getElementById('btnUnlockProModes');
+    if (unlockModes) unlockModes.addEventListener('click', () => setUiMode('full', false));
+    const unlockTabs = document.getElementById('btnUnlockProTabs');
+    if (unlockTabs) unlockTabs.addEventListener('click', () => setUiMode('full', false));
 
     document.querySelectorAll('#analyticsDeckTabs [data-deck]').forEach((b) => b.addEventListener('click', () => {
       appState.deckTab = b.dataset.deck;
@@ -1379,6 +1573,7 @@
     }
 
     wireGlobalEvents();
+    setUiMode(appState.uiMode, true);
     switchView(appState.view);
     recomputeAndRender(false);
 

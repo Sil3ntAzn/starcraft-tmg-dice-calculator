@@ -663,27 +663,39 @@
         subTab === 'catalog' ? renderFactionsCatalog() : (
           subTab === 'roster' ? renderRosterPrintView(val) : (
             subTab === 'audit' ? renderWholeArmyAudit() : `
+      <!-- BEGINNER 3-STEP ARMY GUIDE + 1-CLICK LEGAL STARTER LISTS -->
+      <div class="beginner-helper-strip">
+        <div class="beginner-helper-copy">
+          🌱 <strong>New to Army Building?</strong> <b>1)</b> Pick a Race &amp; Faction Card → <b>2)</b> Spend <em>Vespene Gas</em> on Tactical Cards to unlock extra slots → <b>3)</b> Spend <em>Minerals</em> on Units &amp; see cheapest real box prices!
+        </div>
+        <div class="inline-controls">
+          <button type="button" class="btn btn-xs btn-primary" data-ab-quick-starter="Terran">🛡️ Terran Starter</button>
+          <button type="button" class="btn btn-xs btn-primary" data-ab-quick-starter="Zerg">🦠 Zerg Starter</button>
+          <button type="button" class="btn btn-xs btn-primary" data-ab-quick-starter="Protoss">💠 Protoss Starter</button>
+        </div>
+      </div>
+
       <!-- RESOURCE & SLOT SUMMARY STRIP -->
       <div class="ab-metrics-grid">
-        <div class="metric-tile">
+        <div class="metric-tile" title="Spent on Units &amp; Card Upgrades (1,000 for Skirmish, 2,000 for Standard)">
           <span>💎 Minerals</span>
           <strong class="${val.mineralLimit && val.mineralsSpent > val.mineralLimit ? 'txt-danger' : ''}">${val.mineralsSpent}${val.mineralLimit ? ` / ${val.mineralLimit}` : ''}</strong>
         </div>
-        <div class="metric-tile">
+        <div class="metric-tile" title="10% of your Mineral Limit — spent on Tactical Cards that unlock extra Army Slots &amp; abilities">
           <span>🧪 Vespene Gas</span>
           <strong class="${val.gasLimit && val.gasSpent > val.gasLimit ? 'txt-danger' : ''}">${val.gasSpent}${val.gasLimit ? ` / ${val.gasLimit}` : ''}</strong>
         </div>
-        <div class="metric-tile">
+        <div class="metric-tile" title="Faction Resource gained per round to trigger active abilities &amp; cards">
           <span>${facMeta.icon} ${facMeta.resource}</span>
           <strong>+${val.resourceIncome} / Rd</strong>
         </div>
-        <div class="metric-tile">
+        <div class="metric-tile" title="Each Unit's Supply uses that many Slots of its role (Hero, Core, Elite, Support, Air)">
           <span>📦 Army Slots (${val.totalSlotsUsed}/${val.totalSlotsMax})</span>
           <div class="slot-pills">
             ${['Hero', 'Core', 'Elite', 'Support', 'Air'].map((k) => `<span class="slot-pill ${val.slotsUsed[k] > val.slotsMax[k] ? 'slot-over' : ''}">${k}: ${val.slotsUsed[k]}/${val.slotsMax[k]}</span>`).join('')}
           </div>
         </div>
-        <div class="metric-tile">
+        <div class="metric-tile" title="Track your physical miniature build &amp; painting progress!">
           <span>🎨 Battle Ready</span>
           <strong>${paintReadyCount} / ${activeArmy.units.length}</strong>
         </div>
@@ -908,6 +920,9 @@
     });
 
     container.querySelectorAll('[data-ab-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.abTab; render(); }));
+    container.querySelectorAll('[data-ab-quick-starter]').forEach((b) => b.addEventListener('click', () => {
+      loadStarterByFaction(b.dataset.abQuickStarter);
+    }));
     container.querySelectorAll('[data-ab-role]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abRole; render(); }));
     container.querySelectorAll('[data-ab-cat-filter]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.abCatFilter; render(); }));
 
@@ -992,6 +1007,19 @@
     return true;
   }
 
+  function loadStarterByFaction(faction) {
+    const st = getStarterLists().find((s) => String(s.faction || '').toLowerCase() === String(faction || '').toLowerCase());
+    if (!st) return false;
+    const built = buildFromStarter(st);
+    savedArmies.unshift(built);
+    activeArmy = built;
+    subTab = 'builder';
+    persist();
+    render();
+    if (callbacks.onToast) callbacks.onToast(`⚡ Loaded legal ${st.name} + ThriftHammer pricing!`);
+    return true;
+  }
+
   return {
     init,
     render,
@@ -1001,5 +1029,6 @@
     getActiveArmy,
     getAllSavedArmies,
     importArmyObject,
+    loadStarterByFaction,
   };
 }));

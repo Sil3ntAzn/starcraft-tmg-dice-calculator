@@ -414,6 +414,9 @@
           </div>
           <span class="muted">Synced from sc.starcraft-tmg.com Tools of War</span>
         </div>
+        <div class="beginner-helper-strip" style="margin:8px 0 0;">
+          🌱 <strong>Table Setup Tip:</strong> New players should start on a <strong>Skirmish (36"×36")</strong> table! Pick any official <strong>Mission</strong> and click <em>Send to Live Scoreboard</em> to auto-configure Rounds &amp; Supply Pool.
+        </div>
       </div>
       ${subTab === 'editor' ? renderEditor() : (
         subTab === 'missions' ? renderMissions() : (
