@@ -1979,12 +1979,14 @@ html[data-theme="light"] .kc-key-wipe { color: #e11d48; }
 .advisor-spend-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 4px 9px;
+  border-radius: 9px;
   background: rgba(250, 204, 21, 0.14);
   border: 1px solid rgba(250, 204, 21, 0.45);
   font-size: 11.5px;
+  line-height: 1.35;
 }
 .advisor-spend-pill em { font-style: normal; font-weight: 700; color: var(--good); }
 html[data-theme="light"] .advisor-spend-pill { background: rgba(245, 158, 11, 0.14); border-color: #d97706; color: #78350f; }
@@ -2035,14 +2037,37 @@ html[data-theme="light"] .advisor-spend-pill { background: rgba(245, 158, 11, 0.
 }
 .shop-chk-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 0;
+  gap: 8px;
+  padding: 5px 0;
   font-size: 12px;
   border-top: 1px solid var(--border);
 }
+.shop-chk-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  line-height: 1.35;
+}
+.shop-chk-label input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.shop-chk-row .btn { flex-shrink: 0; }
 .shop-chk-row.shop-done { opacity: 0.55; text-decoration: line-through; }
+
+@media (max-width: 540px) {
+  .col-hide-mob { display: none !important; }
+  .tcs-squad-table th, .tcs-squad-table td,
+  .cart-splitter-table th, .cart-splitter-table td {
+    padding: 5px 5px;
+    font-size: 11px;
+  }
+}
 
 .tcs-top-grid {
   display: flex;
@@ -2074,6 +2099,7 @@ html[data-theme="light"] .advisor-spend-pill { background: rgba(245, 158, 11, 0.
 .tcs-qr-col { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; }
 
 @media print {
+  .col-hide-mob { display: table-cell !important; }
   body.print-tokens-only .printable-datacards,
   body.print-tokens-only .tournament-cover-sheet { display: none !important; }
   body.print-full-packet .tournament-cover-sheet { page-break-after: always; break-after: page; }

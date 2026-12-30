@@ -580,6 +580,10 @@
         const role = (fx.tough || fx.dodge || fx.dmgReduction || fx.evadeCombat || fx.evadeModBonus)
           ? ((fx.precision || fx.critBonus || fx.antiEvade || fx.rangeBonus || fx.impactHitBonus || fx.grantImpact) ? 'both' : 'defense')
           : 'offense';
+        const requiredTags = [];
+        if (/\bMechanical\b/i.test(desc)) requiredTags.push('Mechanical');
+        if (/\bBiological\b/i.test(desc)) requiredTags.push('Biological');
+        if (/\bGround\s+Unit/i.test(desc)) requiredTags.push('Ground');
         out.push({
           id,
           cardId: card.id,
@@ -591,6 +595,7 @@
           summary: tags.join(' · '),
           description: desc,
           role,
+          requiredTags,
           fx,
         });
       }
@@ -2349,10 +2354,16 @@
     };
   }
 
+  function unitMatchesCardBoost(unit, cb) {
+    if (!unit || !cb || !Array.isArray(cb.requiredTags) || !cb.requiredTags.length) return true;
+    const uTags = new Set((unit.tags || []).map((t) => String(t).toLowerCase()));
+    return cb.requiredTags.every((req) => uTags.has(String(req).toLowerCase()));
+  }
+
   /**
    * "Best Play Right Now" Live Tactical Combat Advisor
-   * Evaluates Shoot Now vs Advance & Shoot vs Charge+Melee vs Shoot+Charge and ranks
-   * the #1 highest-impact CP/BM/PE Ability or Faction/Tactical Card spend using real Monte Carlo rolls!
+   * Evaluates Hold & Shoot vs Deploy Siege Mode vs Advance & Shoot vs Charge+Melee (+IMPACT)
+   * vs Shoot+Charge and ranks the #1 highest-impact legal Ability or Tactical Card spend!
    */
   function computeBestPlayAdvisor(attacker, defender, opts, trials) {
     if (!attacker || !defender) return null;
@@ -2367,6 +2378,7 @@
     const canMove = attacker.stats && attacker.stats.speedRaw !== '-' && !aO.siegeMode;
     const atkFlying = isFlyingUnit(attacker);
     const defFlying = isFlyingUnit(defender);
+    const hasSiegeWeapons = (attacker.weapons || []).some((w) => (w.effectsRaw || '').toUpperCase().includes('SIEGE MODE'));
 
     const rangedWeps = getEffectiveWeapons(attacker, aO.upgrades, 'assault', aO);
     const meleeWeps = getEffectiveWeapons(attacker, aO.upgrades, 'combat', aO);
@@ -2390,6 +2402,31 @@
           note: shootNowSim.funnel.avgSurgeBypass > 0
             ? `Avg ${shootNowSim.avgDamage} DMG (${shootNowSim.funnel.avgSurgeBypass} Surge bypass)`
             : `Avg ${shootNowSim.avgDamage} DMG · ${Math.round(shootNowSim.wipeProb * 100)}% wipe`,
+        });
+      }
+    }
+
+    // 1b. Deploy Siege Mode (when Siege Tank is undeployed and Siege Cannon outperforms Tank Mode!)
+    if (hasSiegeWeapons && !aO.siegeMode) {
+      const siegeSim = runMonteCarlo(attacker, defender, 'shooting', {
+        ...o,
+        distance: dist,
+        attackerOpts: { ...aO, siegeMode: true },
+      }, N);
+      const baseDmg = shootNowSim ? shootNowSim.avgDamage : 0;
+      if (siegeSim.avgDamage >= baseDmg + 0.4) {
+        actions.push({
+          id: 'deploy_siege',
+          kind: 'shooting',
+          applyDist: dist,
+          applyMode: 'shooting',
+          applySiege: true,
+          label: `💣 Deploy Siege Mode (${dist}")`,
+          effectiveDmg: siegeSim.avgDamage,
+          rawDmg: siegeSim.avgDamage,
+          avgKills: siegeSim.avgKills,
+          wipePct: Math.round(siegeSim.wipeProb * 100),
+          note: `Avg ${siegeSim.avgDamage} DMG with Shock Cannon · ${Math.round(siegeSim.wipeProb * 100)}% wipe`,
         });
       }
     }
@@ -2465,23 +2502,30 @@
     }
 
     actions.sort((a, b) => (b.effectiveDmg - a.effectiveDmg) || (b.wipePct - a.wipePct));
+    const maxRangedReach = rangedWeps.reduce((mx, w) => Math.max(mx, Number(w.rangeInches) || 0), 0);
+    const targetReachDist = (maxRangedReach > 0 && maxRangedReach < dist) ? Math.min(closerDist, maxRangedReach) : closerDist;
     const topAction = actions[0] || {
       id: 'reposition',
       kind: 'move',
-      applyDist: closerDist,
+      applyDist: targetReachDist,
       applyMode: rangedWeps.length ? 'shooting' : 'fighting',
-      label: canMove ? `🏃 Move / Run closer (${dist}" → ${closerDist}")` : '🛡️ Hold Position / Contest Objective',
+      label: canMove
+        ? (maxRangedReach > 0 ? `🏃 Advance into ${maxRangedReach}" Range (${dist}" → ${targetReachDist}")` : `🏃 Move / Run closer (${dist}" → ${closerDist}")`)
+        : '🛡️ Hold Position / Contest Objective',
       effectiveDmg: 0,
       rawDmg: 0,
       avgKills: 0,
       wipePct: 0,
-      note: 'Out of effective weapon & charge range right now — advance toward cover or Mission Marker.',
+      note: maxRangedReach > 0
+        ? `Out of ${maxRangedReach}" weapon range — advance closer to engage.`
+        : 'Out of effective weapon & charge range right now — advance toward cover or Mission Marker.',
     };
 
-    // Evaluate #1 Highest-ROI Offensive Resource Spend (Unit Active Ability or Faction/Tactical Card Boost)
+    // Evaluate #1 Highest-ROI Offensive Resource Spend (Unit Active Ability or TAG-MATCHED Faction/Tactical Card Boost!)
     const baseMode = topAction.applyMode === 'fighting' ? 'fighting' : (topAction.applyMode === 'both' ? 'both' : 'shooting');
     const baseDist = topAction.applyDist || dist;
-    const baseEval = runMonteCarlo(attacker, defender, baseMode, { ...o, distance: baseDist }, Math.min(350, N));
+    const evalAtkOpts = topAction.applySiege ? { ...aO, siegeMode: true } : aO;
+    const baseEval = runMonteCarlo(attacker, defender, baseMode, { ...o, distance: baseDist, attackerOpts: evalAtkOpts }, Math.min(350, N));
     const candidates = [];
 
     const unitActives = getUnitCombatActiveAbilities(attacker, aO.upgrades || []);
@@ -2490,7 +2534,7 @@
       if (ab.side === 'defense' || activeSet.has(ab.name.toLowerCase())) continue;
       const nextAct = [...(aO.activeAbilities || []), ab.name];
       const sim = runMonteCarlo(attacker, defender, baseMode, {
-        ...o, distance: baseDist, attackerOpts: { ...aO, activeAbilities: nextAct },
+        ...o, distance: baseDist, attackerOpts: { ...evalAtkOpts, activeAbilities: nextAct },
       }, Math.min(300, N));
       const dDmg = +(sim.avgDamage - baseEval.avgDamage).toFixed(2);
       const dWipe = Math.round((sim.wipeProb - baseEval.wipeProb) * 100);
@@ -2508,10 +2552,10 @@
     const cardBoosts = getCombatCardBoosts(attacker.faction);
     const cardSet = new Set(aO.cardBoosts || []);
     for (const cb of cardBoosts) {
-      if (cb.role === 'defense' || cardSet.has(cb.id)) continue;
+      if (cb.role === 'defense' || cardSet.has(cb.id) || !unitMatchesCardBoost(attacker, cb)) continue;
       const nextCards = [...(aO.cardBoosts || []), cb.id];
       const sim = runMonteCarlo(attacker, defender, baseMode, {
-        ...o, distance: baseDist, attackerOpts: { ...aO, cardBoosts: nextCards },
+        ...o, distance: baseDist, attackerOpts: { ...evalAtkOpts, cardBoosts: nextCards },
       }, Math.min(300, N));
       const dDmg = +(sim.avgDamage - baseEval.avgDamage).toFixed(2);
       const dWipe = Math.round((sim.wipeProb - baseEval.wipeProb) * 100);
@@ -2581,5 +2625,6 @@
     findBestCounters,
     runArmyClash,
     computeBestPlayAdvisor,
+    unitMatchesCardBoost,
   };
 }));

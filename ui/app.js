@@ -350,7 +350,7 @@
             ${adv.bestSpend ? `<span class="advisor-spend-pill">⚡ Top Spend: <b>${esc(adv.bestSpend.label)}</b> <em>+${adv.bestSpend.deltaDmg} DMG${adv.bestSpend.deltaWipe > 0 ? ` / +${adv.bestSpend.deltaWipe}% wipe` : ''}</em></span>` : ''}
           </div>
           <div class="inline-controls">
-            ${adv.topAction.applyDist && adv.topAction.applyDist !== appState.distance ? `<button type="button" class="btn btn-xs btn-primary" id="btnAdvisorApplyPlay" data-adv-dist="${adv.topAction.applyDist}" data-adv-mode="${esc(adv.topAction.applyMode)}">⚡ Apply (${adv.topAction.applyDist}")</button>` : ''}
+            ${adv.topAction.applySiege ? `<button type="button" class="btn btn-xs btn-primary" id="btnAdvisorApplyPlay" data-adv-dist="${adv.topAction.applyDist}" data-adv-mode="shooting" data-adv-siege="1">💣 Deploy Siege</button>` : (adv.topAction.applyDist && adv.topAction.applyDist !== appState.distance ? `<button type="button" class="btn btn-xs btn-primary" id="btnAdvisorApplyPlay" data-adv-dist="${adv.topAction.applyDist}" data-adv-mode="${esc(adv.topAction.applyMode)}">⚡ Apply (${adv.topAction.applyDist}")</button>` : '')}
             ${adv.bestSpend ? `<button type="button" class="btn btn-xs" id="btnAdvisorEquipSpend" data-spend-kind="${esc(adv.bestSpend.kind)}" data-spend-key="${esc(adv.bestSpend.key)}">+ Activate Buff</button>` : ''}
           </div>
         </div>` : ''}
@@ -361,7 +361,9 @@
     if (apBtn) apBtn.addEventListener('click', () => {
       const nextDist = Number(apBtn.dataset.advDist) || appState.distance;
       const nextMode = apBtn.dataset.advMode || appState.combatMode;
+      const deploySiege = apBtn.dataset.advSiege === '1';
       appState.distance = Math.max(1, Math.min(24, nextDist));
+      if (deploySiege) appState.aOpts.siegeMode = true;
       const sl = document.getElementById('rngCombatDist');
       const lbl = document.getElementById('lblCombatDist');
       if (sl) sl.value = String(appState.distance);
@@ -372,7 +374,7 @@
         document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === nextMode));
       }
       recomputeAndRender(true);
-      toast(`🧠 Applied recommended play (${appState.distance}" · ${appState.combatMode})!`);
+      toast(deploySiege ? `💣 Deployed Siege Mode at ${appState.distance}"!` : `🧠 Applied recommended play (${appState.distance}" · ${appState.combatMode})!`);
     });
     const spBtn = el.querySelector('#btnAdvisorEquipSpend');
     if (spBtn) spBtn.addEventListener('click', () => {

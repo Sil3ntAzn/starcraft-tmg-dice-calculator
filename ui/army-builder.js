@@ -1011,7 +1011,7 @@
     return `
       ${alertEval.hitCount > 0 ? `
         <div class="target-hit-banner" id="thTargetHitBanner">
-          <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
             <div>
               <strong>🎯 TARGET PRICE ALERT! ${alertEval.hitCount} tracked box${alertEval.hitCount === 1 ? '' : 'es'} hit your buy target:</strong>
               <div class="th-box-chips" style="margin-top:6px;">
@@ -1024,6 +1024,7 @@
                 `).join('')}
               </div>
             </div>
+            <button type="button" id="btnClearTargets" class="btn btn-xs">✕ Clear Targets</button>
           </div>
         </div>` : ''}
 
@@ -1036,16 +1037,16 @@
           </div>
           <div class="card-body table-scroll">
             <p class="muted" style="font-size:12px;margin-top:0;">Compare buying all unowned boxes for your active army from <strong>one single US store</strong> (saving multiple shipping fees!) vs splitting across individual lowest-price retailers:</p>
-            <table class="audit-table">
-              <thead><tr><th>US Retailer</th><th>Coverage</th><th>In Stock</th><th>Single-Store + Remainder</th><th>vs Split Lowest</th><th>Link</th></tr></thead>
+            <table class="audit-table cart-splitter-table">
+              <thead><tr><th>US Retailer</th><th>Coverage</th><th class="col-hide-mob">In Stock</th><th>Total</th><th>vs Split</th><th>Link</th></tr></thead>
               <tbody>
                 ${cartComp.stores.map((st, idx) => `
                   <tr class="${idx === 0 && st.fullCoverage ? 'heat-high' : ''}">
                     <td><strong>${idx === 0 && st.fullCoverage ? '🏆 ' : ''}${esc(st.retailer)}</strong></td>
-                    <td><span class="tag-pill">${st.coveredCount}/${st.totalNeeded} boxes${st.fullCoverage ? ' ✓ ALL' : ''}</span></td>
-                    <td>${st.inStockCount}/${st.totalNeeded}</td>
+                    <td><span class="tag-pill">${st.coveredCount}/${st.totalNeeded}${st.fullCoverage ? ' ✓' : ''}</span></td>
+                    <td class="col-hide-mob">${st.inStockCount}/${st.totalNeeded}</td>
                     <td><strong>$${st.combinedTotal.toFixed(2)}</strong></td>
-                    <td class="${st.deltaVsSplit <= 5 ? 'txt-good' : 'muted'}">${st.deltaVsSplit <= 0.01 ? '🔥 Best Match!' : `+$${st.deltaVsSplit.toFixed(2)}`}</td>
+                    <td class="${st.deltaVsSplit <= 5 ? 'txt-good' : 'muted'}">${st.deltaVsSplit <= 0.01 ? '🔥 Best' : `+$${st.deltaVsSplit.toFixed(2)}`}</td>
                     <td><a href="${esc(st.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">Shop ↗</a></td>
                   </tr>
                 `).join('')}
@@ -1053,9 +1054,12 @@
             </table>
             ${unownedBoxes.length ? `
               <div class="shop-checklist-box" style="margin-top:12px;">
-                <div class="inline-controls" style="justify-content:space-between;margin-bottom:6px;">
+                <div class="inline-controls" style="justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;">
                   <strong>🛒 Missing Boxes Shopping Checklist (${unownedBoxes.filter((b) => shopChecked[b.slug]).length}/${unownedBoxes.length} Checked Off)</strong>
-                  <span class="muted" style="font-size:11.5px;">Grouped by cheapest US retailer · Click any deal to open ThriftHammer</span>
+                  <div class="inline-controls">
+                    <span class="muted" style="font-size:11.5px;">Grouped by cheapest US store</span>
+                    ${unownedBoxes.some((b) => shopChecked[b.slug]) ? '<button type="button" id="btnClearShopChecked" class="btn btn-xs">↺ Reset</button>' : ''}
+                  </div>
                 </div>
                 <div class="shop-store-groups">
                   ${[...byCheapestStore.entries()].map(([store, items]) => `
@@ -1063,7 +1067,7 @@
                       <div class="shop-store-head"><strong>🏪 ${esc(store)}</strong> <span class="tag-pill">$${items.reduce((s, x) => s + x.price * x.qtyToBuy, 0).toFixed(2)}</span></div>
                       ${items.map((bx) => `
                         <div class="shop-chk-row ${shopChecked[bx.slug] ? 'shop-done' : ''}">
-                          <label class="inline-controls" style="cursor:pointer;flex:1;">
+                          <label class="shop-chk-label">
                             <input type="checkbox" data-shop-chk="${esc(bx.slug)}" ${shopChecked[bx.slug] ? 'checked' : ''} />
                             <span><strong>${bx.qtyToBuy}×</strong> ${esc(bx.boxName.replace(/^StarCraft\s+/i, ''))} — <b>$${(bx.price * bx.qtyToBuy).toFixed(2)}</b></span>
                           </label>
@@ -1577,8 +1581,8 @@
             ${qrSvg ? `<div class="tcs-qr-col"><div class="print-qr-box">${qrSvg}</div><div class="muted" style="font-size:10px;text-align:center;margin-top:4px;">Scan Seed QR</div></div>` : ''}
           </div>
           <div class="table-scroll" style="margin-top:10px;">
-            <table class="audit-table">
-              <thead><tr><th>Squad</th><th>Role</th><th>Models &amp; Base</th><th>Supply</th><th>Upgrades</th><th>Minerals</th></tr></thead>
+            <table class="audit-table tcs-squad-table">
+              <thead><tr><th>Squad</th><th class="col-hide-mob">Role</th><th>Models &amp; Base</th><th>Sup</th><th>Upgrades</th><th>Min</th></tr></thead>
               <tbody>
                 ${(a.units || []).map((row) => {
                   const u = findUnit(row.unitId);
@@ -1589,7 +1593,7 @@
                   const eqSet = new Set((row.upgrades || []).map((s) => s.toLowerCase()));
                   for (const w of (u.weaponUpgrades || [])) if (eqSet.has(w.name.toLowerCase())) uCost += (row.size === 'large' && w.costL > 0) ? w.costL : w.costS;
                   for (const ab of (u.abilityUpgrades || [])) if (eqSet.has(ab.name.toLowerCase())) uCost += (row.size === 'large' && ab.costL > 0) ? ab.costL : ab.costS;
-                  return `<tr><td><strong>${esc(u.name)}</strong></td><td>${esc(u.unitType)}</td><td>${tier.models}m · ⭕ ${esc(baseStr)}</td><td>${tier.supply}</td><td>${row.upgrades && row.upgrades.length ? esc(row.upgrades.join(', ')) : '<span class="muted">—</span>'}</td><td><strong>${uCost}</strong></td></tr>`;
+                  return `<tr><td><strong>${esc(u.name)}</strong></td><td class="col-hide-mob">${esc(u.unitType)}</td><td>${tier.models}m · ⭕ ${esc(baseStr)}</td><td>${tier.supply}</td><td>${row.upgrades && row.upgrades.length ? esc(row.upgrades.join(', ')) : '<span class="muted">—</span>'}</td><td><strong>${uCost}</strong></td></tr>`;
                 }).join('')}
               </tbody>
             </table>
@@ -2415,6 +2419,11 @@
     });
     on('btnAbPrintRoster', 'click', () => { window.print(); });
     on('btnAbPrintFullPacket', 'click', () => {
+      const pInp = container.querySelector('#abPlayerNameInp');
+      const eInp = container.querySelector('#abEventNameInp');
+      if (pInp) playerMeta.playerName = pInp.value;
+      if (eInp) playerMeta.eventName = eInp.value;
+      persist();
       showCoverSheet = true;
       showTokenPack = true;
       render();
@@ -2423,6 +2432,18 @@
         window.print();
         setTimeout(() => { if (typeof document !== 'undefined') document.body.classList.remove('print-full-packet'); }, 500);
       }, 120);
+    });
+    on('btnClearTargets', 'click', () => {
+      targetPrices = {};
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast('🎯 Cleared all Target Price alerts.');
+    });
+    on('btnClearShopChecked', 'click', () => {
+      shopChecked = {};
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast('↺ Reset shopping checklist.');
     });
     on('btnAbWishlistFilter', 'click', () => { priceWishlistOnly = !priceWishlistOnly; render(); });
     container.querySelectorAll('[data-th-target]').forEach((inp) => inp.addEventListener('change', () => {

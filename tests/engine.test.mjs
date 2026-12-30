@@ -1108,7 +1108,29 @@ test('v3.3.0 Live Combat Advisor compares Shoot vs Advance vs Charge (+IMPACT) a
   assert.ok(adv.actions.length >= 1);
   if (adv.bestSpend) {
     assert.ok(!String(adv.bestSpend.label).includes('undefined'), `Advisor bestSpend label must never include undefined, got: ${adv.bestSpend.label}`);
+    assert.ok(!/Vehicle Weapons|Pound 'em Flat/i.test(adv.bestSpend.label), `Advisor must never recommend Mechanical-only cards for Biological Marines, got: ${adv.bestSpend.label}`);
   }
+
+  // Siege Tank at 16" evaluates BOTH Advance+Twin Cannon AND Deploy Siege Mode (18" Shock Cannon) and filters out Biological-only cards!
+  const tank = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'siege_tank');
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  const tankAdv16 = ENGINE.computeBestPlayAdvisor(tank, stalker, {
+    attackerOpts: { size: 'small', modelsAlive: 1, upgrades: [], siegeMode: false },
+    defenderOpts: { size: 'small', modelsAlive: 2, upgrades: [] },
+    distance: 16,
+  }, 300);
+  assert.ok(tankAdv16.actions.some((a) => a.id === 'deploy_siege' && a.applySiege === true), 'Siege Tank at 16" must evaluate Deploy Siege Mode (18" Shock Cannon)');
+  assert.ok(tankAdv16.topAction.effectiveDmg > 0);
+  if (tankAdv16.bestSpend) {
+    assert.ok(!/Infantry Weapons|Let's Have a Blast/i.test(tankAdv16.bestSpend.label), `Advisor must never recommend Biological-only cards for Mechanical Siege Tank, got: ${tankAdv16.bestSpend.label}`);
+  }
+  // At 20" (beyond both 12" Twin & 18" Shock Cannon), Apply dist must snap inside 12" Twin Cannon range (not 13" out of range!)
+  const tankAdv20 = ENGINE.computeBestPlayAdvisor(tank, stalker, {
+    attackerOpts: { size: 'small', modelsAlive: 1, upgrades: [], siegeMode: false },
+    defenderOpts: { size: 'small', modelsAlive: 2, upgrades: [] },
+    distance: 20,
+  }, 200);
+  assert.equal(tankAdv20.topAction.applyDist, 12, 'Siege Tank at 20" Apply distance should reach 12" Twin Cannon range');
 
   const flyAdv = ENGINE.computeBestPlayAdvisor(zergling, raven, {
     attackerOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
