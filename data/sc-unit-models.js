@@ -121,7 +121,7 @@
     };
   }
 
-  const SPRITE_VERSION = '6';
+  const SPRITE_VERSION = '7';
 
   function getSpritePath(unitOrId, opts) {
     const p = getModelMeta(unitOrId, opts).sprite;
