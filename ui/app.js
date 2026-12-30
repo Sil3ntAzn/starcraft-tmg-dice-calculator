@@ -269,6 +269,9 @@
       root.SCTMG_ARENA.loadDuel(uA, uB, lastDuel, aO, bO, autoPlayDuel);
       root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
       root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
+      if (root.SCTMG_ARENA.renderBattleHistory) {
+        root.SCTMG_ARENA.renderBattleHistory(document.getElementById('arenaBattleHistory'), toast);
+      }
     }
     const hasSteps = Boolean(lastDuel && Array.isArray(lastDuel.steps) && lastDuel.steps.length > 0);
     ['btnArenaPlay', 'btnArenaStep', 'btnArenaReplay', 'btnArenaSkip', 'btnExportArenaVideo'].forEach((id) => {
@@ -3063,6 +3066,9 @@
           if (playBtn) playBtn.textContent = pb.playing ? '⏸ Pause' : '▶ Play';
           root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
           root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
+          if (root.SCTMG_ARENA.renderBattleHistory) {
+            root.SCTMG_ARENA.renderBattleHistory(document.getElementById('arenaBattleHistory'), toast);
+          }
         },
         onDistanceChange: (newDist) => {
           appState.distance = Math.max(1, Math.min(24, Number(newDist) || 1));

@@ -105,6 +105,10 @@
   const spriteCache = new Map();
   let onStepChange = null;
   let onDistanceChange = null;
+  let showAllHistorySteps = false;
+  let historyDrawerOpen = true;
+  let recentDuels = []; // Up to 8 completed battles in this session for instant re-inspection
+  let lastRecordedDuelRef = null;
   let distanceInches = 10;
   let dragSide = null;
   let hoverSide = null;
@@ -651,6 +655,63 @@
     flashAlpha = isHeavy ? 0.22 : 0.12;
   }
 
+  function recordCompletedDuel() {
+    if (!duel || !duel.steps || !duel.steps.length || !unitA || !unitB) return;
+    if (duel === lastRecordedDuelRef) return;
+    lastRecordedDuelRef = duel;
+    const winName = duel.winner === 'A' ? unitA.name : (duel.winner === 'B' ? unitB.name : 'Draw / Unfinished');
+    recentDuels.unshift({
+      id: 'd-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      unitA,
+      unitB,
+      aOpts: { ...aOpts },
+      bOpts: { ...bOpts },
+      distance: distanceInches,
+      duel,
+      summary: `${unitA.name} vs ${unitB.name} (${distanceInches}" · ${duel.steps.length} steps → ${winName})`,
+    });
+    if (recentDuels.length > 8) recentDuels.length = 8;
+  }
+
+  function goToStep(targetIdx) {
+    if (!duel || !duel.steps || !duel.steps.length) return;
+    const idx = Math.max(-1, Math.min(duel.steps.length - 1, Math.floor(Number(targetIdx))));
+    playing = false;
+    stepIdx = idx;
+    chargeAnim = null;
+    // Reconstruct physical battlefield distance & charge offset up to targetIdx
+    chargeProgressA = duel.mode === 'fighting' ? 0.5 : 0;
+    chargeProgressB = duel.mode === 'fighting' ? 0.5 : 0;
+    liveDist = duel.mode === 'fighting' ? 1 : distanceInches;
+    const startD = Math.max(1, Number(distanceInches) || 10);
+    for (let i = 0; i <= idx; i++) {
+      const s = duel.steps[i];
+      if (!s) continue;
+      if (s.phase === 'charge' && s.chargeInfo) {
+        const ci = s.chargeInfo;
+        const stepStartD = Math.max(1, Number(ci.startDist != null ? ci.startDist : liveDist));
+        const endD = Math.max(1, Number(ci.endDist != null ? ci.endDist : (s.distanceAfter || 1)));
+        const deltaFrac = startD > 1 ? Math.max(0, Math.min(1, (stepStartD - endD) / Math.max(1, startD - 1))) : 1;
+        if (s.attackerSide === 'A') {
+          chargeProgressA = ci.succeeded ? Math.max(chargeProgressA, 1 - chargeProgressB) : Math.min(1 - chargeProgressB, chargeProgressA + deltaFrac);
+        } else {
+          chargeProgressB = ci.succeeded ? Math.max(chargeProgressB, 1 - chargeProgressA) : Math.min(1 - chargeProgressA, chargeProgressB + deltaFrac);
+        }
+        liveDist = endD;
+      } else if (s.engaged) {
+        liveDist = 1;
+        if (chargeProgressA + chargeProgressB < 0.95) {
+          if (s.attackerSide === 'B') chargeProgressB = 1 - chargeProgressA;
+          else chargeProgressA = 1 - chargeProgressB;
+        }
+      } else if (s.distanceAfter != null) {
+        liveDist = s.distanceAfter;
+      }
+    }
+    if (onStepChange) onStepChange(getPlaybackState());
+  }
+
   function advanceStep() {
     if (!duel || !duel.steps.length) { playing = false; return; }
     if (stepIdx < duel.steps.length - 1) {
@@ -658,6 +719,7 @@
       triggerStepVfx(duel.steps[stepIdx]);
       if (stepIdx === duel.steps.length - 1) {
         playing = false;
+        recordCompletedDuel();
         if (root.SCTMG_SFX) {
           root.SCTMG_SFX.playVictory();
           const winFac = duel.winner === 'B' ? (unitB && unitB.faction) : (unitA && unitA.faction);
@@ -694,6 +756,7 @@
     playing = false;
     stepIdx = duel.steps.length - 1;
     chargeAnim = null;
+    recordCompletedDuel();
     if (stepIdx >= 0) {
       const lastSt = duel.steps[stepIdx];
       if (lastSt && lastSt.engaged) {
@@ -1700,6 +1763,245 @@
     `;
   }
 
+  function ordinalLabel(n) {
+    const num = Number(n) || 1;
+    const mod100 = num % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+    const mod10 = num % 10;
+    if (mod10 === 1) return `${num}st`;
+    if (mod10 === 2) return `${num}nd`;
+    if (mod10 === 3) return `${num}rd`;
+    return `${num}th`;
+  }
+
+  function describeStepPhase(step) {
+    if (!step) return { icon: '⚔️', label: 'Combat', cls: 'bh-ph-combat' };
+    if (step.phase === 'charge') return { icon: '⚡', label: 'Charge Roll', cls: 'bh-ph-charge' };
+    if (step.phase === 'impact' || (step.batch && step.batch.isImpact)) return { icon: '💥', label: 'Charge IMPACT', cls: 'bh-ph-impact' };
+    if (step.batch && step.batch.isAbilityStrike) return { icon: '✨', label: 'Special Ability', cls: 'bh-ph-ability' };
+    if (step.phase === 'combat') return { icon: '🗡️', label: 'Close Combat', cls: 'bh-ph-combat' };
+    return { icon: '🎯', label: 'Ranged Assault', cls: 'bh-ph-assault' };
+  }
+
+  function formatRollHistoryText(duelObj, uA, uB) {
+    const d = duelObj || duel;
+    const aU = uA || unitA;
+    const bU = uB || unitB;
+    if (!d || !Array.isArray(d.steps) || !aU || !bU) return '';
+    const lines = [
+      `📜 StarCraft TMG Battle & Dice Roll History`,
+      `Matchup: ${aU.name} (Unit A) vs ${bU.name} (Unit B) · Mode: ${d.mode || 'duel'} · Start Dist: ${distanceInches}" · First Attacker: Unit ${d.firstStrike || 'A'}`,
+      `Turn Sequence: 1st Ranged Assault -> 2nd Charge Roll -> 3rd Charge IMPACT -> 4th Close Combat Melee -> Special Abilities`,
+      '',
+    ];
+    d.steps.forEach((s, idx) => {
+      const atk = s.attackerSide === 'A' ? aU.name : bU.name;
+      const def = s.defenderSide === 'A' ? aU.name : bU.name;
+      const ph = describeStepPhase(s);
+      const ord = ordinalLabel(idx + 1);
+      if (s.phase === 'charge' && s.chargeInfo) {
+        const ci = s.chargeInfo;
+        const dTxt = ci.is2D6High ? `2D6[${(ci.diceRolled || []).join(',')}]->${ci.dieUsed}` : `1D6[${ci.dieUsed}]`;
+        lines.push(`${ord} [Rd ${s.round} · ${ph.label}] ${atk} -> ${s.weaponName}: SPD ${ci.speed}" + ${dTxt}${ci.bonus ? ` + ${ci.bonus}" Leap` : ''} + 1" ER = ${ci.totalReach}" (${ci.startDist}" -> ${ci.endDist}"${ci.succeeded ? ' ENGAGED!' : ''})`);
+        return;
+      }
+      const b = s.batch || {};
+      const out = b.outcome || {};
+      const hRolls = (b.hitRolls || []).map((r) => r.val).join(',');
+      const aRolls = (b.armorRolls || []).map((r) => r.val).join(',');
+      const eRolls = (b.evadeRolls || []).map((r) => r.val).join(',');
+      const parts = [];
+      if (hRolls) parts.push(`Hit[${hRolls}] -> ${b.hits} hits${b.precisionSaved ? ` (+${b.precisionSaved} Prec)` : ''}`);
+      else if (b.hits > 0) parts.push(`${b.hits} auto hits`);
+      if (b.bypassCount > 0) parts.push(`Surge/Crit bypassed ${b.bypassCount}`);
+      if (aRolls) parts.push(`Armour[${aRolls}] -> ${b.armorSaved || 0} saved${b.toughSaved ? ` (+${b.toughSaved} Tough)` : ''}`);
+      if (eRolls) parts.push(`Evade[${eRolls}] -> ${b.evadeSaved || 0} evaded`);
+      parts.push(`Result: ${out.damageDealt || 0} DMG, ${out.kills || 0} slain${out.shieldBroken ? ', Shield Broken' : ''}${out.supplyLost > 0 ? `, -${out.supplyLost} Supply` : ''}`);
+      lines.push(`${ord} [Rd ${s.round} · ${ph.label}] ${atk} used ${s.weaponName} vs ${def}: ${parts.join(' | ')} (Remaining: ${aU.name} ${s.stateA.modelsAlive}/${s.stateA.modelsMax}m, ${bU.name} ${s.stateB.modelsAlive}/${s.stateB.modelsMax}m)`);
+    });
+    const winTxt = d.winner === 'A' ? `${aU.name} (Unit A)` : (d.winner === 'B' ? `${bU.name} (Unit B)` : 'Unresolved / Both Surviving');
+    lines.push('', `🏆 Outcome: ${winTxt}`);
+    return lines.join('\n');
+  }
+
+  /**
+   * Renders the chronological Step-by-Step Battle Sequence & Dice Roll History Log
+   * so beginners clearly see what happened FIRST, what weapon/ability was used, and every die rolled!
+   */
+  function renderBattleHistory(containerEl, onToast) {
+    if (!containerEl || !duel || !unitA || !unitB) return;
+    const steps = Array.isArray(duel.steps) ? duel.steps : [];
+    const total = steps.length;
+    const finished = stepIdx >= total - 1 && total > 0;
+    const showingAll = showAllHistorySteps || finished;
+    const visibleSteps = showingAll ? steps : (stepIdx >= 0 ? steps.slice(0, stepIdx + 1) : []);
+
+    const fmtCompactDice = (rolls, kind) => {
+      if (!rolls || !rolls.length) return '';
+      const slice = rolls.slice(0, 14);
+      const more = rolls.length > 14 ? `<span class="muted">+${rolls.length - 14}</span>` : '';
+      return slice.map((r) => {
+        let cls = 'bh-die-miss';
+        if (kind === 'hit') cls = r.salvaged ? 'bh-die-prec' : (r.ok ? 'bh-die-hit' : 'bh-die-miss');
+        else if (kind === 'armor') cls = r.toughSaved ? 'bh-die-tough' : (r.saved ? 'bh-die-save' : 'bh-die-fail');
+        else if (kind === 'evade') cls = r.saved ? 'bh-die-evade' : 'bh-die-fail';
+        return `<span class="bh-die ${cls}">${r.val}</span>`;
+      }).join('') + more;
+    };
+
+    const renderRow = (s, idx) => {
+      const atk = s.attackerSide === 'A' ? unitA : unitB;
+      const def = s.defenderSide === 'A' ? unitA : unitB;
+      const ph = describeStepPhase(s);
+      const isCur = idx === stepIdx;
+      const isPending = idx > stepIdx;
+      const ord = ordinalLabel(idx + 1);
+
+      let rollDetailsHtml = '';
+      let outcomeBadge = '';
+      if (s.phase === 'charge' && s.chargeInfo) {
+        const ci = s.chargeInfo;
+        const dieStr = ci.is2D6High
+          ? `2D6[${(ci.diceRolled || []).join(',')}]→<strong>${ci.dieUsed}</strong>`
+          : `1D6[<strong>${ci.dieUsed}</strong>]`;
+        rollDetailsHtml = `
+          <span class="bh-chip">🎲 SPD ${ci.speed}" + ${dieStr}${ci.bonus ? ` + ${ci.bonus}" Leap` : ''} + 1" ER = <strong>${ci.totalReach}"</strong></span>
+          <span class="bh-chip">📏 ${ci.startDist}" → <strong>${ci.endDist}"</strong></span>
+        `;
+        outcomeBadge = ci.succeeded
+          ? `<span class="bh-outcome bh-out-charge">⚡ ENGAGED (1")</span>`
+          : `<span class="bh-outcome bh-out-neutral">💨 Closed to ${ci.endDist}"</span>`;
+      } else {
+        const b = s.batch || {};
+        const out = b.outcome || {};
+        const chips = [];
+        if (b.hitRolls && b.hitRolls.length) {
+          chips.push(`<span class="bh-chip"><strong>1. Hit:</strong> ${fmtCompactDice(b.hitRolls, 'hit')} <em>(${b.hits}/${b.hitRolls.length}${b.precisionSaved ? ` · +${b.precisionSaved} Prec` : ''})</em></span>`);
+        } else if (b.hits > 0) {
+          chips.push(`<span class="bh-chip"><strong>1. Auto Hits:</strong> <strong>${b.hits}</strong></span>`);
+        }
+        if (b.bypassCount > 0) {
+          const sLbl = b.surgeRoll && b.surgeRoll.matched ? `Surge ${b.surgeRoll.expr}=${b.surgeRoll.rolled}` : 'Crit/Ability';
+          chips.push(`<span class="bh-chip bh-chip-surge">⚡ ${escHtml(sLbl)} → <strong>${b.bypassCount}</strong> skip Armour</span>`);
+        }
+        if (b.armorRolls && b.armorRolls.length) {
+          chips.push(`<span class="bh-chip"><strong>2. Armour:</strong> ${fmtCompactDice(b.armorRolls, 'armor')} <em>(${b.armorSaved || 0} saved${b.toughSaved ? ` · +${b.toughSaved} Tough` : ''})</em></span>`);
+        }
+        if (b.evadeRolls && b.evadeRolls.length) {
+          chips.push(`<span class="bh-chip"><strong>3. Evade:</strong> ${fmtCompactDice(b.evadeRolls, 'evade')} <em>(${b.evadeSaved || 0} evaded)</em></span>`);
+        }
+        rollDetailsHtml = chips.join('');
+        outcomeBadge = out.damageDealt > 0
+          ? `<span class="bh-outcome ${out.wiped ? 'bh-out-wipe' : 'bh-out-dmg'}">${out.damageDealt} DMG${out.kills > 0 ? ` · ${out.kills} Slain` : ''}${out.shieldBroken ? ' · 💠 Shld Break' : ''}${out.supplyLost > 0 ? ` · -${out.supplyLost} Sup` : ''}${out.wiped ? ' · ☠️ WIPED' : ''}</span>`
+          : `<span class="bh-outcome bh-out-neutral">0 DMG (Blocked)</span>`;
+      }
+
+      return `
+        <button type="button" class="bh-row ${isCur ? 'bh-row-active' : ''} ${isPending ? 'bh-row-pending' : ''}" data-bh-step="${idx}" title="Click to inspect Step ${idx + 1} in the Dice Console &amp; Arena">
+          <div class="bh-row-top">
+            <div class="bh-row-left">
+              <span class="bh-ord">${ord}</span>
+              <span class="bh-round">Rd ${s.round}</span>
+              <span class="bh-phase-pill ${ph.cls}">${ph.icon} ${ph.label}</span>
+              <span class="bh-who"><strong>${escHtml(atk.name)}</strong> <span class="muted">(${s.attackerSide})</span> used <em class="txt-accent">${escHtml(s.weaponName)}</em> → <strong>${escHtml(def.name)}</strong></span>
+            </div>
+            <div class="bh-row-right">
+              ${outcomeBadge}
+              <span class="bh-state-mini">${escHtml(unitA.name.split(' ')[0])} ${s.stateA.modelsAlive}/${s.stateA.modelsMax}m · ${escHtml(unitB.name.split(' ')[0])} ${s.stateB.modelsAlive}/${s.stateB.modelsMax}m</span>
+            </div>
+          </div>
+          ${rollDetailsHtml ? `<div class="bh-dice-row">${rollDetailsHtml}</div>` : ''}
+        </button>
+      `;
+    };
+
+    const orderBanner = `
+      <div class="bh-order-bar">
+        <strong>🧭 What Happens First:</strong>
+        <span><b>1st</b> 🎯 Ranged Assault</span> →
+        <span><b>2nd</b> ⚡ Charge Roll</span> →
+        <span><b>3rd</b> 💥 IMPACT Hits</span> →
+        <span><b>4th</b> 🗡️ Close Combat Melee</span> →
+        <span><b>5th</b> ✨ Special Abilities</span>
+      </div>
+    `;
+
+    containerEl.innerHTML = `
+      <details class="bh-drawer" ${historyDrawerOpen ? 'open' : ''}>
+        <summary class="bh-summary-bar">
+          <div class="bh-sum-left">
+            <strong>📜 Battle Sequence &amp; Dice Roll History</strong>
+            <span class="tag-pill">${stepIdx >= 0 ? `Revealed ${Math.min(total, stepIdx + 1)} / ${total}` : `${total} Ready Step${total === 1 ? '' : 's'}`}</span>
+            <span class="muted" style="font-size:11.5px;">Click any step to inspect its exact dice &amp; battlefield position</span>
+          </div>
+          <div class="inline-controls bh-sum-actions">
+            ${total > 0 ? `<button type="button" class="btn btn-xs ${showingAll ? 'btn-primary' : ''}" id="btnBhToggleAll">${showingAll ? `👁️ Showing All ${total}` : `👁️ Show All ${total} Steps`}</button>` : ''}
+            ${total > 0 ? `<button type="button" class="btn btn-xs" id="btnBhCopyLog" title="Copy the complete chronological weapon &amp; dice roll log">📋 Copy Roll Log</button>` : ''}
+          </div>
+        </summary>
+        ${orderBanner}
+        ${visibleSteps.length ? `
+          <div class="bh-list" id="bhStepsList">
+            ${visibleSteps.map((s, idx) => renderRow(s, idx)).join('')}
+          </div>
+        ` : `
+          <div class="bh-empty muted">
+            ${total > 0
+              ? `Press <strong>▶ Play</strong> or <strong>⏭ Step</strong> above to roll step-by-step in order — or tap <strong>👁️ Show All ${total} Steps</strong> to preview the complete chronological sequence &amp; weapons used.`
+              : 'No attacks occurred at this distance/mode. Move units closer or change Combat Mode to generate a roll history.'}
+          </div>
+        `}
+        ${recentDuels.length ? `
+          <div class="bh-recent-bar">
+            <span class="muted" style="font-size:11px;font-weight:700;">🕘 Recent Battles (${recentDuels.length}):</span>
+            ${recentDuels.map((rec, i) => `<button type="button" class="btn btn-xs bh-recent-pill ${rec.duel === duel ? 'active' : ''}" data-bh-recent="${i}" title="Reload this completed battle's full step-by-step dice history">${escHtml(rec.time)} · ${escHtml(rec.summary)}</button>`).join('')}
+            <button type="button" class="btn btn-xs" id="btnBhClearRecent" title="Clear recent battles history">✕ Clear</button>
+          </div>
+        ` : ''}
+      </details>
+    `;
+
+    // Bind interactive history controls
+    const drawerEl = containerEl.querySelector('.bh-drawer');
+    if (drawerEl) drawerEl.addEventListener('toggle', () => { historyDrawerOpen = Boolean(drawerEl.open); });
+    const activeRow = containerEl.querySelector('.bh-row-active');
+    if (activeRow && typeof activeRow.scrollIntoView === 'function') {
+      try { activeRow.scrollIntoView({ block: 'nearest' }); } catch { /* ignore */ }
+    }
+    const stopProp = (fn) => (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); };
+    const tgl = containerEl.querySelector('#btnBhToggleAll');
+    if (tgl) tgl.addEventListener('click', stopProp(() => {
+      showAllHistorySteps = !showAllHistorySteps;
+      renderBattleHistory(containerEl, onToast);
+    }));
+    const cp = containerEl.querySelector('#btnBhCopyLog');
+    if (cp) cp.addEventListener('click', stopProp(() => {
+      const txt = formatRollHistoryText(duel, unitA, unitB);
+      if (typeof navigator !== 'undefined' && navigator.clipboard && txt) {
+        navigator.clipboard.writeText(txt).catch(() => {});
+      }
+      if (onToast) onToast('📋 Copied complete step-by-step Battle & Dice Roll History!');
+    }));
+    containerEl.querySelectorAll('[data-bh-step]').forEach((btn) => btn.addEventListener('click', () => {
+      goToStep(Number(btn.dataset.bhStep));
+    }));
+    containerEl.querySelectorAll('[data-bh-recent]').forEach((btn) => btn.addEventListener('click', () => {
+      const rec = recentDuels[Number(btn.dataset.bhRecent)];
+      if (!rec) return;
+      distanceInches = rec.distance;
+      loadDuel(rec.unitA, rec.unitB, rec.duel, rec.aOpts, rec.bOpts, false);
+      showAllHistorySteps = true;
+      goToStep(rec.duel.steps.length - 1);
+      if (onToast) onToast(`🕘 Reloaded battle log: ${rec.unitA.name} vs ${rec.unitB.name}`);
+    }));
+    const clr = containerEl.querySelector('#btnBhClearRecent');
+    if (clr) clr.addEventListener('click', () => {
+      recentDuels = [];
+      lastRecordedDuelRef = null;
+      renderBattleHistory(containerEl, onToast);
+    });
+  }
+
   let activeVideoRecorder = null;
 
   function canRecordReplayVideo() {
@@ -1814,11 +2116,15 @@
     loadDuel,
     togglePlay,
     advanceStep,
+    goToStep,
     replay,
     skipToEnd,
     getPlaybackState,
     renderWoundsHud,
     renderDiceConsole,
+    renderBattleHistory,
+    formatRollHistoryText,
+    getRecentDuels: () => recentDuels.slice(),
     canRecordReplayVideo,
     recordReplayVideo,
   };

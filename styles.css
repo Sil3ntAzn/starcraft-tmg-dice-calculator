@@ -2503,3 +2503,104 @@ html[data-theme="light"] .auto-passive-pill {
 }
 .ab-def-chip { border-color: rgba(56, 189, 248, 0.45); }
 .ab-chg-chip { border-color: rgba(250, 204, 21, 0.45); }
+
+/* ==================== v5.3.0: BATTLE SEQUENCE & DICE ROLL HISTORY ==================== */
+.arena-battle-history {
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
+  padding: 8px 12px;
+}
+.bh-drawer { width: 100%; }
+.bh-summary-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  cursor: pointer; list-style: none; padding: 2px 0;
+}
+.bh-summary-bar::-webkit-details-marker { display: none; }
+.bh-sum-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.bh-order-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-top: 7px; padding: 5px 9px; border-radius: 7px; font-size: 11px;
+  background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.24); color: var(--muted);
+}
+.bh-order-bar strong, .bh-order-bar b { color: var(--text); }
+.bh-list {
+  display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+  max-height: 280px; overflow-y: auto; padding-right: 2px;
+}
+.bh-row {
+  display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left;
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.bh-row:hover { border-color: var(--primary); }
+.bh-row-active {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.09);
+}
+.bh-row-pending { opacity: 0.72; border-style: dashed; }
+.bh-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bh-row-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.bh-row-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bh-ord {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 30px;
+  padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 900; font-family: var(--font-mono);
+  background: var(--primary); color: #fff;
+}
+.bh-round {
+  font-size: 10.5px; font-weight: 800; font-family: var(--font-mono); color: var(--muted);
+}
+.bh-phase-pill {
+  padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+  border: 1px solid var(--border); background: var(--bg-soft); color: var(--text);
+}
+.bh-ph-assault { border-color: rgba(56, 189, 248, 0.5); color: #38bdf8; }
+.bh-ph-charge { border-color: rgba(250, 204, 21, 0.55); color: #facc15; }
+.bh-ph-impact { border-color: rgba(249, 115, 22, 0.55); color: #fb923c; }
+.bh-ph-combat { border-color: rgba(244, 63, 94, 0.5); color: #fb7185; }
+.bh-ph-ability { border-color: rgba(192, 132, 252, 0.55); color: #c084fc; }
+.bh-outcome {
+  padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; font-family: var(--font-mono);
+}
+.bh-out-dmg { background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.4); }
+.bh-out-wipe { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+.bh-out-charge { background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.5); }
+.bh-out-neutral { background: var(--bg-soft); color: var(--muted); border: 1px solid var(--border); }
+.bh-state-mini { font-size: 10.5px; font-family: var(--font-mono); color: var(--muted); }
+.bh-dice-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.bh-chip {
+  display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap;
+  padding: 2px 6px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--border);
+}
+.bh-chip-surge { border-color: rgba(250, 204, 21, 0.5); background: rgba(250, 204, 21, 0.12); }
+.bh-die {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; border-radius: 4px; font-size: 10.5px; font-weight: 900; font-family: var(--font-mono);
+}
+.bh-die-hit { background: rgba(34, 197, 94, 0.25); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.55); }
+.bh-die-prec { background: rgba(56, 189, 248, 0.25); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.55); }
+.bh-die-save { background: rgba(234, 179, 8, 0.24); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.55); }
+.bh-die-tough { background: rgba(168, 85, 247, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.55); }
+.bh-die-evade { background: rgba(6, 182, 212, 0.24); color: #67e8f9; border: 1px solid rgba(6, 182, 212, 0.55); }
+.bh-die-miss, .bh-die-fail { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+.bh-empty { padding: 8px 4px; font-size: 12px; }
+.bh-recent-bar {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border);
+}
+.bh-recent-pill.active { border-color: var(--primary); color: var(--primary); }
+html[data-theme="light"] .bh-ph-assault { color: #0369a1; }
+html[data-theme="light"] .bh-ph-charge { color: #a16207; }
+html[data-theme="light"] .bh-ph-impact { color: #c2410c; }
+html[data-theme="light"] .bh-ph-combat { color: #be123c; }
+html[data-theme="light"] .bh-ph-ability { color: #7e22ce; }
+html[data-theme="light"] .bh-out-dmg { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+html[data-theme="light"] .bh-out-wipe { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+html[data-theme="light"] .bh-out-charge { background: #fef9c3; color: #854d0e; border-color: #fde047; }
+html[data-theme="light"] .bh-die-hit { background: #dcfce7; color: #166534; }
+html[data-theme="light"] .bh-die-prec { background: #e0f2fe; color: #075985; }
+html[data-theme="light"] .bh-die-save { background: #fef9c3; color: #854d0e; }
+html[data-theme="light"] .bh-die-tough { background: #f3e8ff; color: #6b21a8; }
+html[data-theme="light"] .bh-die-evade { background: #cffafe; color: #155e75; }
+html[data-theme="light"] .bh-die-miss, html[data-theme="light"] .bh-die-fail { background: #fee2e2; color: #991b1b; }

@@ -1862,4 +1862,29 @@ test('v5.2.0 Official Combat Abilities (Passives, Reactions & Bonus Strikes) acc
   assert.ok(coveredUnits >= 45, `Expected >=45 official units with active/passive combat abilities wired into sim, got ${coveredUnits}`);
 });
 
+test('v5.3.0 Battle Sequence & Dice Roll History tracks step order, weapons, dice pips, goToStep & Recent Battles', () => {
+  const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const duel = ENGINE.runFullDuel(marine, zealot, 'both', { distance: 10, firstStrike: 'A' });
+  assert.ok(duel.steps.length >= 2, 'Marine Assault+Charge+Melee should emit multiple chronological steps');
+
+  ARENA.setDistance(10);
+  ARENA.loadDuel(marine, zealot, duel, { size: 'small', modelsAlive: 6 }, { size: 'small', modelsAlive: 3 }, false);
+  ARENA.skipToEnd();
+
+  const histStub = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  ARENA.renderBattleHistory(histStub);
+  assert.ok(histStub.innerHTML.includes('What Happens First'), 'History must include What Happens First turn sequence guide');
+  assert.ok(histStub.innerHTML.includes('1st') && histStub.innerHTML.includes('2nd'), 'History must label chronological step order (1st, 2nd, ...)');
+  const rifleName = marine.weapons[0].name;
+  assert.ok(histStub.innerHTML.includes(rifleName) && histStub.innerHTML.includes('Charge'), `History must show exact weapon (${rifleName}) & charge step used`);
+  assert.ok(histStub.innerHTML.includes('Recent Battles'), 'Completed duel must appear in Recent Battles history');
+
+  // Verify goToStep jumps playback to exact earlier step & updates console
+  ARENA.goToStep(0);
+  assert.equal(ARENA.getPlaybackState().stepIdx, 0, 'goToStep(0) must jump back to Step 1');
+  const logTxt = ARENA.formatRollHistoryText(duel, marine, zealot);
+  assert.ok(logTxt.includes('1st [Rd 1') && logTxt.includes(rifleName) && logTxt.includes('Turn Sequence:'), 'Copyable roll history log must include full step order & weapons');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
