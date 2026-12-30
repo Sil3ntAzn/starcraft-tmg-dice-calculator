@@ -941,4 +941,87 @@ test('Full Profile Backup & PC-to-Phone Transfer Code round-trips all sctmg_* st
   assert.equal(dstStore.getItem('unrelated_key'), null);
 });
 
+// 10. v3.0.0 Full Suite Verification (Voice Pack Importer, Custom Army Skirmish + Abilities + AI Diff, Map Templates, Upgrade Optimizer, 12-Threat Matrix, Cart Splitter, Token Pack)
+test('Race Voice Announcer exposes 3-race personas, 6 tactical events & auto-matches imported StarCraft audio filenames', () => {
+  assert.equal(SFX.VOICE_EVENTS.length, 6);
+  assert.ok(SFX.VOICE_LINES.Terran && SFX.VOICE_LINES.Zerg && SFX.VOICE_LINES.Protoss);
+  assert.equal(SFX.matchFilenameToSlot('Protoss_Additional_Pylons.mp3').slot, 'Protoss::over_supply');
+  assert.equal(SFX.matchFilenameToSlot('Zerg_Overlords_Spawn.ogg').slot, 'Zerg::over_supply');
+  assert.equal(SFX.matchFilenameToSlot('Terran_Adjutant_Victory.wav').slot, 'Terran::victory');
+  SFX.setVoiceEnabled(true);
+  assert.equal(SFX.isVoiceEnabled(), true);
+  SFX.speakRaceVoice('Terran', 'battle_start', true);
+  SFX.setVoiceEnabled(false);
+});
+
+test('Solo Skirmish imports Custom Army lists, supports Brutal AI & activates signature squad abilities', () => {
+  const SKIRMISH = require('../ui/skirmish-sandbox.js');
+  const customArmy = {
+    name: 'Siege Push',
+    faction: 'Terran',
+    units: [
+      { uid: 'c1', unitId: 'siege_tank', size: 'small', upgrades: [] },
+      { uid: 'c2', unitId: 'marine', size: 'large', upgrades: ['Stimpack'] },
+      { uid: 'c3', unitId: 'marauder', size: 'small', upgrades: [] },
+      { uid: 'c4', unitId: 'jim_raynor', size: 'small', upgrades: [] },
+    ],
+  };
+  const st = SKIRMISH.createMatchFromArmy(customArmy, 'Protoss', 'brutal');
+  assert.equal(st.difficulty, 'brutal');
+  assert.equal(st.squads.filter((s) => s.side === 'P1').length, 4);
+  const tank = st.squads.find((s) => s.unitId === 'siege_tank');
+  SKIRMISH.deploySquad(st, tank, 4, 18);
+  const abRes = SKIRMISH.useSquadAbility(st, tank);
+  assert.equal(abRes.ok, true);
+  assert.equal(tank.siegeMode, true, 'Siege Tank ability toggles Siege Mode & extends range to 24"');
+  assert.equal(tank.maxRange, 24);
+  SKIRMISH.stepAiTurn(st);
+  assert.equal(st.round, 2);
+});
+
+test('Map Editor True-Scale Blast (BT) & Flamer (FT) Template Hit Counters compute exact bases touched', () => {
+  const TMAP = require('../ui/tactical-map.js');
+  const placed = [
+    { id: 'u1', kind: 'unit', x: 20, y: 18, radiusIn: 0.63 },
+    { id: 'u2', kind: 'unit', x: 21.5, y: 18.5, radiusIn: 0.63 },
+    { id: 'u3', kind: 'unit', x: 30, y: 18, radiusIn: 0.63 },
+  ];
+  const bt = TMAP.countUnitsInBlastTemplate({ x: 20.5, y: 18, radius: 2.0 }, placed);
+  assert.equal(bt.count, 2, 'Blast template radius 2" hits 2 clustered Marines and misses distant 3rd');
+
+  const ft = TMAP.countUnitsInFlamerTemplate({ x: 15, y: 18, length: 8.0, halfAngleDeg: 20, rot: 0 }, placed);
+  assert.equal(ft.count, 2, '8" Flamer cone aimed east hits both Marines at x=20..21.5 and misses x=30');
+});
+
+test('Smart Upgrade Optimizer, 12-Threat Tournament Matchup Matrix, Cheapest-Store Cart Splitter & Token Print Pack', () => {
+  const army = {
+    name: 'Optimizer Test',
+    faction: 'Terran',
+    mineralLimit: 1000,
+    gasLimit: 100,
+    factionCardId: CARDS_MOD.FACTION_CARDS.find((c) => c.faction === 'Terran').id,
+    tacticalCardIds: [],
+    units: [
+      { uid: 'r1', unitId: 'marine', size: 'small', upgrades: [] },
+      { uid: 'r2', unitId: 'marauder', size: 'small', upgrades: [] },
+      { uid: 'r3', unitId: 'siege_tank', size: 'small', upgrades: [] },
+    ],
+  };
+  const val = ARMY.validateArmy(army);
+  const opt = ARMY.optimizeSpareMinerals(army, val);
+  assert.ok(opt.spareMinerals > 100 && opt.recommendations.length >= 1, 'Optimizer must recommend affordable card upgrades');
+  assert.ok(opt.recommendations.every((r) => r.cost <= opt.spareMinerals), 'All upgrade recs must fit spare Minerals');
+
+  const mtx = ARMY.computeMetaMatchupMatrix(army);
+  assert.equal(mtx.threats.length, 12, 'Tournament Matchup Matrix must test all 12 Terran/Zerg/Protoss staples');
+  assert.equal(mtx.rows.length, 3);
+  assert.equal(mtx.byFaction.length, 3);
+
+  const cart = PRICES_MOD.calculateStoreCartComparison(val.costSummary.boxBreakdown);
+  assert.ok(cart.boxesNeeded >= 3 && cart.splitLowestTotal > 0 && cart.stores.length >= 1, 'Cart splitter must compare US retailers');
+
+  const tokHtml = ARMY.renderTokenCheatSheetPack();
+  assert.ok(tokHtml.includes('STATIONARY') && tokHtml.includes('MARKER M5') && tokHtml.includes('Four Official Round Phases'));
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

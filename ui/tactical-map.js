@@ -33,7 +33,9 @@
   let mapState = {
     name: 'Lost Temple Tactical Grid',
     mode: 'Standard',
-    tool: 'select', // select | los | ruler | highground | blocking | grass | creep | marker
+    tool: 'select', // select | los | ruler | unit | blast | flamer | highground | blocking | grass | creep | marker
+    dropUnitId: 'marine',
+    dropSide: 'A', // A | B
     showZoi: true,
     showControlRings: true,
     losA: { x: 11, y: 18, size: 2, flying: false, label: 'Shooter A' },
@@ -56,6 +58,68 @@
     rulerB: null,
   };
   let dragId = null;
+  const mapSpriteCache = new Map();
+
+  function getUnitBaseRadiusIn(unitId) {
+    const mm = (root.SCTMG_MODELS && root.SCTMG_MODELS.getModelMeta)
+      ? (root.SCTMG_MODELS.getModelMeta(unitId).baseWidthMm || 32)
+      : 32;
+    return +(mm / 25.4 / 2).toFixed(2);
+  }
+
+  function countUnitsInBlastTemplate(tpl, pieces) {
+    const rTpl = Number(tpl && tpl.radius) || 2.0; // Official Blast Template (~4" diameter -> 2" radius)
+    const hit = [];
+    for (const p of (pieces || [])) {
+      if (p.kind !== 'unit') continue;
+      const rUnit = Number(p.radiusIn) || 0.63;
+      if (Math.hypot(p.x - tpl.x, p.y - tpl.y) <= rTpl + rUnit) hit.push(p);
+    }
+    return { count: hit.length, hitIds: hit.map((x) => x.id) };
+  }
+
+  function countUnitsInFlamerTemplate(tpl, pieces) {
+    const len = Number(tpl && tpl.length) || 8.0; // Official 8" Flamer teardrop cone
+    const halfAngleRad = ((Number(tpl && tpl.halfAngleDeg) || 20) * Math.PI) / 180;
+    const dirRad = ((Number(tpl && tpl.rot) || 0) * Math.PI) / 180;
+    const dxDir = Math.cos(dirRad);
+    const dyDir = Math.sin(dirRad);
+    const hit = [];
+    for (const p of (pieces || [])) {
+      if (p.kind !== 'unit') continue;
+      const vx = p.x - tpl.x;
+      const vy = p.y - tpl.y;
+      const d = Math.hypot(vx, vy);
+      const rUnit = Number(p.radiusIn) || 0.63;
+      if (d <= 0.01) { hit.push(p); continue; }
+      if (d > len + rUnit) continue;
+      const dot = (vx * dxDir + vy * dyDir) / d;
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+      const angularPad = Math.asin(Math.min(1, rUnit / Math.max(rUnit, d)));
+      if (angle <= halfAngleRad + angularPad) hit.push(p);
+    }
+    return { count: hit.length, hitIds: hit.map((x) => x.id) };
+  }
+
+  function getTemplateHitSummary(pieces) {
+    const allHitIds = new Set();
+    let maxHits = 0;
+    let templateCount = 0;
+    for (const p of (pieces || [])) {
+      if (p.kind === 'blast') {
+        templateCount++;
+        const res = countUnitsInBlastTemplate(p, pieces);
+        maxHits = Math.max(maxHits, res.count);
+        res.hitIds.forEach((id) => allHitIds.add(id));
+      } else if (p.kind === 'flamer') {
+        templateCount++;
+        const res = countUnitsInFlamerTemplate(p, pieces);
+        maxHits = Math.max(maxHits, res.count);
+        res.hitIds.forEach((id) => allHitIds.add(id));
+      }
+    }
+    return { templateCount, maxHits, allHitIds };
+  }
 
   // ==================== OFFICIAL PART 7.1 2D LINE-OF-SIGHT & COVER EVALUATOR ====================
   function getTerrainSize(piece) {
@@ -304,14 +368,94 @@
     c.textAlign = 'center';
     c.fillText(`${sz.w}" × ${sz.h}" (${mapState.mode}) — ${mapState.name}`, W * 0.5, oy - 8);
 
-    // Draw Pieces
-    for (const p of mapState.pieces) {
+    // Precompute Blast / Flamer template hits so touched units glow orange!
+    const tplSum = getTemplateHitSummary(mapState.pieces);
+
+    // Draw Pieces (Terrain & Markers first, then Templates, then True-Scale Units on top!)
+    const orderedPieces = [
+      ...mapState.pieces.filter((p) => !['blast', 'flamer', 'unit'].includes(p.kind)),
+      ...mapState.pieces.filter((p) => p.kind === 'blast' || p.kind === 'flamer'),
+      ...mapState.pieces.filter((p) => p.kind === 'unit'),
+    ];
+    for (const p of orderedPieces) {
       const pt = toPx(p.x, p.y);
       c.save();
       c.translate(pt.x, pt.y);
-      if (p.rot) c.rotate((p.rot * Math.PI) / 180);
+      if (p.rot && p.kind !== 'unit') c.rotate((p.rot * Math.PI) / 180);
 
-      if (p.kind === 'marker') {
+      if (p.kind === 'unit') {
+        const rPx = Math.max(9, (p.radiusIn || 0.63) * scale);
+        const isHit = tplSum.allHitIds.has(p.id);
+        const col = isHit ? '#f97316' : (p.side === 'B' ? '#f43f5e' : '#38bdf8');
+        c.fillStyle = isHit ? 'rgba(249, 115, 22, 0.34)' : (p.side === 'B' ? 'rgba(244, 63, 94, 0.22)' : 'rgba(56, 189, 248, 0.22)');
+        c.strokeStyle = p.id === mapState.selectedId ? '#ffffff' : col;
+        c.lineWidth = p.id === mapState.selectedId ? 3 : 2.2;
+        c.beginPath();
+        c.arc(0, 0, rPx, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+
+        // Draw real HD-2D sprite centered on true-scale base
+        const sprSrc = (root.SCTMG_MODELS && root.SCTMG_MODELS.getSpritePath) ? root.SCTMG_MODELS.getSpritePath(p.unitId) : '';
+        if (sprSrc && typeof Image !== 'undefined') {
+          let img = mapSpriteCache.get(p.unitId);
+          if (!img) {
+            img = new Image();
+            img.onload = () => drawMapCanvas();
+            img.src = sprSrc;
+            mapSpriteCache.set(p.unitId, img);
+          }
+          if (img.complete && img.naturalWidth > 0) {
+            const sh = Math.max(24, rPx * 1.9);
+            const sw = Math.min(sh * 1.4, sh * (img.naturalWidth / Math.max(1, img.naturalHeight)));
+            c.drawImage(img, -sw * 0.5, -sh * 0.65, sw, sh);
+          }
+        }
+        c.fillStyle = '#090e1a';
+        c.beginPath();
+        c.roundRect(-24, rPx + 2, 48, 13, 4);
+        c.fill();
+        c.fillStyle = isHit ? '#fdba74' : '#e2e8f0';
+        c.font = '800 8.5px monospace';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(`${p.baseMm || '32mm'}${isHit ? ' 💥' : ''}`, 0, rPx + 8.5);
+      } else if (p.kind === 'blast') {
+        const rPx = (p.radius || 2.0) * scale;
+        const cnt = countUnitsInBlastTemplate(p, mapState.pieces).count;
+        c.fillStyle = 'rgba(249, 115, 22, 0.22)';
+        c.strokeStyle = p.id === mapState.selectedId ? '#ffffff' : '#f97316';
+        c.lineWidth = p.id === mapState.selectedId ? 3 : 2;
+        c.setLineDash([5, 3]);
+        c.beginPath();
+        c.arc(0, 0, rPx, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        c.setLineDash([]);
+        c.fillStyle = '#fed7aa';
+        c.font = '800 10.5px sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(`💥 BT (${cnt} hit)`, 0, 0);
+      } else if (p.kind === 'flamer') {
+        const lenPx = (p.length || 8.0) * scale;
+        const halfRad = ((p.halfAngleDeg || 20) * Math.PI) / 180;
+        const cnt = countUnitsInFlamerTemplate(p, mapState.pieces).count;
+        c.fillStyle = 'rgba(239, 68, 68, 0.24)';
+        c.strokeStyle = p.id === mapState.selectedId ? '#ffffff' : '#ef4444';
+        c.lineWidth = p.id === mapState.selectedId ? 3 : 2;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, lenPx, -halfRad, halfRad);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#fecaca';
+        c.font = '800 10.5px sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(`🔥 FT 8" (${cnt} hit)`, lenPx * 0.56, 0);
+      } else if (p.kind === 'marker') {
         if (mapState.showControlRings) {
           c.strokeStyle = 'rgba(250, 204, 21, 0.35)';
           c.setLineDash([4, 4]);
@@ -521,10 +665,17 @@
 
   function renderEditor() {
     const sel = mapState.pieces.find((p) => p.id === mapState.selectedId);
+    const allUnits = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+    const placedA = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'A');
+    const placedB = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'B');
+    const tplSum = getTemplateHitSummary(mapState.pieces);
+    const measuredDist = (placedA && placedB)
+      ? Math.max(1, Math.round(Math.hypot(placedB.x - placedA.x, placedB.y - placedA.y) - (placedA.radiusIn || 0.63) - (placedB.radiusIn || 0.63)))
+      : null;
     return `
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">🗺️ Interactive StarCraft TMG Battlefield &amp; Deployment Editor</h3>
+          <h3 class="card-title">🗺️ Interactive StarCraft TMG Battlefield, 2D LoS &amp; True-Scale Template Editor</h3>
           <div class="inline-controls">
             <select id="mapPresetSel" class="input-sm" aria-label="Load Tabletop Preset">
               <option value="">⚡ Load Tabletop Preset...</option>
@@ -536,7 +687,8 @@
             <select id="mapModeSel" class="input-sm">
               ${Object.entries(BOARD_SIZES).map(([k, v]) => `<option value="${k}" ${mapState.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}
             </select>
-            <button type="button" id="btnMapPng" class="btn btn-sm btn-primary">📸 Download PNG</button>
+            ${(placedA && placedB) ? `<button type="button" id="btnMapSendArena" class="btn btn-sm btn-primary" title="Launch Dice Arena with ${esc(placedA.label)} vs ${esc(placedB.label)} at ${measuredDist}&quot;${tplSum.maxHits > 0 ? ` (${tplSum.maxHits} template hits)` : ''}!">⚔️ Send to Arena (${measuredDist}"${tplSum.maxHits > 0 ? ` · ${tplSum.maxHits} hits` : ''})</button>` : ''}
+            <button type="button" id="btnMapPng" class="btn btn-sm">📸 PNG</button>
           </div>
         </div>
         <div class="card-body">
@@ -545,11 +697,14 @@
               ['select', '👆 Select / Drag'],
               ['los', '👁️ 2D LoS Tester'],
               ['ruler', '📏 Inch Ruler'],
+              ['unit', '♟️ +Drop Unit Base'],
+              ['blast', '💥 +Blast (BT)'],
+              ['flamer', '🔥 +Flamer (FT 8")'],
               ['highground', '⛰️ +High Ground (S3)'],
               ['blocking', '🧱 +Blocking (S2)'],
               ['grass', '🌿 +Grass (S2)'],
-              ['creep', '🧬 +Creep Tumor (6")'],
-              ['marker', '🎯 +Mission Marker'],
+              ['creep', '🧬 +Creep (6")'],
+              ['marker', '🎯 +Marker'],
             ].map(([k, lbl]) => `<button type="button" class="btn btn-xs ${mapState.tool === k ? 'btn-primary' : ''}" data-map-tool="${k}">${lbl}</button>`).join('')}
             <label class="chk-inline"><input type="checkbox" id="chkMapZoi" ${mapState.showZoi ? 'checked' : ''} /> 6" ZoI</label>
             <label class="chk-inline"><input type="checkbox" id="chkMapRings" ${mapState.showControlRings ? 'checked' : ''} /> 3" Control Rings</label>
@@ -559,6 +714,22 @@
               <button type="button" id="btnMapDelPiece" class="btn btn-xs btn-danger">🗑️ Delete</button>
             ` : ''}
           </div>
+          ${mapState.tool === 'unit' ? `
+            <div class="los-controls-panel">
+              <div class="inline-controls" style="flex-wrap:wrap;">
+                <strong>♟️ Click anywhere on the board to place a true-scale unit base:</strong>
+                <select id="mapDropUnitSel" class="input-sm">
+                  ${allUnits.map((u) => {
+                    const bm = (root.SCTMG_MODELS && root.SCTMG_MODELS.getBaseSize) ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
+                    return `<option value="${esc(u.id)}" ${mapState.dropUnitId === u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction} · ${esc(bm)})</option>`;
+                  }).join('')}
+                </select>
+                <div class="tab-strip">
+                  <button type="button" class="tab-btn ${mapState.dropSide === 'A' ? 'active' : ''}" data-map-side="A">🔵 Unit A</button>
+                  <button type="button" class="tab-btn ${mapState.dropSide === 'B' ? 'active' : ''}" data-map-side="B">🔴 Unit B</button>
+                </div>
+              </div>
+            </div>` : ''}
           ${mapState.tool === 'los' ? (() => {
             const los = evaluate2dLos(mapState.losA, mapState.losB, mapState.pieces);
             return `
@@ -870,6 +1041,29 @@
       render();
     });
 
+    const dropUnitSel = container.querySelector('#mapDropUnitSel');
+    if (dropUnitSel) dropUnitSel.addEventListener('change', (e) => { mapState.dropUnitId = e.target.value; });
+    container.querySelectorAll('[data-map-side]').forEach((b) => b.addEventListener('click', () => {
+      mapState.dropSide = b.dataset.mapSide;
+      render();
+    }));
+    const btnSendArena = container.querySelector('#btnMapSendArena');
+    if (btnSendArena) btnSendArena.addEventListener('click', () => {
+      const placedA = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'A');
+      const placedB = [...mapState.pieces].reverse().find((p) => p.kind === 'unit' && p.side === 'B');
+      if (!placedA || !placedB) return;
+      const dist = Math.max(1, Math.min(24, Math.round(Math.hypot(placedB.x - placedA.x, placedB.y - placedA.y) - (placedA.radiusIn || 0.63) - (placedB.radiusIn || 0.63))));
+      const tplSum = getTemplateHitSummary(mapState.pieces);
+      if (callbacks.onSendMeasuredToArena) {
+        callbacks.onSendMeasuredToArena({
+          unitAId: placedA.unitId,
+          unitBId: placedB.unitId,
+          distance: dist,
+          templateHits: tplSum.maxHits > 0 ? tplSum.maxHits : null,
+        });
+      }
+    });
+
     const canvas = container.querySelector('#scMapCanvas');
     if (canvas) {
       canvas.addEventListener('pointerdown', (e) => {
@@ -892,6 +1086,38 @@
           drawMapCanvas();
           return;
         }
+        if (mapState.tool === 'unit') {
+          const allUnits = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
+          const uDef = allUnits.find((u) => u.id === mapState.dropUnitId) || allUnits[0];
+          const baseMm = (uDef && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getBaseSize(uDef) : '32mm';
+          const id = 'u-' + Math.random().toString(36).slice(2, 7);
+          mapState.pieces.push({
+            id,
+            kind: 'unit',
+            unitId: uDef ? uDef.id : 'marine',
+            label: uDef ? uDef.name : 'Marine',
+            side: mapState.dropSide || 'A',
+            baseMm,
+            radiusIn: getUnitBaseRadiusIn(uDef || 'marine'),
+            x: +pt.x.toFixed(1),
+            y: +pt.y.toFixed(1),
+            rot: 0,
+          });
+          mapState.selectedId = id;
+          render();
+          return;
+        }
+        if (mapState.tool === 'blast' || mapState.tool === 'flamer') {
+          const id = 'tpl-' + Math.random().toString(36).slice(2, 7);
+          const obj = mapState.tool === 'blast'
+            ? { id, kind: 'blast', label: 'Blast Template', radius: 2.0, x: +pt.x.toFixed(1), y: +pt.y.toFixed(1), rot: 0 }
+            : { id, kind: 'flamer', label: 'Flamer Template', length: 8.0, halfAngleDeg: 20, x: +pt.x.toFixed(1), y: +pt.y.toFixed(1), rot: 0 };
+          mapState.pieces.push(obj);
+          mapState.selectedId = id;
+          mapState.tool = 'select';
+          render();
+          return;
+        }
         if (mapState.tool !== 'select') {
           const id = 'p-' + Math.random().toString(36).slice(2, 7);
           const defaults = {
@@ -908,7 +1134,7 @@
           return;
         }
         const hit = [...mapState.pieces].reverse().find((p) => {
-          const r = p.kind === 'marker' ? 2.2 : Math.max(p.w || 4, p.h || 4) * 0.55;
+          const r = p.kind === 'unit' ? Math.max(1.6, p.radiusIn || 1) : (p.kind === 'blast' ? (p.radius || 2.0) : (p.kind === 'flamer' ? 3.2 : (p.kind === 'marker' ? 2.2 : Math.max(p.w || 4, p.h || 4) * 0.55)));
           return Math.hypot(p.x - pt.x, p.y - pt.y) <= r;
         });
         mapState.selectedId = hit ? hit.id : null;
@@ -1003,5 +1229,13 @@
     return st;
   }
 
-  return { init, render, evaluate2dLos, clampEntitiesToBoard, openSubTab };
+  return {
+    init,
+    render,
+    evaluate2dLos,
+    clampEntitiesToBoard,
+    countUnitsInBlastTemplate,
+    countUnitsInFlamerTemplate,
+    openSubTab,
+  };
 }));

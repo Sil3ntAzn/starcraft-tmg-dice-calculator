@@ -16,6 +16,253 @@
   let ctx = null;
   let enabled = true;
   let volume = 0.55;
+  let voiceEnabled = false;
+  let lastVoiceTs = 0;
+
+  const VOICE_PREF_KEY = 'sctmg_voice_enabled_v1';
+  const IDB_NAME = 'sctmg_custom_audio_db';
+  const IDB_STORE = 'clips';
+  const customClipUrls = new Map();
+  const customClipMeta = new Map();
+  let idbLoaded = false;
+
+  const VOICE_EVENTS = [
+    { key: 'battle_start', label: 'Battle Start / Ready', icon: '⚔️' },
+    { key: 'deploy', label: 'Deploy / Warp-In', icon: '🚀' },
+    { key: 'shield_break', label: 'Shields Depleted', icon: '💠' },
+    { key: 'over_supply', label: 'Supply Limit / Pylons / Overlords', icon: '📦' },
+    { key: 'unit_wiped', label: 'Squad Eliminated', icon: '☠️' },
+    { key: 'victory', label: 'Victory Achieved', icon: '🏆' },
+  ];
+
+  const VOICE_LINES = {
+    Terran: {
+      voiceName: 'Terran Adjutant',
+      pitch: 1.15,
+      rate: 1.06,
+      lines: {
+        battle_start: 'Weapons hot. Engaging hostile forces.',
+        deploy: 'Unit ready.',
+        shield_break: 'Target shields neutralized.',
+        over_supply: 'Additional supply depots required.',
+        unit_wiped: 'Unit lost.',
+        victory: 'Mission accomplished, Commander.',
+      },
+    },
+    Zerg: {
+      voiceName: 'Zerg Overmind',
+      pitch: 0.52,
+      rate: 0.86,
+      lines: {
+        battle_start: 'Awaken the Swarm. Consume all.',
+        deploy: 'Evolution complete.',
+        shield_break: 'Their barriers shatter.',
+        over_supply: 'Spawn more Overlords.',
+        unit_wiped: 'Our forces are under attack.',
+        victory: 'The Swarm is victorious.',
+      },
+    },
+    Protoss: {
+      voiceName: 'Protoss Executor',
+      pitch: 0.82,
+      rate: 0.93,
+      lines: {
+        battle_start: 'En Taro Adun. Engage the enemy.',
+        deploy: 'Warp in complete.',
+        shield_break: 'Plasma shields depleted.',
+        over_supply: 'You must construct additional Pylons.',
+        unit_wiped: 'A warrior has fallen.',
+        victory: 'Victory for Aiur.',
+      },
+    },
+  };
+
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(VOICE_PREF_KEY) === '1') {
+      voiceEnabled = true;
+    }
+  } catch { /* ignore */ }
+
+  function slotKey(faction, eventKey) {
+    const f = ['Terran', 'Zerg', 'Protoss'].find((x) => x.toLowerCase() === String(faction || '').toLowerCase()) || 'Terran';
+    return `${f}::${String(eventKey || 'battle_start').toLowerCase()}`;
+  }
+
+  function matchFilenameToSlot(filename) {
+    const s = String(filename || '').toLowerCase();
+    let fac = null;
+    if (/terran|adjutant|marine|depot|raynor|scv|siege/.test(s)) fac = 'Terran';
+    else if (/zerg|overmind|overlord|kerrigan|swarm|creep|evo/.test(s)) fac = 'Zerg';
+    else if (/protoss|executor|aldaris|pylon|zealot|aiur|warp|shield|artanis/.test(s)) fac = 'Protoss';
+
+    let ev = null;
+    if (/pylon|overlord|depot|supply/.test(s)) ev = 'over_supply';
+    else if (/shield|barrier/.test(s)) ev = 'shield_break';
+    else if (/vict|win|accomplish|glory/.test(s)) ev = 'victory';
+    else if (/wiped|lost|death|die|fallen|attack|under/.test(s)) ev = 'unit_wiped';
+    else if (/deploy|ready|warp|evo|complete|birth/.test(s)) ev = 'deploy';
+    else if (/start|engage|battle|launch|awaken|hot/.test(s)) ev = 'battle_start';
+
+    if (!fac && ev === 'over_supply') {
+      if (/pylon/.test(s)) fac = 'Protoss';
+      else if (/overlord/.test(s)) fac = 'Zerg';
+      else fac = 'Terran';
+    }
+    return (fac && ev) ? { faction: fac, eventKey: ev, slot: `${fac}::${ev}` } : null;
+  }
+
+  function openAudioDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') { resolve(null); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: 'slot' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function loadCustomVoicePack() {
+    if (idbLoaded) return listCustomVoiceSlots();
+    try {
+      const db = await openAudioDb();
+      if (!db) return [];
+      const rows = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+      for (const row of rows) {
+        if (row && row.slot && row.blob) {
+          if (typeof URL !== 'undefined' && URL.createObjectURL) {
+            customClipUrls.set(row.slot, URL.createObjectURL(row.blob));
+          }
+          customClipMeta.set(row.slot, { fileName: row.fileName || 'custom.audio', size: row.size || 0 });
+        }
+      }
+      idbLoaded = true;
+    } catch { /* ignore */ }
+    return listCustomVoiceSlots();
+  }
+
+  async function saveCustomVoiceClip(faction, eventKey, file) {
+    if (!file) return null;
+    const sk = slotKey(faction, eventKey);
+    const meta = { fileName: file.name || 'clip.mp3', size: file.size || 0 };
+    try {
+      const db = await openAudioDb();
+      if (db) {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put({ slot: sk, fileName: meta.fileName, size: meta.size, blob: file });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+      const prev = customClipUrls.get(sk);
+      if (prev && typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(prev);
+      if (typeof URL !== 'undefined' && URL.createObjectURL) {
+        customClipUrls.set(sk, URL.createObjectURL(file));
+      }
+      customClipMeta.set(sk, meta);
+      return { slot: sk, ...meta };
+    } catch {
+      return null;
+    }
+  }
+
+  async function deleteCustomVoiceClip(faction, eventKey) {
+    const sk = slotKey(faction, eventKey);
+    try {
+      const db = await openAudioDb();
+      if (db) {
+        await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(sk);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+    } catch { /* ignore */ }
+    const prev = customClipUrls.get(sk);
+    if (prev && typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(prev);
+    customClipUrls.delete(sk);
+    customClipMeta.delete(sk);
+  }
+
+  async function clearCustomVoicePack() {
+    for (const url of customClipUrls.values()) {
+      if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
+    }
+    customClipUrls.clear();
+    customClipMeta.clear();
+    try {
+      const db = await openAudioDb();
+      if (db) {
+        await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function listCustomVoiceSlots() {
+    const out = {};
+    for (const [k, v] of customClipMeta.entries()) out[k] = { ...v };
+    return out;
+  }
+
+  function speakRaceVoice(faction, eventKey, forcePlay) {
+    if (!forcePlay && (!enabled || !voiceEnabled)) return false;
+    const now = Date.now();
+    if (!forcePlay && (now - lastVoiceTs) < 1300) return false;
+    lastVoiceTs = now;
+
+    const sk = slotKey(faction, eventKey);
+    const customUrl = customClipUrls.get(sk);
+    if (customUrl && typeof Audio !== 'undefined') {
+      try {
+        const audio = new Audio(customUrl);
+        audio.volume = Math.max(0.05, Math.min(1, volume));
+        audio.play().catch(() => {});
+        return true;
+      } catch { /* fall through */ }
+    }
+
+    // Built-in offline Web Speech API Race Announcer fallback
+    const facKey = sk.split('::')[0];
+    const evKey = sk.split('::')[1];
+    const profile = VOICE_LINES[facKey] || VOICE_LINES.Terran;
+    const line = (profile.lines && profile.lines[evKey]) || profile.lines.battle_start;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+      try {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(line);
+        utt.pitch = profile.pitch;
+        utt.rate = profile.rate;
+        utt.volume = Math.max(0.08, Math.min(1, volume));
+        window.speechSynthesis.speak(utt);
+        return true;
+      } catch { /* ignore */ }
+    }
+    return false;
+  }
+
+  function setVoiceEnabled(v) {
+    voiceEnabled = Boolean(v);
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(VOICE_PREF_KEY, voiceEnabled ? '1' : '0'); } catch { /* ignore */ }
+  }
+  function isVoiceEnabled() { return voiceEnabled; }
+
+  if (typeof window !== 'undefined') {
+    setTimeout(() => { loadCustomVoicePack().catch(() => {}); }, 250);
+  }
 
   function ensureCtx() {
     if (!enabled || typeof window === 'undefined') return null;
@@ -247,6 +494,11 @@
   function playTacticalAlert(faction, eventType) {
     const f = String(faction || 'Terran').toLowerCase();
     const ev = String(eventType || 'supply_drop').toLowerCase();
+    const mappedVoiceEv = ev === 'supply_drop' ? 'over_supply' : ev;
+    if (voiceEnabled) {
+      const spoke = speakRaceVoice(faction, mappedVoiceEv, false);
+      if (spoke && customClipUrls.has(slotKey(faction, mappedVoiceEv))) return;
+    }
     if (f === 'protoss') {
       if (ev === 'shield_break') {
         playTone(1320, 660, 0.22, 'sine', 0.18, 0.04);
@@ -299,5 +551,17 @@
     isEnabled,
     setVolume,
     getVolume,
+    VOICE_EVENTS,
+    VOICE_LINES,
+    slotKey,
+    matchFilenameToSlot,
+    loadCustomVoicePack,
+    saveCustomVoiceClip,
+    deleteCustomVoiceClip,
+    clearCustomVoicePack,
+    listCustomVoiceSlots,
+    speakRaceVoice,
+    setVoiceEnabled,
+    isVoiceEnabled,
   };
 }));

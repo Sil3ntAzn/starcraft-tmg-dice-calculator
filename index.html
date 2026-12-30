@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=2.2.0" />
+  <link rel="stylesheet" href="styles.css?v=3.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -130,6 +130,8 @@
               <button type="button" class="tab-btn" data-speed="4">4×</button>
             </div>
             <button type="button" id="btnArenaSfxToggle" class="btn btn-sm">🔊 SFX</button>
+            <button type="button" id="btnArenaVoiceToggle" class="btn btn-sm" title="Toggle Race Voice Announcer (Adjutant / Overmind / Executor)">🎙️ Voice: OFF</button>
+            <button type="button" id="btnVoicePackModal" class="btn btn-sm" title="Import your own local StarCraft .mp3/.wav/.ogg voice clips into your browser!">🎵 Sound Pack</button>
             <input type="range" id="rngArenaSfxVol" min="0" max="100" value="55" style="width:62px;" aria-label="SFX Volume" />
             <select id="selArenaBiome" class="input-sm" aria-label="Koprulu Battlefield Biome">
               <option value="marsara">🏜️ Mar Sara</option>
@@ -316,6 +318,16 @@
     </div>
   </div>
 
+  <div id="voicePackModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h3>🎙️ Race Voice Announcer &amp; Custom StarCraft Audio Pack Importer</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="voicePackModal">✕ Close</button>
+      </div>
+      <div class="modal-body" id="voicePackBody"></div>
+    </div>
+  </div>
+
   <!-- Live 7-Step Interactive Guided Spotlight Tour Overlay -->
   <div id="tourOverlay" class="tour-overlay" hidden aria-live="polite" role="dialog" aria-label="StarCraft TMG Guided Tour"></div>
 
@@ -327,21 +339,21 @@
   <script src="data/sc-rules.js?v=2.0.0"></script>
   <script src="data/sc-missions-maps.js?v=2.0.0"></script>
   <script src="data/sc-community.js?v=2.0.0"></script>
-  <script src="data/sc-prices-thrifthammer.js?v=2.2.0"></script>
+  <script src="data/sc-prices-thrifthammer.js?v=3.0.0"></script>
   <script src="data/sc-unit-models.js?v=2.1.0"></script>
   <script src="engine/sc-dice-engine.js?v=2.0.0"></script>
   <script src="ui/live-feed.js?v=2.0.0"></script>
-  <script src="ui/sfx.js?v=2.0.0"></script>
+  <script src="ui/sfx.js?v=3.0.0"></script>
   <script src="ui/qr.js?v=2.0.0"></script>
   <script src="ui/arena.js?v=2.0.0"></script>
-  <script src="ui/army-builder.js?v=2.2.1"></script>
-  <script src="ui/tactical-map.js?v=2.2.0"></script>
-  <script src="ui/skirmish-sandbox.js?v=2.2.0"></script>
+  <script src="ui/army-builder.js?v=3.0.0"></script>
+  <script src="ui/tactical-map.js?v=3.0.0"></script>
+  <script src="ui/skirmish-sandbox.js?v=3.0.0"></script>
   <script src="ui/fast-roller.js?v=2.0.0"></script>
   <script src="ui/live-sync.js?v=2.0.0"></script>
   <script src="ui/tournament.js?v=2.2.0"></script>
   <script src="ui/scoreboard.js?v=2.2.1"></script>
   <script src="ui/how-to-play.js?v=2.0.0"></script>
-  <script src="ui/app.js?v=2.2.0"></script>
+  <script src="ui/app.js?v=3.0.0"></script>
 </body>
 </html>

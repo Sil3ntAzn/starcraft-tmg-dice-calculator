@@ -205,6 +205,77 @@
     };
   }
 
+  /**
+   * Smart Multi-Store Cart Splitter:
+   * Compares buying all unowned army boxes split across individual cheapest retailers vs
+   * consolidating into ONE single US store (to save shipping costs)!
+   */
+  function calculateStoreCartComparison(boxBreakdown) {
+    const toBuy = (boxBreakdown || []).filter((b) => (b.boxesToBuy != null ? b.boxesToBuy : b.boxes) > 0);
+    if (!toBuy.length) return { boxesNeeded: 0, splitLowestTotal: 0, stores: [] };
+
+    const splitLowestTotal = +toBuy.reduce((acc, b) => {
+      const qty = b.boxesToBuy != null ? b.boxesToBuy : b.boxes;
+      return acc + qty * b.price;
+    }, 0).toFixed(2);
+    const totalBoxesNeeded = toBuy.reduce((a, b) => a + (b.boxesToBuy != null ? b.boxesToBuy : b.boxes), 0);
+
+    // Gather all unique retailer names present across our needed boxes
+    const retailerNames = new Set();
+    const boxCatalogMap = new Map();
+    for (const b of toBuy) {
+      const prod = getProductBySlug(b.slug);
+      boxCatalogMap.set(b.slug, prod);
+      if (prod && Array.isArray(prod.retailers)) {
+        for (const r of prod.retailers) if (r.retailer) retailerNames.add(r.retailer);
+      }
+    }
+
+    const stores = [];
+    for (const rName of retailerNames) {
+      let coveredCount = 0;
+      let inStockCount = 0;
+      let storeSubtotal = 0;
+      let missingFallbackTotal = 0;
+      let firstUrl = SOURCE_URL;
+
+      for (const b of toBuy) {
+        const qty = b.boxesToBuy != null ? b.boxesToBuy : b.boxes;
+        const prod = boxCatalogMap.get(b.slug);
+        const match = prod && Array.isArray(prod.retailers)
+          ? prod.retailers.find((r) => r.retailer === rName)
+          : null;
+        if (match) {
+          coveredCount += qty;
+          if (match.inStock) inStockCount += qty;
+          storeSubtotal += qty * Number(match.price || b.price);
+          if (firstUrl === SOURCE_URL && prod.url) firstUrl = prod.url;
+        } else {
+          missingFallbackTotal += qty * b.price;
+        }
+      }
+      const combinedTotal = +(storeSubtotal + missingFallbackTotal).toFixed(2);
+      stores.push({
+        retailer: rName,
+        coveredCount,
+        totalNeeded: totalBoxesNeeded,
+        fullCoverage: coveredCount >= totalBoxesNeeded,
+        inStockCount,
+        storeOnlyTotal: +storeSubtotal.toFixed(2),
+        combinedTotal,
+        deltaVsSplit: +(combinedTotal - splitLowestTotal).toFixed(2),
+        url: firstUrl,
+      });
+    }
+
+    stores.sort((a, b) =>
+      (b.fullCoverage - a.fullCoverage)
+      || (b.inStockCount - a.inStockCount)
+      || (a.combinedTotal - b.combinedTotal)
+    );
+    return { boxesNeeded: totalBoxesNeeded, splitLowestTotal, stores: stores.slice(0, 6) };
+  }
+
   return {
     SOURCE_URL,
     LAST_UPDATED,
@@ -217,5 +288,6 @@
     getUnitPrice,
     getProductBySlug,
     calculateArmyCost,
+    calculateStoreCartComparison,
   };
 }));

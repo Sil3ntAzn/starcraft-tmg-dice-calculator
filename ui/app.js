@@ -1885,6 +1885,135 @@
   let deferredPwaPrompt = null;
   let wakeLockSentinel = null;
 
+  function syncVoiceButtonUi() {
+    const vBtn = document.getElementById('btnArenaVoiceToggle');
+    if (!vBtn || !root.SCTMG_SFX) return;
+    const on = root.SCTMG_SFX.isVoiceEnabled();
+    vBtn.textContent = on ? '🎙️ Voice: ON' : '🎙️ Voice: OFF';
+    vBtn.classList.toggle('btn-primary', on);
+  }
+
+  function openVoicePackModal() {
+    const body = document.getElementById('voicePackBody');
+    const S = root.SCTMG_SFX;
+    if (!body || !S) return;
+    let activeRace = 'Terran';
+
+    const renderPack = () => {
+      const slots = S.listCustomVoiceSlots();
+      const customCount = Object.keys(slots).length;
+      const profile = S.VOICE_LINES[activeRace] || S.VOICE_LINES.Terran;
+      body.innerHTML = `
+        <div class="beginner-helper-strip" style="margin-bottom:12px;">
+          <div>
+            🎙️ <strong>Race Voice Announcer &amp; Bring-Your-Own StarCraft Audio:</strong> Turn on built-in offline voices (<strong>Adjutant</strong>, <strong>Overmind</strong>, <strong>Executor</strong>), OR import your own local StarCraft <code>.mp3</code> / <code>.wav</code> / <code>.ogg</code> clips from your PC/phone! Imported audio is saved <strong>100% locally in your browser</strong> (IndexedDB) and automatically overrides the built-in voice for that event.
+          </div>
+          <div class="inline-controls">
+            <button type="button" id="btnVpToggleVoice" class="btn btn-sm ${S.isVoiceEnabled() ? 'btn-primary' : ''}">${S.isVoiceEnabled() ? '🎙️ Voice Announcer: ON' : '🔇 Voice Announcer: OFF'}</button>
+            <label class="btn btn-sm btn-primary" title="Select multiple StarCraft .mp3/.wav/.ogg files at once — auto-matches by filename (e.g. Terran_Supply.mp3, Protoss_Pylons.wav)!">
+              📂 Bulk Auto-Import <input type="file" id="inpVpBulk" accept="audio/*" multiple hidden />
+            </label>
+            ${customCount > 0 ? '<button type="button" id="btnVpClearAll" class="btn btn-xs btn-danger">🗑️ Clear All (' + customCount + ')</button>' : ''}
+          </div>
+        </div>
+
+        <div class="inline-controls" style="justify-content:space-between;margin-bottom:10px;">
+          <div class="tab-strip">
+            ${['Terran', 'Zerg', 'Protoss'].map((f) => {
+              const cnt = S.VOICE_EVENTS.filter((ev) => slots[`${f}::${ev.key}`]).length;
+              return `<button type="button" class="tab-btn ${activeRace === f ? 'active' : ''}" data-vp-race="${f}">${f} (${cnt}/${S.VOICE_EVENTS.length} Custom)</button>`;
+            }).join('')}
+          </div>
+          <span class="tag-pill">Active Persona: <strong>${esc(profile.voiceName)}</strong></span>
+        </div>
+
+        <div class="voice-slot-grid">
+          ${S.VOICE_EVENTS.map((ev) => {
+            const sk = S.slotKey(activeRace, ev.key);
+            const custom = slots[sk];
+            const fallbackLine = (profile.lines && profile.lines[ev.key]) || '';
+            return `
+              <div class="voice-slot-row ${custom ? 'voice-slot-custom' : ''}">
+                <div>
+                  <strong>${ev.icon} ${esc(ev.label)}</strong>
+                  <div class="muted" style="font-size:11.5px;">
+                    ${custom ? `🎵 Custom File: <b>${esc(custom.fileName)}</b>` : `🗣️ Built-in: "${esc(fallbackLine)}"`}
+                  </div>
+                </div>
+                <div class="inline-controls">
+                  <button type="button" class="btn btn-xs btn-primary" data-vp-test="${esc(activeRace)}|${esc(ev.key)}">▶ Test</button>
+                  <label class="btn btn-xs">📁 Import <input type="file" accept="audio/*" data-vp-upload="${esc(activeRace)}|${esc(ev.key)}" hidden /></label>
+                  ${custom ? `<button type="button" class="btn btn-xs btn-danger" data-vp-del="${esc(activeRace)}|${esc(ev.key)}" title="Revert to built-in voice">✕</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      const tog = body.querySelector('#btnVpToggleVoice');
+      if (tog) tog.addEventListener('click', () => {
+        S.setVoiceEnabled(!S.isVoiceEnabled());
+        syncVoiceButtonUi();
+        renderPack();
+        if (S.isVoiceEnabled()) S.speakRaceVoice(activeRace, 'battle_start', true);
+      });
+      const clr = body.querySelector('#btnVpClearAll');
+      if (clr) clr.addEventListener('click', async () => {
+        await S.clearCustomVoicePack();
+        renderPack();
+        toast('🗑️ Cleared custom audio pack (reverted to built-in voices).');
+      });
+      const bulk = body.querySelector('#inpVpBulk');
+      if (bulk) bulk.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        let matched = 0;
+        for (const f of files) {
+          const hit = S.matchFilenameToSlot(f.name);
+          if (hit) {
+            await S.saveCustomVoiceClip(hit.faction, hit.eventKey, f);
+            matched++;
+          }
+        }
+        if (matched > 0) {
+          S.setVoiceEnabled(true);
+          syncVoiceButtonUi();
+        }
+        renderPack();
+        toast(matched > 0
+          ? `🎵 Auto-matched & saved ${matched} of ${files.length} StarCraft audio clips!`
+          : `ℹ️ No filenames auto-matched (${files.length} files). Use 📁 Import on individual slots below!`);
+      });
+      body.querySelectorAll('[data-vp-race]').forEach((b) => b.addEventListener('click', () => {
+        activeRace = b.dataset.vpRace;
+        renderPack();
+      }));
+      body.querySelectorAll('[data-vp-test]').forEach((b) => b.addEventListener('click', () => {
+        const [f, ev] = b.dataset.vpTest.split('|');
+        S.speakRaceVoice(f, ev, true);
+      }));
+      body.querySelectorAll('[data-vp-upload]').forEach((inp) => inp.addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const [fac, ev] = inp.dataset.vpUpload.split('|');
+        await S.saveCustomVoiceClip(fac, ev, f);
+        S.setVoiceEnabled(true);
+        syncVoiceButtonUi();
+        renderPack();
+        S.speakRaceVoice(fac, ev, true);
+        toast(`🎵 Imported "${f.name}" for ${fac} (${ev})!`);
+      }));
+      body.querySelectorAll('[data-vp-del]').forEach((b) => b.addEventListener('click', async () => {
+        const [fac, ev] = b.dataset.vpDel.split('|');
+        await S.deleteCustomVoiceClip(fac, ev);
+        renderPack();
+      }));
+    };
+
+    S.loadCustomVoicePack().then(renderPack).catch(renderPack);
+    openModal('voicePackModal');
+  }
+
   function wireGlobalEvents() {
     document.querySelectorAll('.app-view-tab, .mob-nav-btn').forEach((b) => b.addEventListener('click', () => {
       switchView(b.dataset.appView);
@@ -1971,7 +2100,13 @@
     renderQuickDuelStrip();
 
     const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
-    on('btnRollDice', 'click', () => recomputeAndRender(true));
+    on('btnRollDice', 'click', () => {
+      recomputeAndRender(true);
+      const uA = findUnit(appState.unitAId);
+      if (uA && root.SCTMG_SFX && root.SCTMG_SFX.isVoiceEnabled && root.SCTMG_SFX.isVoiceEnabled()) {
+        root.SCTMG_SFX.speakRaceVoice(uA.faction, 'battle_start', false);
+      }
+    });
     on('btnSwapUnits', 'click', () => {
       const tmpId = appState.unitAId; appState.unitAId = appState.unitBId; appState.unitBId = tmpId;
       const tmpO = appState.aOpts; appState.aOpts = appState.bOpts; appState.bOpts = tmpO;
@@ -2012,6 +2147,17 @@
       root.SCTMG_SFX.setEnabled(next);
       document.getElementById('btnArenaSfxToggle').textContent = next ? '🔊 SFX' : '🔇 Muted';
     });
+    on('btnArenaVoiceToggle', 'click', () => {
+      if (!root.SCTMG_SFX) return;
+      const next = !root.SCTMG_SFX.isVoiceEnabled();
+      root.SCTMG_SFX.setVoiceEnabled(next);
+      syncVoiceButtonUi();
+      const uA = findUnit(appState.unitAId);
+      if (next) root.SCTMG_SFX.speakRaceVoice(uA ? uA.faction : 'Terran', 'battle_start', true);
+      toast(next ? '🎙️ Race Voice Announcer ON (Click 🎵 Sound Pack to import StarCraft clips!)' : '🔇 Race Voice Announcer OFF');
+    });
+    on('btnVoicePackModal', 'click', openVoicePackModal);
+    syncVoiceButtonUi();
     on('rngArenaSfxVol', 'input', (e) => root.SCTMG_SFX && root.SCTMG_SFX.setVolume(Number(e.target.value) / 100));
     on('rngCombatDist', 'input', (e) => {
       appState.distance = Number(e.target.value);
@@ -2192,6 +2338,23 @@
           const url = `${window.location.origin}${window.location.pathname}?v=army&seed=${encodeURIComponent(seed)}`;
           openShareModal(`📱 Share "${army.name}" (Seed & QR)`, url, seed);
         },
+        onLaunchMatchup: (idA, idB, dist, tplHits) => {
+          appState.unitAId = idA;
+          appState.unitBId = idB;
+          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
+          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+          if (dist != null) {
+            appState.distance = Math.max(1, Math.min(24, Number(dist) || 10));
+            const sl = document.getElementById('rngCombatDist');
+            const lbl = document.getElementById('lblCombatDist');
+            if (sl) sl.value = String(appState.distance);
+            if (lbl) lbl.textContent = `${appState.distance}"`;
+          }
+          if (tplHits != null && tplHits > 0) appState.templateHits = tplHits;
+          switchView('arena');
+          recomputeAndRender(true);
+          toast(`⚔️ Loaded ${findUnit(idA).name} vs ${findUnit(idB).name} @ ${appState.distance}"!`);
+        },
       });
     }
 
@@ -2202,6 +2365,19 @@
           if (root.SCTMG_SCOREBOARD) root.SCTMG_SCOREBOARD.loadMission(m);
           switchView('scoreboard');
           toast(`🏆 Loaded mission "${m.name}" into Live Scoreboard!`);
+        },
+        onSendMeasuredToArena: ({ unitAId, unitBId, distance, templateHits }) => {
+          appState.unitAId = unitAId;
+          appState.unitBId = unitBId;
+          appState.distance = Math.max(1, Math.min(24, Number(distance) || 10));
+          if (templateHits != null && templateHits > 0) appState.templateHits = templateHits;
+          const sl = document.getElementById('rngCombatDist');
+          const lbl = document.getElementById('lblCombatDist');
+          if (sl) sl.value = String(appState.distance);
+          if (lbl) lbl.textContent = `${appState.distance}"`;
+          switchView('arena');
+          recomputeAndRender(true);
+          toast(`📐 Sent measured tabletop shot (${appState.distance}"${templateHits ? ` · ${templateHits} template hits` : ''}) to Dice Arena!`);
         },
       });
     }

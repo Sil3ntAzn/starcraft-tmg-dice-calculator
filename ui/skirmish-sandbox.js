@@ -15,6 +15,7 @@
 
   const BOARD_W = 36;
   const BOARD_H = 36;
+  const WINS_KEY = 'sctmg_skirmish_wins_v1';
   const STARTER_PACKS = {
     Terran: ['jim_raynor', 'marine', 'marauder'],
     Zerg: ['kerrigan', 'zergling', 'roach'],
@@ -27,6 +28,27 @@
   let spriteCache = new Map();
   let lastBeam = null;
   let beamTimer = null;
+
+  function getCareerWins() {
+    try { return Number(typeof localStorage !== 'undefined' && localStorage.getItem(WINS_KEY)) || 0; } catch { return 0; }
+  }
+  function incrementCareerWins() {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(WINS_KEY, String(getCareerWins() + 1));
+    } catch { /* ignore */ }
+  }
+
+  function getSignatureAbility(def) {
+    if (!def) return { id: 'surge', label: '⚡ Tactical Surge', desc: '+1 Hit on next attack' };
+    const id = String(def.id || '').toLowerCase();
+    if (id === 'siege_tank') return { id: 'siege', label: '💣 Toggle Siege Mode', desc: 'Swap Tank ↔ Deployed Shock Cannon' };
+    if (id === 'stalker' || id === 'slayer__stalker_') return { id: 'blink', label: '⚡ Blink (+6")', desc: 'Teleport 6" toward center/nearest objective' };
+    if (id.includes('templar') || id === 'tassadar') return { id: 'psistorm', label: '⚡ Psionic Storm', desc: 'Deal 2–4 direct Psionic dmg within 12"' };
+    if (id === 'ravager' || id === 'bile_launcher') return { id: 'bile', label: '🟠 Corrosive Bile', desc: 'Deal 2–4 acid mortar dmg within 12"' };
+    if (def.faction === 'Terran') return { id: 'stimpack', label: '💉 Stimpack', desc: '+1 RoA & +1 Hit on next attack this round' };
+    if (def.faction === 'Zerg') return { id: 'swarm_rush', label: '🦠 Metabolic Rush', desc: '+2" Speed & +1 Hit this round' };
+    return { id: 'khala_shield', label: '💠 Plasma Barrier', desc: 'Recharge +2 Shield & +1 Hit this round' };
+  }
 
   function triggerBeam(ax, ay, bx, by, color) {
     lastBeam = { ax, ay, bx, by, color, ts: Date.now() };
@@ -53,42 +75,71 @@
     return 6 + (Math.max(1, roundNum) - 1) * 2;
   }
 
-  function makeSquads(faction, side) {
-    const ids = STARTER_PACKS[faction] || STARTER_PACKS.Terran;
-    return ids.map((uid, idx) => {
-      const def = findUnit(uid);
-      const tier = def ? def.small : { models: 3, supply: 2 };
-      const weapons = (def && def.weapons) || [];
-      const maxRng = weapons.reduce((m, w) => Math.max(m, Number(w.rangeInches) || 0), 1);
-      const spd = Number(def && def.stats && def.stats.speed) || 5;
-      return {
-        uid: `${side}-${idx}-${uid}`,
-        side,
-        unitId: def ? def.id : uid,
-        name: def ? def.name : uid,
-        faction,
-        modelsMax: Number(tier.models) || 1,
-        modelsAlive: Number(tier.models) || 1,
-        woundsOnCurrent: 0,
-        shieldRemaining: Number(def && def.stats && def.stats.shield) || 0,
-        supplyBase: Number(tier.supply) || 2,
-        speed: spd,
-        maxRange: maxRng,
-        status: 'reserves', // reserves | deployed | destroyed
-        moved: false,
-        attacked: false,
-        x: side === 'P1' ? 3 : 33,
-        y: 8 + idx * 10,
-      };
-    });
+  function buildSquadObj(def, side, idx, size, upgrades) {
+    const useLarge = size === 'large' && def && def.large;
+    const tier = def ? (useLarge ? def.large : def.small) : { models: 3, supply: 1 };
+    const weapons = (def && def.weapons) || [];
+    const maxRng = weapons.reduce((m, w) => Math.max(m, Number(w.rangeInches) || 0), 1);
+    const spd = Number(def && def.stats && def.stats.speed) || 5;
+    const sig = getSignatureAbility(def);
+    return {
+      uid: `${side}-${idx}-${def ? def.id : 'unit'}`,
+      side,
+      unitId: def ? def.id : 'marine',
+      name: def ? def.name : 'Unit',
+      faction: def ? def.faction : 'Terran',
+      size: useLarge ? 'large' : 'small',
+      upgrades: Array.isArray(upgrades) ? [...upgrades] : [],
+      modelsMax: Number(tier.models) || 1,
+      modelsAlive: Number(tier.models) || 1,
+      woundsOnCurrent: 0,
+      shieldRemaining: Number(def && def.stats && def.stats.shield) || 0,
+      supplyBase: Number(tier.supply) || 1,
+      speed: spd,
+      maxRange: maxRng,
+      status: 'reserves', // reserves | deployed | destroyed
+      moved: false,
+      attacked: false,
+      abilityUsed: false,
+      siegeMode: false,
+      buffHit: 0,
+      buffStim: false,
+      signature: sig,
+      x: side === 'P1' ? 3 : 33,
+      y: 6 + (idx % 5) * 6,
+    };
   }
 
-  function createMatchState(p1Faction, aiFaction) {
+  function makeSquads(faction, side) {
+    const ids = STARTER_PACKS[faction] || STARTER_PACKS.Terran;
+    return ids.map((uid, idx) => buildSquadObj(findUnit(uid), side, idx, 'small', []));
+  }
+
+  function createMatchState(p1Faction, aiFaction, opts) {
     const f1 = p1Faction || 'Terran';
     const f2 = aiFaction || (f1 === 'Zerg' ? 'Protoss' : 'Zerg');
+    const difficulty = (opts && opts.difficulty) || 'veteran';
+    const customArmy = opts && opts.customArmy;
+    let p1Squads = makeSquads(f1, 'P1');
+    let customName = '';
+    if (customArmy && Array.isArray(customArmy.units) && customArmy.units.length) {
+      p1Squads = customArmy.units.slice(0, 6).map((row, idx) => {
+        const def = findUnit(row.unitId);
+        return buildSquadObj(def, 'P1', idx, row.size, row.upgrades);
+      });
+      customName = customArmy.name || `${f1} Custom Force`;
+    }
+    const aiSquads = makeSquads(f2, 'AI');
+    // Match AI squad count slightly when playing a larger custom army
+    if (p1Squads.length >= 4) {
+      const extraId = f2 === 'Terran' ? 'siege_tank' : (f2 === 'Zerg' ? 'hydralisk' : 'immortal');
+      aiSquads.push(buildSquadObj(findUnit(extraId), 'AI', aiSquads.length, 'small', []));
+    }
     return {
       round: 1,
       maxRounds: 4,
+      difficulty,
+      customArmyName: customName,
       p1Faction: f1,
       aiFaction: f2,
       p1Vp: 0,
@@ -108,11 +159,88 @@
         { id: 4, label: 'M4', x: 27, y: 9, owner: 'Neutral' },
         { id: 5, label: 'M5', x: 18, y: 18, owner: 'Neutral' },
       ],
-      squads: [...makeSquads(f1, 'P1'), ...makeSquads(f2, 'AI')],
+      squads: [...p1Squads, ...aiSquads],
       log: [
-        `🧭 Round 1 Started (Supply Pool: 6). Deploy your ${f1} squads from Reserves into the Blue 6" zone (left edge), move toward Sticky Mission Markers, then attack or End Turn!`,
+        `🧭 Round 1 Started (${difficulty.toUpperCase()} AI · Supply Pool: 6${customName ? ` · Custom Force: ${customName}` : ''}). Deploy your ${f1} squads from Reserves into the Blue 6" zone (left edge), trigger ⚡ Abilities, move toward Sticky Markers, then attack or End Turn!`,
       ],
     };
+  }
+
+  function createMatchFromArmy(army, aiFaction, difficulty) {
+    if (!army || !army.units || !army.units.length) return createMatchState('Terran', aiFaction || 'Zerg', { difficulty });
+    const f1 = army.faction || 'Terran';
+    const f2 = aiFaction || (f1 === 'Zerg' ? 'Protoss' : 'Zerg');
+    return createMatchState(f1, f2, { customArmy: army, difficulty: difficulty || 'veteran' });
+  }
+
+  function useSquadAbility(st, sq) {
+    if (!st || !sq || sq.status !== 'deployed' || sq.abilityUsed || st.winner) return { ok: false };
+    const sig = sq.signature || getSignatureAbility(findUnit(sq.unitId));
+    sq.abilityUsed = true;
+
+    if (sig.id === 'siege') {
+      sq.siegeMode = !sq.siegeMode;
+      sq.maxRange = sq.siegeMode ? 24 : 12;
+      sq.moved = true;
+      st.log.unshift(`💣 ${sq.name} ${sq.siegeMode ? 'DEPLOYED SIEGE MODE (24" Shock Cannon!)' : 'packed into Tank Mode'}!`);
+      if (root.SCTMG_SFX && root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('artillery_blast', sq.faction, 'assault');
+      return { ok: true, kind: 'siege' };
+    }
+    if (sig.id === 'blink') {
+      const targetX = sq.side === 'P1' ? Math.min(BOARD_W - 2, sq.x + 6) : Math.max(2, sq.x - 6);
+      const targetY = +(sq.y + (18 - sq.y) * 0.25).toFixed(1);
+      triggerBeam(sq.x, sq.y, targetX, targetY, '#38bdf8');
+      sq.x = +targetX.toFixed(1);
+      sq.y = Math.max(2, Math.min(BOARD_H - 2, targetY));
+      st.log.unshift(`⚡ ${sq.name} activated BLINK and teleported 6" to (${sq.x}", ${sq.y}")!`);
+      if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
+      return { ok: true, kind: 'blink' };
+    }
+    if (sig.id === 'psistorm' || sig.id === 'bile') {
+      const enemies = st.squads.filter((s) => s.side !== sq.side && s.status === 'deployed' && s.modelsAlive > 0);
+      const target = enemies.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
+      if (!target || Math.hypot(target.x - sq.x, target.y - sq.y) > 16) {
+        sq.abilityUsed = false;
+        st.log.unshift(`ℹ️ ${sq.name} needs an enemy within 16" to cast ${sig.label}!`);
+        return { ok: false };
+      }
+      const dmg = 2 + Math.floor(Math.random() * 3);
+      const defB = findUnit(target.unitId);
+      const E = root.SCTMG_ENGINE;
+      let slain = 0;
+      if (E && defB) {
+        const sqState = E.createInitialSquadState(defB, { size: target.size || 'small', modelsAlive: target.modelsAlive });
+        sqState.damageMarker = Number(target.woundsOnCurrent) || 0;
+        sqState.remainingShield = Number(target.shieldRemaining) || 0;
+        sqState.shielded = sqState.remainingShield > 0;
+        const out = E.applyDamageToSquad(defB, sqState, dmg, 0);
+        target.modelsAlive = out.modelsAlive;
+        target.woundsOnCurrent = out.damageMarker;
+        target.shieldRemaining = out.remainingShield;
+        slain = out.kills;
+        if (target.modelsAlive <= 0) target.status = 'destroyed';
+      }
+      triggerBeam(sq.x, sq.y, target.x, target.y, sig.id === 'psistorm' ? '#38bdf8' : '#f97316');
+      st.log.unshift(`${sig.id === 'psistorm' ? '⚡' : '🟠'} ${sq.name} unleashed ${sig.label} on ${target.name} → ${dmg} direct DMG (${slain} slain)!`);
+      if (root.SCTMG_SFX && root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx(sig.id === 'psistorm' ? 'psionic_storm' : 'acid_spit', sq.faction, 'assault');
+      return { ok: true, kind: sig.id, damageDealt: dmg, modelsSlain: slain };
+    }
+    if (sig.id === 'stimpack') {
+      sq.buffStim = true;
+      sq.buffHit = 1;
+      st.log.unshift(`💉 ${sq.name} triggered STIMPACK (+1 RoA & +1 Hit this round)!`);
+      return { ok: true, kind: 'stimpack' };
+    }
+    if (sig.id === 'swarm_rush') {
+      sq.speed += 2;
+      sq.buffHit = 1;
+      st.log.unshift(`🦠 ${sq.name} triggered METABOLIC RUSH (+2" Speed & +1 Hit this round)!`);
+      return { ok: true, kind: 'swarm_rush' };
+    }
+    sq.shieldRemaining += 2;
+    sq.buffHit = 1;
+    st.log.unshift(`💠 ${sq.name} activated PLASMA BARRIER (+2 Shield & +1 Hit this round)!`);
+    return { ok: true, kind: 'khala_shield' };
   }
 
   function squadSupply(sq) {
@@ -174,30 +302,38 @@
       return { blocked: true, damageDealt: 0, modelsSlain: 0 };
     }
 
-    const weps = E.getEffectiveWeapons(defA, [], phase, {});
+    const atkOpts = {
+      size: attacker.size || 'small',
+      modelsAlive: attacker.modelsAlive,
+      upgrades: attacker.upgrades || [],
+      siegeMode: Boolean(attacker.siegeMode),
+      stimpack: Boolean(attacker.buffStim),
+      hitMod: Number(attacker.buffHit) || 0,
+    };
+    const weps = E.getEffectiveWeapons(defA, atkOpts.upgrades, phase, atkOpts);
     const eligible = weps.find((w) => {
       const ctx = E.computeWeaponContext(defA, w, defB, {
         distance: dist,
-        attackerOpts: { size: 'small', modelsAlive: attacker.modelsAlive },
-        defenderOpts: { size: 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
+        attackerOpts: atkOpts,
+        defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
       });
       return ctx.eligible;
     });
     if (!eligible) {
       // Allow Charge if within Speed + 4" and melee weapon exists!
-      const meleeW = E.getEffectiveWeapons(defA, [], 'combat', {})[0];
+      const meleeW = E.getEffectiveWeapons(defA, atkOpts.upgrades, 'combat', atkOpts)[0];
       if (meleeW && dist <= attacker.speed + 4 && !E.isFlyingUnit(defB)) {
         const angle = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
         attacker.x = Math.max(1, Math.min(BOARD_W - 1, +(defender.x - Math.cos(angle) * 1.0).toFixed(1)));
         attacker.y = Math.max(1, Math.min(BOARD_H - 1, +(defender.y - Math.sin(angle) * 1.0).toFixed(1)));
-        const sqState = E.createInitialSquadState(defB, { size: 'small', modelsAlive: defender.modelsAlive });
+        const sqState = E.createInitialSquadState(defB, { size: defender.size || 'small', modelsAlive: defender.modelsAlive });
         sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
         sqState.remainingShield = Number(defender.shieldRemaining) || 0;
         sqState.shielded = sqState.remainingShield > 0;
         const roll = E.rollAttackSequence(defA, meleeW, defB, sqState, {
           distance: 1,
-          attackerOpts: { size: 'small', modelsAlive: attacker.modelsAlive },
-          defenderOpts: { size: 'small', modelsAlive: defender.modelsAlive },
+          attackerOpts: atkOpts,
+          defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive },
         });
         const out = (roll && roll.outcome) || {};
         const dmg = Number(out.damageDealt) || 0;
@@ -216,14 +352,14 @@
       return null;
     }
 
-    const sqState = E.createInitialSquadState(defB, { size: 'small', modelsAlive: defender.modelsAlive });
+    const sqState = E.createInitialSquadState(defB, { size: defender.size || 'small', modelsAlive: defender.modelsAlive });
     sqState.damageMarker = Number(defender.woundsOnCurrent) || 0;
     sqState.remainingShield = Number(defender.shieldRemaining) || 0;
     sqState.shielded = sqState.remainingShield > 0;
     const roll = E.rollAttackSequence(defA, eligible, defB, sqState, {
       distance: dist,
-      attackerOpts: { size: 'small', modelsAlive: attacker.modelsAlive },
-      defenderOpts: { size: 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
+      attackerOpts: atkOpts,
+      defenderOpts: { size: defender.size || 'small', modelsAlive: defender.modelsAlive, highGround: highGroundEvade },
     });
     const out = (roll && roll.outcome) || {};
     const dmg = Number(out.damageDealt) || 0;
@@ -280,21 +416,30 @@
       }
     });
 
-    // 2. AI moves deployed squads toward nearest unowned marker (or player squad), then attacks
+    // 2. AI moves deployed squads toward tactical goals (scaled by Difficulty: rookie | veteran | brutal)
+    const diff = st.difficulty || 'veteran';
     const aiActive = st.squads.filter((s) => s.side === 'AI' && s.status === 'deployed' && s.modelsAlive > 0);
     for (const sq of aiActive) {
+      if (diff === 'brutal' && !sq.abilityUsed) {
+        useSquadAbility(st, sq);
+      }
       const targetMarkers = st.markers.filter((m) => m.owner !== 'AI');
       const liveP1 = st.squads.filter((s) => s.side === 'P1' && s.status === 'deployed' && s.modelsAlive > 0);
       let goal = null;
-      if (targetMarkers.length) {
+      if (diff !== 'rookie' && sq.maxRange >= 12 && st.round <= 2) {
+        // Veteran & Brutal AI ranged squads prioritize High Ground plateaus!
+        const hgs = st.terrain.filter((t) => t.kind === 'highground');
+        if (hgs.length) goal = hgs.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
+      }
+      if (!goal && targetMarkers.length) {
         goal = targetMarkers.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
-      } else if (liveP1.length) {
+      } else if (!goal && liveP1.length) {
         goal = liveP1.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
       }
       if (goal && !sq.moved) {
         const d = Math.hypot(goal.x - sq.x, goal.y - sq.y);
         if (d > 1.5) {
-          const step = Math.min(sq.speed, d - 1.2);
+          const step = Math.min(sq.speed, d - 1.0);
           sq.x = Math.max(1.5, Math.min(BOARD_W - 1.5, +(sq.x + ((goal.x - sq.x) / d) * step).toFixed(1)));
           sq.y = Math.max(1.5, Math.min(BOARD_H - 1.5, +(sq.y + ((goal.y - sq.y) / d) * step).toFixed(1)));
           sq.moved = true;
@@ -303,10 +448,13 @@
 
       const liveEnemies = st.squads.filter((s) => s.side === 'P1' && s.status === 'deployed' && s.modelsAlive > 0);
       if (liveEnemies.length && !sq.attacked) {
-        const nearest = liveEnemies.sort((a, b) => Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y))[0];
-        const dist = Math.hypot(nearest.x - sq.x, nearest.y - sq.y);
-        if (dist <= Math.max(sq.maxRange, sq.speed + 4)) {
-          executeSquadAttack(st, sq, nearest);
+        const inRange = liveEnemies.filter((e) => Math.hypot(e.x - sq.x, e.y - sq.y) <= Math.max(sq.maxRange, sq.speed + 4));
+        if (inRange.length) {
+          // Brutal & Veteran AI focus-fire wounded squads to erase Supply!
+          const target = diff === 'rookie'
+            ? inRange[0]
+            : inRange.sort((a, b) => (a.modelsAlive - b.modelsAlive) || (Math.hypot(a.x - sq.x, a.y - sq.y) - Math.hypot(b.x - sq.x, b.y - sq.y)))[0];
+          executeSquadAttack(st, sq, target);
         }
       }
     }
@@ -320,12 +468,20 @@
       if (!aiAlive && p1Alive) st.winner = 'P1';
       else if (!p1Alive && aiAlive) st.winner = 'AI';
       else st.winner = st.p1Vp > st.aiVp ? 'P1' : (st.aiVp > st.p1Vp ? 'AI' : 'DRAW');
+      if (st.winner === 'P1') {
+        incrementCareerWins();
+        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(st.p1Faction, 'victory');
+      }
       st.log.unshift(st.winner === 'P1'
         ? `🎉 VICTORY! Your ${st.p1Faction} force won ${st.p1Vp}–${st.aiVp}!`
         : (st.winner === 'AI' ? `☠️ DEFEAT! AI ${st.aiFaction} won ${st.aiVp}–${st.p1Vp}.` : `⚖️ DRAW! Tied ${st.p1Vp}–${st.aiVp}!`));
     } else {
       st.round += 1;
-      for (const s of st.squads) { s.moved = false; s.attacked = false; }
+      for (const s of st.squads) {
+        s.moved = false; s.attacked = false; s.abilityUsed = false; s.buffHit = 0; s.buffStim = false;
+        const d0 = findUnit(s.unitId);
+        if (d0 && d0.stats && d0.stats.speed) s.speed = Number(d0.stats.speed);
+      }
       const nextPool = getSupplyPool(st.round, st.maxRounds);
       st.log.unshift(`🧭 Round ${st.round}/${st.maxRounds} — Supply Pool expanded to ${nextPool === Infinity ? '∞ (Final Round!)' : nextPool}!`);
     }
@@ -508,9 +664,15 @@
         <div class="card-head">
           <div>
             <h3 class="card-title">🤖 Solo Tabletop Skirmish Sandbox (Practice Mode vs AI · 36"×36")</h3>
-            <div class="muted" style="font-size:12px;">Round <strong>${match.round}/${match.maxRounds}</strong> · Supply Pool: <strong class="txt-accent">${pool === Infinity ? '∞' : pool}</strong> · Score: <strong class="txt-info">You ${match.p1Vp} VP</strong> vs <strong class="txt-danger">AI ${match.aiVp} VP</strong></div>
+            <div class="muted" style="font-size:12px;">Round <strong>${match.round}/${match.maxRounds}</strong> · Supply Pool: <strong class="txt-accent">${pool === Infinity ? '∞' : pool}</strong> · Score: <strong class="txt-info">You ${match.p1Vp} VP</strong> vs <strong class="txt-danger">AI ${match.aiVp} VP</strong> · 🏆 Career Wins: <strong>${getCareerWins()}</strong></div>
           </div>
           <div class="inline-controls">
+            <button type="button" id="btnSkLoadArmy" class="btn btn-xs btn-primary" title="Playtest your active Army Builder force (up to 6 squads) against the AI!">📥 Load My Army</button>
+            <select id="skDiffSel" class="input-sm sk-fac-sel" aria-label="AI Difficulty">
+              <option value="rookie" ${match.difficulty === 'rookie' ? 'selected' : ''}>🌱 AI: Rookie</option>
+              <option value="veteran" ${match.difficulty === 'veteran' ? 'selected' : ''}>⚔️ AI: Veteran</option>
+              <option value="brutal" ${match.difficulty === 'brutal' ? 'selected' : ''}>🔥 AI: Brutal</option>
+            </select>
             <select id="skFacP1" class="input-sm sk-fac-sel" aria-label="Your Race">
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${match.p1Faction === f ? 'selected' : ''}>You: ${f}</option>`).join('')}
             </select>
@@ -550,7 +712,10 @@
                       </div>
                       <div class="inline-controls">
                         ${sq.status === 'reserves' ? `<button type="button" class="btn btn-xs btn-primary" data-sk-deploy="${esc(sq.uid)}" ${canDep && !match.winner ? '' : 'disabled'}>🚀 Deploy</button>` : (
-                          sq.status === 'deployed' ? `<button type="button" class="btn btn-xs ${sq.uid === match.selectedUid ? 'btn-primary' : ''}" data-sk-sel="${esc(sq.uid)}">${sq.uid === match.selectedUid ? '✓ Active' : 'Select'}</button>` : ''
+                          sq.status === 'deployed' ? `
+                            <button type="button" class="btn btn-xs ${sq.abilityUsed ? '' : 'btn-guide'}" data-sk-abil="${esc(sq.uid)}" ${sq.abilityUsed || match.winner ? 'disabled' : ''} title="${esc(sq.signature ? sq.signature.desc : '')}">${esc(sq.signature ? sq.signature.label : '⚡ Ability')}</button>
+                            <button type="button" class="btn btn-xs ${sq.uid === match.selectedUid ? 'btn-primary' : ''}" data-sk-sel="${esc(sq.uid)}">${sq.uid === match.selectedUid ? '✓ Active' : 'Select'}</button>
+                          ` : ''
                         )}
                       </div>
                     </div>
@@ -598,17 +763,38 @@
     on('btnSkRestart', 'click', () => {
       const f1 = (container.querySelector('#skFacP1') && container.querySelector('#skFacP1').value) || match.p1Faction;
       const f2 = (container.querySelector('#skFacAI') && container.querySelector('#skFacAI').value) || match.aiFaction;
-      match = createMatchState(f1, f2);
+      const diff = (container.querySelector('#skDiffSel') && container.querySelector('#skDiffSel').value) || match.difficulty;
+      match = createMatchState(f1, f2, { difficulty: diff });
       lastBeam = null;
       render();
     });
-    on('skFacP1', 'change', (e) => { match = createMatchState(e.target.value, match.aiFaction); render(); });
-    on('skFacAI', 'change', (e) => { match = createMatchState(match.p1Faction, e.target.value); render(); });
+    on('btnSkLoadArmy', 'click', () => {
+      const ab = root.SCTMG_ARMY_BUILDER;
+      const army = ab && ab.getActiveArmy ? ab.getActiveArmy() : null;
+      if (!army || !army.units || !army.units.length) {
+        if (callbacks.onToast) callbacks.onToast('⚠️ Build or load an army in Army Builder first!');
+        return;
+      }
+      match = createMatchFromArmy(army, match.aiFaction, match.difficulty);
+      lastBeam = null;
+      render();
+      if (callbacks.onToast) callbacks.onToast(`📥 Loaded "${army.name}" (${match.squads.filter((s) => s.side === 'P1').length} squads) into Solo Skirmish!`);
+    });
+    on('skDiffSel', 'change', (e) => { match.difficulty = e.target.value; render(); });
+    on('skFacP1', 'change', (e) => { match = createMatchState(e.target.value, match.aiFaction, { difficulty: match.difficulty }); render(); });
+    on('skFacAI', 'change', (e) => { match = createMatchState(match.p1Faction, e.target.value, { difficulty: match.difficulty }); render(); });
     on('btnSkEndTurn', 'click', () => {
       stepAiTurn(match);
       render();
       if (callbacks.onToast) callbacks.onToast(`🤖 AI finished Round ${Math.max(1, match.round - (match.winner ? 0 : 1))}!`);
     });
+    container.querySelectorAll('[data-sk-abil]').forEach((b) => b.addEventListener('click', () => {
+      const sq = match.squads.find((s) => s.uid === b.dataset.skAbil);
+      if (!sq) return;
+      const res = useSquadAbility(match, sq);
+      render();
+      if (res.ok && callbacks.onToast) callbacks.onToast(`⚡ ${sq.name} used ${sq.signature.label}!`);
+    }));
 
     container.querySelectorAll('[data-sk-deploy]').forEach((b) => b.addEventListener('click', () => {
       const sq = match.squads.find((s) => s.uid === b.dataset.skDeploy);
@@ -693,5 +879,5 @@
     render();
   }
 
-  return { init, render, createMatchState, deploySquad, executeSquadAttack, stepAiTurn, scoreStickyMarkers };
+  return { init, render, createMatchState, createMatchFromArmy, deploySquad, useSquadAbility, executeSquadAttack, stepAiTurn, scoreStickyMarkers };
 }));

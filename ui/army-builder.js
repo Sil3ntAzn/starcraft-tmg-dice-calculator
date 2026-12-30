@@ -14,6 +14,7 @@
   const STORAGE_KEY = 'sctmg_saved_armies_v1';
   const PAINT_KEY = 'sctmg_paint_progress_v1';
   const OWNED_KEY = 'sctmg_owned_boxes_v1';
+  const WISHLIST_KEY = 'sctmg_wishlist_v1';
   const PAINT_STAGES = ['Unbuilt', 'Built', 'Primed', 'Battle Ready'];
 
   let container = null;
@@ -27,10 +28,13 @@
   let lastClashResult = null;
   let compareIds = ['marine', 'hydralisk', 'zealot'];
   let hobbyRecipeFilter = 'All';
+  let priceWishlistOnly = false;
+  let showTokenPack = false;
   let searchQuery = '';
   let savedArmies = [];
   let paintProgress = {};
   let ownedBoxes = {};
+  let wishlistSlugs = {};
   let activeArmy = null;
 
   const PAINT_RECIPES = [
@@ -344,6 +348,10 @@
       const ob = localStorage.getItem(OWNED_KEY);
       if (ob) ownedBoxes = JSON.parse(ob);
     } catch { ownedBoxes = {}; }
+    try {
+      const wl = localStorage.getItem(WISHLIST_KEY);
+      if (wl) wishlistSlugs = JSON.parse(wl);
+    } catch { wishlistSlugs = {}; }
 
     if (!Array.isArray(savedArmies) || !savedArmies.length) {
       const starter = buildFromStarter(getStarterLists()[0]);
@@ -367,6 +375,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedArmies));
       localStorage.setItem(PAINT_KEY, JSON.stringify(paintProgress));
       localStorage.setItem(OWNED_KEY, JSON.stringify(ownedBoxes));
+      localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlistSlugs));
     } catch { /* ignore */ }
     if (callbacks.onArmyUpdated) callbacks.onArmyUpdated(activeArmy, validateArmy(activeArmy));
   }
@@ -799,11 +808,134 @@
     };
   }
 
+  /**
+   * Smart Upgrade Optimizer ("Spend My Spare Minerals"):
+   * Evaluates every unequipped official card upgrade on every squad in the army that fits
+   * within remaining spare Minerals, ranking them by Combat DMG + Survivability/Utility ROI per Mineral!
+   */
+  function optimizeSpareMinerals(army, val) {
+    const a = army || activeArmy;
+    const v = val || validateArmy(a);
+    const E = root.SCTMG_ENGINE;
+    if (!a || !a.units || !a.units.length || !E) return { spareMinerals: 0, recommendations: [] };
+
+    const spareMinerals = a.mineralLimit > 0 ? Math.max(0, a.mineralLimit - v.mineralsSpent) : 9999;
+    const targets = E.CANONICAL_TARGETS || [];
+    const tLight = targets.find((t) => /zergling|marine/i.test(t.label)) || targets[0];
+    const tArm = targets.find((t) => /stalker|marauder|immortal/i.test(t.label)) || targets[targets.length - 1];
+    const recs = [];
+
+    for (const row of a.units) {
+      const u = findUnit(row.unitId);
+      if (!u) continue;
+      const tier = (row.size === 'large' && u.large) ? u.large : u.small;
+      const eqSet = new Set((row.upgrades || []).map((s) => String(s).toLowerCase()));
+      const allUpgs = [...(u.weaponUpgrades || []), ...(u.abilityUpgrades || [])];
+      const candidates = allUpgs.filter((up) => {
+        if (eqSet.has(String(up.name || '').toLowerCase())) return false;
+        const c = (row.size === 'large' && up.costL > 0) ? up.costL : up.costS;
+        return c > 0 && c <= spareMinerals;
+      });
+      if (!candidates.length) continue;
+
+      const mode = (u.weapons || []).some((w) => w.phase === 'assault') ? 'both' : 'fighting';
+      const baseLight = tLight ? E.runMonteCarlo(u, tLight, mode, { attackerOpts: { size: row.size, modelsAlive: tier.models, upgrades: row.upgrades || [] }, distance: 10 }, 250).avgDamage : 0;
+      const baseArm = tArm ? E.runMonteCarlo(u, tArm, mode, { attackerOpts: { size: row.size, modelsAlive: tier.models, upgrades: row.upgrades || [] }, distance: 10 }, 250).avgDamage : 0;
+
+      for (const up of candidates) {
+        const cost = (row.size === 'large' && up.costL > 0) ? up.costL : up.costS;
+        const nextUpgs = [...(row.upgrades || []), up.name];
+        const upLight = tLight ? E.runMonteCarlo(u, tLight, mode, { attackerOpts: { size: row.size, modelsAlive: tier.models, upgrades: nextUpgs }, distance: 10 }, 250).avgDamage : 0;
+        const upArm = tArm ? E.runMonteCarlo(u, tArm, mode, { attackerOpts: { size: row.size, modelsAlive: tier.models, upgrades: nextUpgs }, distance: 10 }, 250).avgDamage : 0;
+        const deltaDmg = +(((upLight - baseLight) + (upArm - baseArm)) * 0.5).toFixed(2);
+        const txt = String(up.text || up.effectsRaw || '');
+        let utilityBonus = 0;
+        const tags = [];
+        if (/Hit Points.*by 1|Kinetic Foam/i.test(txt + up.name)) { utilityBonus += 2.2; tags.push('+1 HP/model'); }
+        if (/LONG RANGE|Grooved Spines|Laser Targeting/i.test(txt + up.name)) { utilityBonus += 1.6; tags.push('16" Long Range'); }
+        if (/Evade|Lurking|Burrow/i.test(txt + up.name)) { utilityBonus += 1.5; tags.push('Evade Defense'); }
+        if (/IMPACT|My Life for Aiur|Charge/i.test(txt + up.name)) { utilityBonus += 1.4; tags.push('Charge Impact'); }
+        if (deltaDmg > 0.15) tags.unshift(`+${deltaDmg} avg DMG`);
+        const impactScore = +(Math.max(0.2, Math.max(0, deltaDmg) * 2.4 + utilityBonus)).toFixed(2);
+        const roiPer10Min = +((impactScore / Math.max(10, cost)) * 10).toFixed(2);
+        recs.push({
+          rowUid: row.uid,
+          unitId: u.id,
+          unitName: u.name,
+          upgradeName: up.name,
+          cost,
+          deltaDmg,
+          impactScore,
+          roiPer10Min,
+          summary: tags.join(' · ') || 'Tactical card upgrade',
+        });
+      }
+    }
+    recs.sort((x, y) => (y.roiPer10Min - x.roiPer10Min) || (y.impactScore - x.impactScore));
+    return { spareMinerals: a.mineralLimit > 0 ? spareMinerals : null, recommendations: recs.slice(0, 6) };
+  }
+
+  const META_THREAT_IDS = [
+    'marine', 'marauder', 'goliath', 'siege_tank',
+    'zergling', 'roach', 'hydralisk', 'ravager',
+    'zealot', 'adept', 'stalker', 'immortal',
+  ];
+
+  /**
+   * Computes a 12-Threat Tournament Matchup Heat Matrix for the active army vs
+   * the top 4 Terran, 4 Zerg, and 4 Protoss competitive staples!
+   */
+  function computeMetaMatchupMatrix(army) {
+    const a = army || activeArmy;
+    const E = root.SCTMG_ENGINE;
+    if (!a || !a.units || !a.units.length || !E) return null;
+    const threats = META_THREAT_IDS.map((id) => findUnit(id)).filter(Boolean);
+    const rows = a.units.map((entry) => {
+      const u = findUnit(entry.unitId);
+      if (!u) return null;
+      const tier = (entry.size === 'large' && u.large) ? u.large : u.small;
+      const mode = (u.weapons || []).some((w) => w.phase === 'assault') ? 'both' : 'fighting';
+      const cells = threats.map((th) => {
+        const thTier = th.small || { models: 1, cost: 100 };
+        const sim = E.runMonteCarlo(u, th, mode, {
+          attackerOpts: { size: entry.size, modelsAlive: tier.models, upgrades: entry.upgrades || [] },
+          defenderOpts: { size: 'small', modelsAlive: thTier.models },
+          distance: 10,
+        }, 220);
+        const effHp = thTier.models * (th.stats.hp || 1) + (th.stats.shield || 0);
+        const pctPool = Math.min(100, Math.round((sim.avgDamage / Math.max(1, effHp)) * 100));
+        return { threatId: th.id, threatFaction: th.faction, avgDamage: sim.avgDamage, wipePct: Math.round(sim.wipeProb * 100), pctPool };
+      });
+      return { unitId: u.id, name: u.name, models: tier.models, cost: tier.cost, cells };
+    }).filter(Boolean);
+
+    const byFaction = ['Terran', 'Zerg', 'Protoss'].map((fac) => {
+      const idxs = threats.map((t, i) => (t.faction === fac ? i : -1)).filter((i) => i >= 0);
+      let sumBest = 0;
+      for (const ti of idxs) {
+        const bestPct = Math.max(0, ...rows.map((r) => (r.cells[ti] ? r.cells[ti].pctPool : 0)));
+        sumBest += bestPct;
+      }
+      const rating = idxs.length ? Math.round(sumBest / idxs.length) : 0;
+      return { faction: fac, rating };
+    });
+
+    return { threats, rows, byFaction };
+  }
+
   function renderPriceExplorer() {
     const P = root.SCTMG_PRICES;
     if (!P) return '<div class="card"><p>ThriftHammer pricing data not loaded.</p></div>';
     const q = searchQuery.toLowerCase();
-    const list = (P.CATALOG || []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.faction.toLowerCase().includes(q) || (c.sku || '').toLowerCase().includes(q));
+    const list = (P.CATALOG || []).filter((c) => {
+      if (priceWishlistOnly && !wishlistSlugs[c.slug]) return false;
+      return !q || c.name.toLowerCase().includes(q) || c.faction.toLowerCase().includes(q) || (c.sku || '').toLowerCase().includes(q);
+    });
+    const wishlistCount = Object.values(wishlistSlugs || {}).filter(Boolean).length;
+    const activeVal = validateArmy(activeArmy);
+    const cartComp = (P.calculateStoreCartComparison && activeVal && activeVal.costSummary)
+      ? P.calculateStoreCartComparison(activeVal.costSummary.boxBreakdown)
+      : null;
     let ownedCount = 0;
     let ownedValue = 0;
     for (const item of (P.CATALOG || [])) {
@@ -812,6 +944,33 @@
     }
     const plan = buildBudgetShoppingPlan(budgetFaction, budgetAmount);
     return `
+      ${cartComp && cartComp.boxesNeeded > 0 && cartComp.stores.length ? `
+        <!-- CHEAPEST-STORE CART SPLITTER (SAVE ON SHIPPING VS SPLIT LOWEST) -->
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-head">
+            <h3 class="card-title">🏪 Smart Cheapest-Store Cart Splitter — ${esc(activeArmy.name)} (${cartComp.boxesNeeded} Unowned Box${cartComp.boxesNeeded === 1 ? '' : 'es'})</h3>
+            <span class="tag-pill">Split-Store Floor: <strong>$${cartComp.splitLowestTotal.toFixed(2)}</strong></span>
+          </div>
+          <div class="card-body table-scroll">
+            <p class="muted" style="font-size:12px;margin-top:0;">Compare buying all unowned boxes for your active army from <strong>one single US store</strong> (saving multiple shipping fees!) vs splitting across individual lowest-price retailers:</p>
+            <table class="audit-table">
+              <thead><tr><th>US Retailer</th><th>Coverage</th><th>In Stock</th><th>Single-Store + Remainder</th><th>vs Split Lowest</th><th>Link</th></tr></thead>
+              <tbody>
+                ${cartComp.stores.map((st, idx) => `
+                  <tr class="${idx === 0 && st.fullCoverage ? 'heat-high' : ''}">
+                    <td><strong>${idx === 0 && st.fullCoverage ? '🏆 ' : ''}${esc(st.retailer)}</strong></td>
+                    <td><span class="tag-pill">${st.coveredCount}/${st.totalNeeded} boxes${st.fullCoverage ? ' ✓ ALL' : ''}</span></td>
+                    <td>${st.inStockCount}/${st.totalNeeded}</td>
+                    <td><strong>$${st.combinedTotal.toFixed(2)}</strong></td>
+                    <td class="${st.deltaVsSplit <= 5 ? 'txt-good' : 'muted'}">${st.deltaVsSplit <= 0.01 ? '🔥 Best Match!' : `+$${st.deltaVsSplit.toFixed(2)}`}</td>
+                    <td><a href="${esc(st.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">Shop ↗</a></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
+
       <!-- SMART THRIFTHAMMER BUDGET BUILDER -->
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -868,8 +1027,9 @@
 
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">💰 ThriftHammer Prices &amp; My Owned Boxes Collection (${list.length} SKUs)</h3>
+          <h3 class="card-title">💰 ThriftHammer Prices, Hot Deals &amp; Wishlist (${list.length} SKUs)</h3>
           <div class="inline-controls">
+            <button type="button" id="btnAbWishlistFilter" class="btn btn-sm ${priceWishlistOnly ? 'btn-primary' : ''}">⭐ Wishlist (${wishlistCount})</button>
             <input type="search" id="abPriceSearch" class="input-sm" placeholder="Filter StarCraft SKU, unit, faction..." value="${esc(searchQuery)}" />
             <a href="${esc(P.SOURCE_URL)}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Open ThriftHammer ↗</a>
           </div>
@@ -925,6 +1085,8 @@
           <div class="price-grid">
             ${list.map((item) => {
               const qtyOwned = Number(ownedBoxes[item.slug]) || 0;
+              const isWish = Boolean(wishlistSlugs[item.slug]);
+              const isHotDeal = Number(item.pctOff) >= 20;
               return `
               <div class="price-card ${qtyOwned > 0 ? 'price-card-owned' : ''}">
                 <div class="price-card-top">
@@ -933,7 +1095,10 @@
                     ${item.sku ? `<span class="sku-pill">${esc(item.sku)}</span>` : ''}
                     ${qtyOwned > 0 ? `<span class="discount-badge">✓ OWNED ×${qtyOwned}</span>` : ''}
                   </div>
-                  ${item.pctOff > 0 ? `<span class="discount-badge">-${item.pctOff}% vs MSRP</span>` : ''}
+                  <div class="inline-controls" style="gap:4px;">
+                    ${isHotDeal ? `<span class="hot-deal-badge">🔥 HOT -${item.pctOff}%</span>` : (item.pctOff > 0 ? `<span class="discount-badge">-${item.pctOff}% vs MSRP</span>` : '')}
+                    <button type="button" class="btn btn-xs ${isWish ? 'btn-primary' : ''}" data-wish-toggle="${esc(item.slug)}" title="Toggle personal Wishlist">${isWish ? '★' : '☆'}</button>
+                  </div>
                 </div>
                 <h4 class="price-card-title">${esc(item.name)}</h4>
                 <div class="price-hero-row">
@@ -1147,6 +1312,106 @@
           </table>
         </div>
       </div>
+
+      ${(() => {
+        const mtx = computeMetaMatchupMatrix(activeArmy);
+        if (!mtx) return '';
+        return `
+        <!-- 12-THREAT TOURNAMENT MATCHUP HEAT MATRIX -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">🔥 12-Threat Tournament Matchup Heat Matrix</h3>
+              <div class="muted" style="font-size:11.5px;">Color-coded lethality of every squad in your force against the 12 core Terran, Zerg &amp; Protoss tournament staples (@ 10")</div>
+            </div>
+            <div class="inline-controls">
+              ${mtx.byFaction.map((bf) => `<span class="tag-pill">vs <strong>${bf.faction}</strong>: <b class="${bf.rating >= 65 ? 'txt-good' : (bf.rating >= 40 ? 'txt-accent' : 'txt-danger')}">${bf.rating}%</b></span>`).join('')}
+            </div>
+          </div>
+          <div class="card-body table-scroll">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>Your Squad</th>
+                  ${mtx.threats.map((th) => `<th><span class="faction-pill faction-${th.faction.toLowerCase()}" style="font-size:9px;">${th.faction[0]}</span> ${esc(th.name)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${mtx.rows.map((r) => `
+                  <tr>
+                    <td><strong>${esc(r.name)}</strong></td>
+                    ${r.cells.map((c) => {
+                      const cls = c.pctPool >= 65 ? 'heat-high' : (c.pctPool >= 35 ? 'heat-mid' : 'heat-low');
+                      return `<td class="${cls}" title="Click to test ${esc(r.name)} vs ${esc(c.threatId)} in Dice Arena"><button type="button" class="mtx-cell-btn" data-mtx-duel="${esc(r.unitId)}|${esc(c.threatId)}"><strong>${c.avgDamage}</strong><small>${c.wipePct}%w</small></button></td>`;
+                    }).join('')}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+      })()}
+    `;
+  }
+
+  function renderTokenCheatSheetPack() {
+    const tokens = [
+      ...Array.from({ length: 6 }, () => ({ icon: '⚓', label: 'STATIONARY', cls: 'tok-blue' })),
+      ...Array.from({ length: 4 }, () => ({ icon: '👁️', label: 'HIDDEN', cls: 'tok-purple' })),
+      ...Array.from({ length: 4 }, () => ({ icon: '🕳️', label: 'BURROWED', cls: 'tok-purple' })),
+      ...Array.from({ length: 4 }, () => ({ icon: '💠', label: 'NO SHIELD', cls: 'tok-amber' })),
+      ...Array.from({ length: 4 }, () => ({ icon: '🔴', label: 'EXHAUSTED', cls: 'tok-red' })),
+      { icon: '⭐', label: '1ST PLAYER', cls: 'tok-gold' },
+      { icon: '🎯', label: 'MARKER M1', cls: 'tok-gold' },
+      { icon: '🎯', label: 'MARKER M2', cls: 'tok-gold' },
+      { icon: '🎯', label: 'MARKER M3', cls: 'tok-gold' },
+      { icon: '🎯', label: 'MARKER M4', cls: 'tok-gold' },
+      { icon: '🎯', label: 'MARKER M5', cls: 'tok-gold' },
+    ];
+    return `
+      <div class="card token-cheat-pack" id="tokenCheatPackCard">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">✂️ Cut-Out Game-Night Token Sheet &amp; 1-Page Pocket Cheat Sheet</h3>
+            <div class="muted" style="font-size:11.5px;">Print on cardstock, cut along the dashed lines, and fold the 1-page StarCraft TMG reference beside your table!</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary no-print" id="btnPrintTokenPackOnly">🖨️ Print Tokens &amp; Cheat Sheet</button>
+        </div>
+        <div class="card-body">
+          <div class="roster-sec-title" style="margin-top:0;">✂️ Cut-Out Status, Initiative &amp; Sticky Mission Markers (28 Tokens)</div>
+          <div class="cutout-token-grid">
+            ${tokens.map((t) => `<div class="cutout-token ${t.cls}"><span>${t.icon}</span><strong>${t.label}</strong></div>`).join('')}
+          </div>
+
+          <div class="roster-sec-title" style="margin-top:14px;">📖 1-Page StarCraft TMG Quick-Reference Cheat Sheet</div>
+          <div class="cheat-sheet-grid">
+            <div class="cheat-box">
+              <strong>1. Four Official Round Phases</strong>
+              <ol>
+                <li><b>Movement:</b> All units start Stationary. Alternate deploying from Reserves (≤ Supply Pool) or Moving (base-to-base, 3" coherency). 1st to Pass → 1st Player Phase 2!</li>
+                <li><b>Assault:</b> Alternate Ranged Attacks, Charges (Speed + D6 + 1" ER → IMPACT), or Runs. 1st to Pass → 1st Player Phase 3!</li>
+                <li><b>Combat:</b> Mandatory for all Engaged Ground units. 3" Close Ranks → Fighting Rank (1") + Supporting Rank (B2B) strike.</li>
+                <li><b>Scoring &amp; Cleanup:</b> Compare Supply within 3" of M1–M5 (Sticky — ties never flip!) → Score VP → Refresh Exhausted Cards → Fewer VP takes 1st Player!</li>
+              </ol>
+            </div>
+            <div class="cheat-box">
+              <strong>2. Three-Pool Dice &amp; 2D Line of Sight</strong>
+              <ul>
+                <li><b>Attack Pool:</b> Roll RoA D6 vs Hit TN (1 always misses, 6 always hits; TN clamped 2+..6+). PRECISION salvages misses.</li>
+                <li><b>Surge Bypass:</b> Matching Target Tag → roll Surge Die (D3/D3+1/D6) + CRIT − DODGE hits SKIP Armour!</li>
+                <li><b>Armour &amp; Evade:</b> Remaining hits roll Armour (TOUGH salvages). Evade (High Ground S3+, Cover, Hidden, Burrowed) cancels both normal &amp; Surge hits!</li>
+                <li><b>2D LoS (Part 7.1):</b> Effective Size = Model + Terrain. Full Cover blocks if Terrain ≥ max(EffA, EffB) (Flying ignores!). Direct Cover blocks within 1" (unless Close Quarters ≤ 3").</li>
+              </ul>
+            </div>
+            <div class="cheat-box">
+              <strong>3. Top 12 Essential Keywords</strong>
+              <div class="cheat-kw-mini">
+                <b>PIERCE [Tag] (X):</b> Sets DMG to X vs tag. · <b>BURST FIRE (X):</b> +1 RoA within X". · <b>LONG RANGE (X):</b> Shoot up to X" at -1 Hit. · <b>IMPACT (X) Y+:</b> Bonus Charge hits. · <b>PRECISION (X):</b> Flip X misses to hits. · <b>TOUGH (X):</b> Flip X failed Armour saves. · <b>DODGE (X):</b> Cancel X Surge/Crit bypasses. · <b>ANTI-EVADE (X):</b> Worsen target Evade by X. · <b>PINPOINT:</b> Shoot into Engagement. · <b>CONCENTRATED FIRE (X):</b> Max X slain. · <b>SHIELDED:</b> Protoss Shield HP on 1st model. · <b>FLYING:</b> Immune to Charge/Melee/Cover.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     `;
   }
 
@@ -1169,6 +1434,7 @@
             </div>
           </div>
           <div class="inline-controls no-print">
+            <button type="button" class="btn btn-sm ${showTokenPack ? 'btn-primary' : ''}" id="btnAbToggleTokenPack">✂️ ${showTokenPack ? 'Hide' : 'Show'} Token &amp; Cheat Sheet</button>
             <button type="button" class="btn btn-sm" id="btnAbCopyTextList">📋 Copy Text List</button>
             <button type="button" class="btn btn-sm" id="btnAbCopySeed">🔑 Copy Seed</button>
             <button type="button" class="btn btn-sm btn-primary" id="btnAbPrintRoster">🖨️ Print Datacards / Save PDF</button>
@@ -1255,6 +1521,7 @@
           </div>
         </div>
       </div>
+      ${showTokenPack ? renderTokenCheatSheetPack() : ''}
     `;
   }
 
@@ -1329,6 +1596,7 @@
   function renderListDoctorCard(val) {
     if (!activeArmy || !activeArmy.units.length) return '';
     const doc = analyzeArmyWeaknesses(activeArmy, val);
+    const opt = optimizeSpareMinerals(activeArmy, val);
     return `
       <div class="card doctor-card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -1336,7 +1604,7 @@
             <span class="doctor-grade grade-${doc.grade.toLowerCase()}">${doc.grade}</span>
             <div>
               <h3 class="card-title">🩺 Army List Doctor (${doc.score}/100 Tabletop Readiness)</h3>
-              <div class="muted" style="font-size:11.5px;">Automatic audit of Anti-Armour, Swarm Clear, 12"+ Reach, Anti-Air, Objective Supply &amp; unspent points</div>
+              <div class="muted" style="font-size:11.5px;">Automatic audit of Anti-Armour, Swarm Clear, 12"+ Reach, Anti-Air, Objective Supply &amp; Spare-Mineral Upgrade ROI</div>
             </div>
           </div>
           <span class="tag-pill">${doc.alerts.filter((a) => a.severity !== 'good').length === 0 ? '✅ Well-Rounded Force' : `${doc.alerts.filter((a) => a.severity !== 'good').length} Suggestions`}</span>
@@ -1356,6 +1624,18 @@
               `;
             }).join('')}
           </div>
+          ${opt.recommendations.length ? `
+            <div class="upg-opt-strip" style="margin-top:10px;">
+              <div style="font-size:12px;margin-bottom:6px;">⚡ <strong>Smart Upgrade Optimizer${opt.spareMinerals != null ? ` (${opt.spareMinerals} Spare Minerals Available)` : ''}:</strong> Top ROI card upgrades for your squads</div>
+              <div class="upg-opt-chips">
+                ${opt.recommendations.slice(0, 4).map((rec) => `
+                  <button type="button" class="upg-opt-btn" data-ab-upg="${esc(rec.rowUid)}|${esc(rec.upgradeName)}" title="Click to equip ${esc(rec.upgradeName)} on ${esc(rec.unitName)}">
+                    <span><strong>${esc(rec.unitName)}</strong> → + ${esc(rec.upgradeName)} <span class="tag-pill">${rec.cost} Min</span></span>
+                    <small class="txt-good">${esc(rec.summary)}</small>
+                  </button>
+                `).join('')}
+              </div>
+            </div>` : ''}
         </div>
       </div>
     `;
@@ -1931,7 +2211,26 @@
       if (navigator.clipboard) navigator.clipboard.writeText(seed).catch(() => {});
       if (callbacks.onToast) callbacks.onToast('🔑 Army Seed Code copied to clipboard!');
     });
+    on('btnAbToggleTokenPack', 'click', () => { showTokenPack = !showTokenPack; render(); });
+    on('btnPrintTokenPackOnly', 'click', () => {
+      if (typeof document !== 'undefined') document.body.classList.add('print-tokens-only');
+      window.print();
+      setTimeout(() => { if (typeof document !== 'undefined') document.body.classList.remove('print-tokens-only'); }, 500);
+    });
     on('btnAbPrintRoster', 'click', () => { window.print(); });
+    on('btnAbWishlistFilter', 'click', () => { priceWishlistOnly = !priceWishlistOnly; render(); });
+    container.querySelectorAll('[data-wish-toggle]').forEach((b) => b.addEventListener('click', () => {
+      const slug = b.dataset.wishToggle;
+      if (wishlistSlugs[slug]) delete wishlistSlugs[slug]; else wishlistSlugs[slug] = true;
+      persist();
+      render();
+      if (callbacks.onToast) callbacks.onToast(wishlistSlugs[slug] ? '⭐ Added box to your Wishlist!' : '☆ Removed from Wishlist');
+    }));
+    container.querySelectorAll('[data-mtx-duel]').forEach((b) => b.addEventListener('click', () => {
+      const [idA, idB] = b.dataset.mtxDuel.split('|');
+      if (callbacks.onLaunchMatchup) callbacks.onLaunchMatchup(idA, idB, 10, null);
+      else if (callbacks.onSendToArena) callbacks.onSendToArena('A', idA, 'small', []);
+    }));
     container.querySelectorAll('[data-budget-fac]').forEach((b) => b.addEventListener('click', () => {
       budgetFaction = b.dataset.budgetFac;
       render();
@@ -2131,6 +2430,9 @@
     render,
     validateArmy,
     analyzeArmyWeaknesses,
+    optimizeSpareMinerals,
+    computeMetaMatchupMatrix,
+    renderTokenCheatSheetPack,
     calculateBaseAndMagnetList,
     PAINT_RECIPES,
     buildBudgetShoppingPlan,
