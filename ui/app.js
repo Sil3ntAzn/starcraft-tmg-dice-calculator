@@ -2062,6 +2062,324 @@
     openModal('voicePackModal');
   }
 
+  function buildMatchupCardSpec(uA, uB, aO, bO, sim, winRate, dist, mode) {
+    const M = root.SCTMG_MODELS;
+    const P = root.SCTMG_PRICES;
+    const modelsA = aO && aO.modelsAlive ? aO.modelsAlive : (uA && uA.small ? uA.small.models : 1);
+    const modelsB = bO && bO.modelsAlive ? bO.modelsAlive : (uB && uB.small ? uB.small.models : 1);
+    const minA = uA ? getUnitMineralsForOpts(uA, aO || { size: 'small', upgrades: [] }) : 0;
+    const minB = uB ? getUnitMineralsForOpts(uB, bO || { size: 'small', upgrades: [] }) : 0;
+    const baseA = (M && uA) ? M.getBaseSize(uA, aO || {}) : '32mm';
+    const baseB = (M && uB) ? M.getBaseSize(uB, bO || {}) : '32mm';
+    const sprA = (M && uA) ? M.getSpritePath(uA, aO || {}) : '';
+    const sprB = (M && uB) ? M.getSpritePath(uB, bO || {}) : '';
+    const prA = (P && uA) ? P.getUnitPrice(uA.id, modelsA) : null;
+    const prB = (P && uB) ? P.getUnitPrice(uB.id, modelsB) : null;
+    const wipePct = sim ? Math.round((sim.wipeProb || 0) * 100) : 0;
+    const surgeBypass = sim && sim.funnel ? sim.funnel.avgSurgeBypass : 0;
+    const killsBins = (sim && Array.isArray(sim.killsDist) ? sim.killsDist : [])
+      .slice(0, 10)
+      .map((d) => ({ kills: d.val, probPct: Math.round((d.prob || 0) * 100) }));
+
+    return {
+      width: 1200,
+      height: 630,
+      title: 'STARCRAFT TMG · BATTLE ODDS CARD',
+      mode: mode || 'duel',
+      distance: Number(dist) || 10,
+      attacker: {
+        id: uA ? uA.id : '',
+        name: uA ? uA.name : 'Unit A',
+        faction: uA ? uA.faction : 'Terran',
+        models: modelsA,
+        minerals: minA,
+        baseSize: baseA,
+        spritePath: sprA,
+        boxPriceText: prA ? `$${prA.price.toFixed(2)} (${prA.bestRetailer})` : 'Wave 3/4 / Summon',
+        upgrades: (aO && Array.isArray(aO.upgrades)) ? aO.upgrades : [],
+      },
+      defender: {
+        id: uB ? uB.id : '',
+        name: uB ? uB.name : 'Unit B',
+        faction: uB ? uB.faction : 'Zerg',
+        models: modelsB,
+        minerals: minB,
+        baseSize: baseB,
+        spritePath: sprB,
+        boxPriceText: prB ? `$${prB.price.toFixed(2)} (${prB.bestRetailer})` : 'Wave 3/4 / Summon',
+        upgrades: (bO && Array.isArray(bO.upgrades)) ? bO.upgrades : [],
+      },
+      kpis: {
+        avgDamage: sim ? sim.avgDamage : 0,
+        medianDamage: sim ? sim.medianDamage : 0,
+        avgKills: sim ? sim.avgKills : 0,
+        wipePct,
+        surgeBypass,
+        winRateAPct: winRate ? Math.round((winRate.winRateA || 0) * 100) : null,
+        winRateBPct: winRate ? Math.round((winRate.winRateB || 0) * 100) : null,
+      },
+      killsBins,
+      footerUrl: 'sil3ntazn.github.io/starcraft-tmg-dice-calculator · Prices via ThriftHammer.com',
+    };
+  }
+
+  function loadSpriteImageSafe(path) {
+    return new Promise((resolve) => {
+      if (!path || typeof Image === 'undefined') { resolve(null); return; }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = path;
+    });
+  }
+
+  async function exportMatchupCardPng() {
+    if (!lastSim || typeof document === 'undefined') return;
+    const uA = findUnit(appState.unitAId);
+    const uB = findUnit(appState.unitBId);
+    if (!uA || !uB) return;
+    const aO = { ...appState.aOpts, modelsAlive: getUnitModelsForOpts(uA, appState.aOpts) };
+    const bO = { ...appState.bOpts, modelsAlive: getUnitModelsForOpts(uB, appState.bOpts) };
+    const spec = buildMatchupCardSpec(uA, uB, aO, bO, lastSim, lastWinRate, appState.distance, appState.combatMode);
+
+    const [imgA, imgB] = await Promise.all([
+      loadSpriteImageSafe(spec.attacker.spritePath),
+      loadSpriteImageSafe(spec.defender.spritePath),
+    ]);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = spec.width;
+    canvas.height = spec.height;
+    const c = canvas.getContext('2d');
+    if (!c) return;
+
+    const facColor = (f) => (f === 'Terran' ? '#38bdf8' : (f === 'Zerg' ? '#c084fc' : '#facc15'));
+    const colA = facColor(spec.attacker.faction);
+    const colB = facColor(spec.defender.faction);
+
+    // 1. Background Koprulu gradient + subtle tactical grid
+    const bg = c.createLinearGradient(0, 0, 1200, 630);
+    bg.addColorStop(0, '#070d1c');
+    bg.addColorStop(0.5, '#0c162c');
+    bg.addColorStop(1, '#080e1e');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, 1200, 630);
+
+    c.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    c.lineWidth = 1;
+    for (let gx = 0; gx < 1200; gx += 48) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, 630); c.stroke(); }
+    for (let gy = 0; gy < 630; gy += 48) { c.beginPath(); c.moveTo(0, gy); c.lineTo(1200, gy); c.stroke(); }
+
+    // Outer frame border
+    c.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    c.lineWidth = 3;
+    c.strokeRect(14, 14, 1172, 602);
+
+    // 2. Top Header Bar
+    c.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    c.fillRect(16, 16, 1168, 56);
+    c.fillStyle = '#f8fafc';
+    c.font = '800 22px system-ui, Segoe UI, sans-serif';
+    c.textAlign = 'left';
+    c.fillText('⚔️ STARCRAFT TMG · BATTLE ODDS CARD', 36, 51);
+
+    c.fillStyle = '#38bdf8';
+    c.font = '700 15px monospace';
+    c.textAlign = 'right';
+    c.fillText(`MODE: ${String(spec.mode).toUpperCase()}  ·  RANGE: ${spec.distance}"  ·  8,000-TRIAL MONTE CARLO`, 1164, 50);
+
+    // 3. Unit Side Panels (Attacker Left, Defender Right)
+    const drawUnitPanel = (x, unitSpec, img, col, roleLabel) => {
+      c.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      c.beginPath();
+      c.roundRect(x, 88, 505, 224, 14);
+      c.fill();
+      c.strokeStyle = col;
+      c.lineWidth = 2;
+      c.stroke();
+
+      // Sprite frame
+      c.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      c.beginPath();
+      c.roundRect(x + 16, 108, 174, 174, 12);
+      c.fill();
+      c.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      c.lineWidth = 1;
+      c.stroke();
+
+      if (img) {
+        const scale = Math.min(156 / img.width, 156 / img.height);
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        c.imageSmoothingEnabled = true;
+        c.drawImage(img, x + 16 + (174 - dw) / 2, 108 + (174 - dh) / 2, dw, dh);
+      } else {
+        c.fillStyle = col;
+        c.font = '800 36px system-ui, sans-serif';
+        c.textAlign = 'center';
+        c.fillText(unitSpec.faction.slice(0, 1), x + 103, 208);
+      }
+
+      // Text details
+      const tx = x + 206;
+      c.textAlign = 'left';
+      c.fillStyle = col;
+      c.font = '800 13px monospace';
+      c.fillText(`${roleLabel} · ${unitSpec.faction.toUpperCase()}`, tx, 122);
+
+      c.fillStyle = '#ffffff';
+      c.font = '800 26px system-ui, Segoe UI, sans-serif';
+      const trimName = unitSpec.name.length > 18 ? unitSpec.name.slice(0, 17) + '…' : unitSpec.name;
+      c.fillText(trimName, tx, 154);
+
+      c.fillStyle = '#cbd5e1';
+      c.font = '700 15px monospace';
+      c.fillText(`Squad: ${unitSpec.models}m  ·  💎 ${unitSpec.minerals} Min`, tx, 186);
+      c.fillText(`Base: ⭕ ${unitSpec.baseSize}`, tx, 212);
+
+      c.fillStyle = '#4ade80';
+      c.font = '700 14px system-ui, sans-serif';
+      c.fillText(`💰 ${unitSpec.boxPriceText}`, tx, 242);
+
+      if (unitSpec.upgrades.length) {
+        c.fillStyle = '#facc15';
+        c.font = '600 13px system-ui, sans-serif';
+        const upgTxt = 'Upgrades: ' + unitSpec.upgrades.join(', ');
+        c.fillText(upgTxt.length > 34 ? upgTxt.slice(0, 33) + '…' : upgTxt, tx, 270);
+      }
+    };
+
+    drawUnitPanel(36, spec.attacker, imgA, colA, 'UNIT A · ATTACKER');
+    drawUnitPanel(659, spec.defender, imgB, colB, 'UNIT B · DEFENDER');
+
+    // Center VS badge
+    c.fillStyle = '#0f172a';
+    c.beginPath();
+    c.arc(600, 198, 38, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#facc15';
+    c.lineWidth = 3;
+    c.stroke();
+    c.fillStyle = '#facc15';
+    c.font = '900 24px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.fillText('VS', 600, 207);
+
+    // 4. Four KPI Metric Cards
+    const kpiBoxes = [
+      { lbl: 'EXPECTED DAMAGE', val: `${spec.kpis.avgDamage} DMG`, sub: `Median ${spec.kpis.medianDamage}`, accent: '#38bdf8' },
+      { lbl: 'AVG MODELS SLAIN', val: `${spec.kpis.avgKills} / ${spec.defender.models}`, sub: 'Target casualties', accent: '#facc15' },
+      { lbl: 'FULL SQUAD WIPE', val: `${spec.kpis.wipePct}%`, sub: '1-activation wipe odds', accent: spec.kpis.wipePct >= 60 ? '#4ade80' : '#f43f5e' },
+      {
+        lbl: spec.kpis.winRateAPct != null ? 'FULL DUEL WIN ODDS' : 'SURGE / CRIT BYPASS',
+        val: spec.kpis.winRateAPct != null ? `${spec.kpis.winRateAPct}% vs ${spec.kpis.winRateBPct}%` : `${spec.kpis.surgeBypass} hits`,
+        sub: spec.kpis.winRateAPct != null ? `${spec.attacker.name.split(' ')[0]} vs ${spec.defender.name.split(' ')[0]}` : 'Armour-skipping hits',
+        accent: '#c084fc',
+      },
+    ];
+    kpiBoxes.forEach((box, idx) => {
+      const bx = 36 + idx * 288;
+      c.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      c.beginPath();
+      c.roundRect(bx, 332, 266, 102, 12);
+      c.fill();
+      c.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      c.lineWidth = 1.5;
+      c.stroke();
+
+      c.textAlign = 'left';
+      c.fillStyle = '#94a3b8';
+      c.font = '700 12px monospace';
+      c.fillText(box.lbl, bx + 16, 358);
+
+      c.fillStyle = box.accent;
+      c.font = '900 28px system-ui, Segoe UI, sans-serif';
+      c.fillText(box.val, bx + 16, 396);
+
+      c.fillStyle = '#cbd5e1';
+      c.font = '600 12px system-ui, sans-serif';
+      c.fillText(box.sub, bx + 16, 420);
+    });
+
+    // 5. Compact Kill-Curve Bar Chart Strip
+    c.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    c.beginPath();
+    c.roundRect(36, 452, 1128, 116, 12);
+    c.fill();
+    c.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    c.lineWidth = 1;
+    c.stroke();
+
+    c.textAlign = 'left';
+    c.fillStyle = '#cbd5e1';
+    c.font = '700 13px monospace';
+    c.fillText('📈 KILL-CURVE PROBABILITY DISTRIBUTION (MODELS SLAIN)', 54, 476);
+
+    const bins = spec.killsBins.length ? spec.killsBins : [{ kills: 0, probPct: 100 }];
+    const maxPct = Math.max(10, ...bins.map((b) => b.probPct));
+    const barGap = 14;
+    const availW = 1080;
+    const bw = Math.min(84, Math.floor((availW - barGap * (bins.length - 1)) / Math.max(1, bins.length)));
+    bins.forEach((b, i) => {
+      const x = 58 + i * (bw + barGap);
+      const bh = Math.max(4, Math.round((b.probPct / maxPct) * 52));
+      const y = 542 - bh;
+      c.fillStyle = b.kills >= spec.defender.models ? '#f43f5e' : (b.kills > 0 ? '#facc15' : '#64748b');
+      c.beginPath();
+      c.roundRect(x, y, bw, bh, [4, 4, 0, 0]);
+      c.fill();
+      c.textAlign = 'center';
+      c.fillStyle = '#e2e8f0';
+      c.font = '700 12px monospace';
+      c.fillText(`${b.kills}m`, x + bw / 2, 558);
+      if (b.probPct >= 3) {
+        c.fillStyle = '#f8fafc';
+        c.fillText(`${b.probPct}%`, x + bw / 2, y - 5);
+      }
+    });
+
+    // 6. Footer Bar
+    c.fillStyle = '#94a3b8';
+    c.font = '700 13px monospace';
+    c.textAlign = 'left';
+    c.fillText(`🔗 ${spec.footerUrl}`, 36, 598);
+    c.textAlign = 'right';
+    c.fillText('KOPRULU TACTICAL COMMAND · LIVE SYNCED', 1164, 598);
+
+    const safeName = `sctmg-${spec.attacker.id}-vs-${spec.defender.id}.png`.replace(/[^a-z0-9_.-]/gi, '_');
+    const triggerDownload = (url) => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+
+    if (canvas.toBlob) {
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const objUrl = URL.createObjectURL(blob);
+        triggerDownload(objUrl);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        let copiedImg = false;
+        try {
+          if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            copiedImg = true;
+          }
+        } catch { /* clipboard image unsupported on some browsers */ }
+        toast(copiedImg
+          ? `🖼️ Downloaded "${safeName}" & copied PNG to clipboard!`
+          : `🖼️ Downloaded 1200×630 Battle Odds Card "${safeName}"!`);
+      }, 'image/png');
+    } else {
+      triggerDownload(canvas.toDataURL('image/png'));
+      toast(`🖼️ Downloaded 1200×630 Battle Odds Card "${safeName}"!`);
+    }
+  }
+
   function wireGlobalEvents() {
     document.querySelectorAll('.app-view-tab, .mob-nav-btn').forEach((b) => b.addEventListener('click', () => {
       switchView(b.dataset.appView);
@@ -2184,6 +2502,7 @@
       if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
       toast('📋 Matchup summary copied for Discord/chat!');
     });
+    on('btnExportMatchupCard', 'click', () => { exportMatchupCardPng(); });
     on('selArenaBiome', 'change', (e) => root.SCTMG_ARENA && root.SCTMG_ARENA.setBiome(e.target.value));
     document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((x) => x.classList.toggle('active', x === b));
@@ -2478,6 +2797,7 @@
     importProfileBackup,
     encodeTransferCode,
     decodeTransferCode,
+    buildMatchupCardSpec,
   };
   if (typeof module === 'object' && module.exports) {
     module.exports = root.SCTMG_PROFILE_BACKUP;

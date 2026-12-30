@@ -1829,6 +1829,106 @@ html[data-theme="light"] .vm-btn {
   background: rgba(34, 197, 94, 0.08);
 }
 
+/* v3.2.0 Tabletop Judge 10-Question Rules Quiz */
+.htp-quiz-list { display: flex; flex-direction: column; gap: 12px; }
+.htp-quiz-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.htp-quiz-card.quiz-correct { border-color: rgba(34, 197, 94, 0.65); }
+.htp-quiz-card.quiz-wrong { border-color: rgba(239, 68, 68, 0.65); }
+.htp-quiz-qhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.htp-quiz-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 7px;
+}
+.htp-quiz-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.htp-quiz-opt:hover:not(:disabled) { border-color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+.htp-quiz-opt:disabled { cursor: default; opacity: 0.92; }
+.htp-quiz-opt .opt-letter {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 11px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.htp-quiz-opt.opt-correct {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.16);
+  font-weight: 600;
+}
+.htp-quiz-opt.opt-wrong {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+.htp-quiz-feedback {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.htp-quiz-feedback.fb-ok { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.4); }
+.htp-quiz-feedback.fb-bad { background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); }
+
+/* v3.2.0 2v2 Team Battle Scoreboard Partner Panel */
+.sb-team-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-size: 12.5px;
+}
+.sb-team-partner-box {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+}
+.sb-partner-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
 @media print {
   body.print-tokens-only .printable-datacards { display: none !important; }
   .cutout-token { background: #ffffff !important; color: #111111 !important; border: 1.5px dashed #334155 !important; break-inside: avoid; }

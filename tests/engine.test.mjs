@@ -718,11 +718,17 @@ test('Faction Tactical Alert SFX & Scoreboard Career Analytics compute cleanly',
   assert.equal(stats.topMvps[0].count, 2);
 });
 
-test('Beginner Academy (How to Play) exposes all 8 chapters, 18 plain-English keywords, 8 rookie mistakes & renders cleanly', () => {
+test('Beginner Academy (How to Play) exposes all 9 chapters (incl. Judge Quiz), 18 plain-English keywords, 8 rookie mistakes & renders cleanly', () => {
   const HTP = require('../ui/how-to-play.js');
-  assert.equal(HTP.TABS.length, 8, 'Beginner Academy must provide all 8 guided chapters');
+  assert.equal(HTP.TABS.length, 9, 'Beginner Academy must provide all 9 guided chapters including Judge Quiz');
   assert.equal(HTP.TOP_KEYWORDS.length, 18, 'Must explain top 18 essential keywords in plain English');
   assert.equal(HTP.ROOKIE_MISTAKES.length, 8, 'Must cover top 8 rookie mistakes');
+  assert.equal(HTP.JUDGE_QUIZ.length, 10, 'Tabletop Judge Quiz must include 10 official scenario questions');
+  for (const q of HTP.JUDGE_QUIZ) {
+    assert.ok(q.q && q.ruleRef && q.explain, 'Each quiz question needs prompt, rule citation, and explanation');
+    assert.equal(q.options.length, 4, 'Each quiz question must offer 4 choices');
+    assert.ok(q.answerIdx >= 0 && q.answerIdx < 4, 'answerIdx must be 0..3');
+  }
   const stubEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
   for (const t of HTP.TABS) {
     HTP.renderInto(stubEl, t.id, {});
@@ -732,6 +738,8 @@ test('Beginner Academy (How to Play) exposes all 8 chapters, 18 plain-English ke
   assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('M5'), 'Setup chapter must include SVG tabletop map');
   HTP.renderInto(stubEl, 'terrain', {});
   assert.ok(stubEl.innerHTML.includes('<svg') && stubEl.innerHTML.includes('HIGH GROUND'), 'Terrain chapter must include 2D LoS SVG diagram');
+  HTP.renderInto(stubEl, 'quiz', {});
+  assert.ok(stubEl.innerHTML.includes('Tabletop Judge') && stubEl.innerHTML.includes('Q10'), 'Quiz chapter must render all 10 Judge Quiz cards');
 });
 
 // 9. v2.0.0 Full Suite Verification (Live Sync Multi-Collection, Card Hand/Statuses, 2D LoS, List Doctor, Magnets, Solo Skirmish AI, Swiss Tournament, Profile Transfer)
@@ -1031,6 +1039,38 @@ test('Smart Upgrade Optimizer, 12-Threat Tournament Matchup Matrix, Cheapest-Sto
 
   const tokHtml = ARMY.renderTokenCheatSheetPack();
   assert.ok(tokHtml.includes('STATIONARY') && tokHtml.includes('MARKER M5') && tokHtml.includes('Four Official Round Phases'));
+});
+
+// 11. v3.2.0 Verification (2v2 Team Battle Scoreboard & Shareable 1200x630 Battle Odds PNG Card Spec)
+test('Scoreboard 2v2 Team Battle Mode doubles Supply Pool across Rounds 1-4 and keeps Final Round Unlimited', () => {
+  const SCOREBOARD = require('../ui/scoreboard.js');
+  assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '1v1', round: 1, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 6);
+  assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 1, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 12);
+  assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 3, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), 20);
+  assert.equal(SCOREBOARD.getEffectiveSupplyPool({ mode: '2v2', round: 5, maxRounds: 5, startingSupply: 6, extraSupplyPerRound: 2 }), Infinity);
+});
+
+test('Shareable Battle Odds PNG Card Spec builds complete 1200x630 telemetry with sprites, base sizes, prices & Kill-Curve', () => {
+  const APP_EXPORTS = require('../ui/app.js');
+  const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
+  const zergling = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zergling');
+  const sim = ENGINE.runMonteCarlo(marine, zergling, 'shooting', {
+    attackerOpts: { size: 'small', modelsAlive: 6, upgrades: [] },
+    defenderOpts: { size: 'small', modelsAlive: 12, upgrades: [] },
+    distance: 10,
+  }, 500);
+  const spec = APP_EXPORTS.buildMatchupCardSpec(
+    marine, zergling,
+    { size: 'small', modelsAlive: 6, upgrades: ['Stimpack'] },
+    { size: 'small', modelsAlive: 12, upgrades: [] },
+    sim, { winRateA: 0.68, winRateB: 0.32 }, 10, 'duel'
+  );
+  assert.equal(spec.width, 1200);
+  assert.equal(spec.height, 630);
+  assert.equal(spec.attacker.baseSize, '32mm');
+  assert.equal(spec.defender.baseSize, '32mm');
+  assert.ok(spec.attacker.spritePath.includes('marine.png') && spec.defender.spritePath.includes('zergling.png'));
+  assert.ok(spec.kpis.avgDamage > 0 && spec.kpis.winRateAPct === 68 && spec.killsBins.length >= 2);
 });
 
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

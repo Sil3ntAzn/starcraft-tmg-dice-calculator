@@ -23,6 +23,130 @@
     { id: 'terrain', label: '4️⃣ Terrain & LoS', short: '2D Cover' },
     { id: 'mistakes', label: '5️⃣ Keywords & Tips', short: 'Rookie Guide' },
     { id: 'races', label: '6️⃣ Pick a Race', short: 'Starter Plan' },
+    { id: 'quiz', label: '🎓 Judge Quiz', short: '10 Rules Qs' },
+  ];
+
+  const JUDGE_QUIZ = [
+    {
+      q: 'Marines (Size 2) try to shoot Hydralisks (Size 2) across a Size 2 Bunker Wall in the middle of the board. Can the Marines draw Line of Sight?',
+      options: [
+        'Yes — you can always see over walls in 2D LoS',
+        'No — Full Cover blocks LoS because the wall Size (2) ≥ both units’ Effective Size (2)',
+        'Yes, but Hydralisks get an Evade Save',
+        'Only if the Marines have the PINPOINT keyword',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 7.1.1 (Full Cover)',
+      explain: 'Full Cover blocks Line of Sight whenever a terrain piece’s Effective Size is equal to or greater than BOTH the attacker’s and target’s Effective Size.',
+    },
+    {
+      q: 'A Marine on Size 3 High Ground shoots at a Zergling at Ground Level standing within 1" of the cliff base — and they are 2.5" apart horizontally. Is LoS blocked by Elevation Dead Zone?',
+      options: [
+        'Yes — Elevation Dead Zone always blocks shots within 1" of a cliff',
+        'No — Close Quarters overrides Elevation Dead Zone when both models are within 1" of the terrain and within 3" of each other',
+        'Only the Zergling can see the Marine',
+        'Yes, unless the Marine is Stationary',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 7.1.1 (Close Quarters)',
+      explain: 'Close Quarters explicitly cancels Direct Cover and Elevation Dead Zone when both models are within 1" of the same terrain piece and within 3" of each other.',
+    },
+    {
+      q: 'A Terran Raven (FLYING) hovers above a Size 3 High Ground cliff. Does it gain High Ground Evade, and can an enemy Zergling Charge it?',
+      options: [
+        'It gets High Ground Evade, and cannot be Charged',
+        'It does not get High Ground Evade, but can be Charged',
+        'Neither — Flying units NEVER get High Ground Evade and can NEVER Charge or be Charged',
+        'Both — it gets High Ground Evade and can be Charged by Leap units',
+      ],
+      answerIdx: 2,
+      ruleRef: 'Part 7.1 & Part 11 (FLYING)',
+      explain: 'FLYING units ignore terrain movement and Full Cover, never gain High Ground Evade, cannot Control Mission Markers, and can never Charge or be Charged.',
+    },
+    {
+      q: 'Marines roll 6 Hits and roll a 3 on their Surge (Light) D3 against Zerglings standing on High Ground. What happens to those 3 Surge dice?',
+      options: [
+        'They automatically kill 3 Zerglings with zero saves allowed',
+        'They skip Armour Saves completely — going straight to Evade (if eligible, like High Ground) or Damage',
+        'They add +3 extra Hit dice to roll again',
+        'They double the weapon’s Damage stat from 1 to 2',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 8.7.4 (Three-Pool Surge Dice)',
+      explain: 'When the target has the matching Combat Tag, Surge dice bypass Armour completely! Eligible Evade saves (such as High Ground) can still attempt to block them.',
+    },
+    {
+      q: 'You controlled Mission Marker M5 last round. In Phase 4 Scoring, both you and your opponent have exactly 2 Supply within 3" of M5. Who controls M5 now?',
+      options: [
+        'It flips back to Neutral on any tie',
+        'Roll off 2D6 to decide control',
+        'You keep M5 — Mission Markers are Sticky and never change hands on a tie',
+        'The player with more models (ignoring Supply) takes it',
+      ],
+      answerIdx: 2,
+      ruleRef: 'Part 8.9.1 (Sticky Mission Markers)',
+      explain: 'Objectives in StarCraft TMG are Sticky! An opponent must have strictly MORE Supply within 3" to steal control from you.',
+    },
+    {
+      q: 'A fresh Protoss Zealot squad (HP 2, SHLD 2) suffers 3 total unsaved Damage from one attack. What is the result?',
+      options: [
+        '1 Zealot dies and 1 damage carries over to the next model',
+        'First Zealot absorbs 2 Shield + 1 HP (stays alive with 1 HP left) and the unit loses Shielded Status',
+        'The 2 Shield blocks the entire attack and resets next round',
+        'Shields only work against Ranged attacks, so 1 Zealot dies',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 5.1 (Shields & Shielded Status)',
+      explain: 'Shields add directly onto the 1st model’s HP pool (2+2 = 4 effective HP). Once cumulative damage exceeds SHLD (3 > 2), the squad loses its Shielded Status (cannot be restored by HEAL).',
+    },
+    {
+      q: 'Your 9-Marine squad (2 Supply) loses 3 models mid-round, dropping to 6 models (1 Supply). When does your Available Supply Pool update?',
+      options: [
+        'Only at the end of the Round during Cleanup',
+        'Never — Supply is locked at list-building',
+        'Immediately! Your squad drops to 1 Supply on the spot, freeing 1 Available Supply for Reserves',
+        'Only if the entire squad is completely wiped out',
+      ],
+      answerIdx: 2,
+      ruleRef: 'Part 6.1 & 6.2 (Dynamic Supply)',
+      explain: 'Supply is dynamic in real time! Dropping to a lower model bracket immediately frees Available Supply so you can warp in reinforcements from Reserves.',
+    },
+    {
+      q: 'In Phase 1 (Movement), Player 2 finishes deploying/moving and Passes before Player 1 finishes activating. Who gets the First Player Marker for Phase 2 (Assault)?',
+      options: [
+        'Player 1 keeps it for the whole Round',
+        'Player 2 — the first player to Pass in Phase 1 or Phase 2 takes First Player for the next Phase',
+        'Roll 2D6 at the start of every Phase',
+        'Whoever has fewer models on the table',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 8.1 (First-to-Pass Initiative)',
+      explain: 'Passing first in Movement (Phase 1) or Assault (Phase 2) steals the First Player Marker for the next Phase — a signature tactical decision!',
+    },
+    {
+      q: 'A Marine (Hit 3+) stacks +3 worth of Hit modifiers. What is their final Target Number, and what happens if they roll a natural 1?',
+      options: [
+        'Auto-hits on 1+ — cannot miss',
+        'Target Number clamps at 2+ and a natural 1 always fails',
+        'Target Number becomes 2+ and natural 1s can be re-rolled free',
+        'Modifiers do not stack in StarCraft TMG',
+      ],
+      answerIdx: 1,
+      ruleRef: 'Part 3.4 & 3.6 (Modifiers & Auto Results)',
+      explain: 'Modifiers from different named sources stack, but Target Numbers are strictly clamped between 2+ and 6+. Natural 6 always succeeds; natural 1 always fails.',
+    },
+    {
+      q: 'Enemy Hydralisks shoot your Marines. Can you trigger BOTH Infantry Armor (on the Marines) AND Life Support (on a nearby Medic) during that same enemy activation?',
+      options: [
+        'Yes — different units can always react together',
+        'Yes, as long as you have enough Command Points',
+        'No — each player may resolve at most ONE Reaction Ability per enemy Activation',
+        'Only during the Combat Phase, not Assault',
+      ],
+      answerIdx: 2,
+      ruleRef: 'Part 2.7.3 (Reaction Abilities)',
+      explain: 'Official Example in Part 2.7.3: Each player may resolve only ONE Reaction per Activation. If Marines use Infantry Armor, the Medic behind them cannot also trigger Life Support in that same activation.',
+    },
   ];
 
   const TOP_KEYWORDS = [
@@ -211,6 +335,7 @@
     let diceDemo = { targetKind: 'light', hits: 7, surge: 3, armRolls: [2, 6, 4, 1], bypassed: 3, saved: 1, dmg: 6 };
     let kwSearch = '';
     const checklistDone = new Set();
+    let quizAnswers = {};
 
     function runSurgeDemo(targetKind) {
       const rolls = Array.from({ length: 12 }, () => Math.floor(Math.random() * 6) + 1);
@@ -652,6 +777,68 @@
         `;
       }
 
+      if (tab === 'quiz') {
+        const answeredCount = Object.keys(quizAnswers).length;
+        const correctCount = JUDGE_QUIZ.reduce((acc, q, idx) => acc + (quizAnswers[idx] === q.answerIdx ? 1 : 0), 0);
+        const rank = answeredCount === 0
+          ? '📋 Ready for Certification'
+          : (correctCount >= 9 ? '👑 Koprulu Tournament Judge' : (correctCount >= 7 ? '⭐ Veteran Tactician' : (correctCount >= 4 ? '🛡️ Squad Commander' : '🌱 Academy Cadet')));
+        return `
+          <div class="guide-step htp-quiz-hero">
+            <div class="inline-controls" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h4 style="margin:0 0 4px;">🎓 "Tabletop Judge" 10-Question Official Rules Quiz</h4>
+                <div class="muted" style="font-size:12.5px;">Test your real-table StarCraft TMG rulings (2D LoS, Surge, Sticky Markers, Dynamic Supply &amp; Reactions) with instant Rulebook citations!</div>
+              </div>
+              <div class="inline-controls">
+                <span class="tag-pill">Answered: <strong>${answeredCount} / ${JUDGE_QUIZ.length}</strong></span>
+                <span class="tag-pill ${correctCount >= 7 ? 'txt-good' : ''}">Score: <strong>${correctCount} / ${JUDGE_QUIZ.length}</strong></span>
+                <span class="unique-pill">${rank}</span>
+                ${answeredCount > 0 ? '<button type="button" id="btnQuizReset" class="btn btn-xs">↺ Retake Quiz</button>' : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="htp-quiz-list">
+            ${JUDGE_QUIZ.map((item, qIdx) => {
+              const picked = quizAnswers[qIdx];
+              const isAnswered = picked !== undefined;
+              const isCorrect = isAnswered && picked === item.answerIdx;
+              return `
+                <div class="htp-quiz-card ${isAnswered ? (isCorrect ? 'quiz-correct' : 'quiz-wrong') : ''}">
+                  <div class="htp-quiz-qhead">
+                    <span class="tag-pill">Q${qIdx + 1}</span>
+                    <strong>${esc(item.q)}</strong>
+                  </div>
+                  <div class="htp-quiz-options">
+                    ${item.options.map((opt, oIdx) => {
+                      let cls = 'htp-quiz-opt';
+                      if (isAnswered) {
+                        if (oIdx === item.answerIdx) cls += ' opt-correct';
+                        else if (oIdx === picked) cls += ' opt-wrong';
+                      }
+                      const letter = String.fromCharCode(65 + oIdx);
+                      return `
+                        <button type="button" class="${cls}" data-quiz-pick="${qIdx}|${oIdx}" ${isAnswered ? 'disabled' : ''}>
+                          <span class="opt-letter">${letter}</span>
+                          <span>${esc(opt)}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                  ${isAnswered ? `
+                    <div class="htp-quiz-feedback ${isCorrect ? 'fb-ok' : 'fb-bad'}">
+                      <strong>${isCorrect ? '✅ Correct Ruling!' : '❌ Missed — Official Ruling:'}</strong>
+                      <span class="tag-pill">${esc(item.ruleRef)}</span>
+                      <div style="margin-top:4px;">${esc(item.explain)}</div>
+                    </div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+
       // tab === 'races'
       return `
         <div class="guide-step">
@@ -849,6 +1036,25 @@
         else checklistDone.delete(inp.dataset.htpChk);
         render(activeTab);
       }));
+
+      // Judge Quiz answers & reset
+      bodyEl.querySelectorAll('[data-quiz-pick]').forEach((b) => b.addEventListener('click', () => {
+        const [qStr, oStr] = b.dataset.quizPick.split('|');
+        const qIdx = Number(qStr);
+        const oIdx = Number(oStr);
+        if (quizAnswers[qIdx] !== undefined) return;
+        quizAnswers[qIdx] = oIdx;
+        if (root.SCTMG_SFX) {
+          if (JUDGE_QUIZ[qIdx] && oIdx === JUDGE_QUIZ[qIdx].answerIdx) root.SCTMG_SFX.playSurge();
+          else root.SCTMG_SFX.playDiceRoll();
+        }
+        render('quiz', true);
+      }));
+      const qReset = bodyEl.querySelector('#btnQuizReset');
+      if (qReset) qReset.addEventListener('click', () => {
+        quizAnswers = {};
+        render('quiz');
+      });
     }
 
     render(initialTab || 'overview');
@@ -858,6 +1064,7 @@
     TABS,
     TOP_KEYWORDS,
     ROOKIE_MISTAKES,
+    JUDGE_QUIZ,
     renderInto,
   };
 }));

@@ -40,6 +40,7 @@
   }
 
   let state = {
+    mode: '1v1', // '1v1' | '2v2'
     round: 1,
     maxRounds: 5,
     phaseIdx: 0,
@@ -58,6 +59,8 @@
     ],
     p1: { name: 'Player 1', faction: 'Terran', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [], cards: [] },
     p2: { name: 'Player 2', faction: 'Zerg', vp: 0, resource: 2, supplyOnBoard: 0, clockSec: 5400, secretGas: 100, secretMinerals: 1000, secretReady: false, rosterUnits: [], cards: [] },
+    p3: { name: 'Player 3 (Ally)', faction: 'Protoss', resource: 2, supplyOnBoard: 0 },
+    p4: { name: 'Player 4 (Ally)', faction: 'Terran', resource: 2, supplyOnBoard: 0 },
     activeClock: null, // 'P1' | 'P2' | null
     priorityResult: null,
   };
@@ -194,6 +197,9 @@
             rosterUnits: (parsed.p2 && Array.isArray(parsed.p2.rosterUnits)) ? parsed.p2.rosterUnits.map((u) => ({ ...u, statuses: { ...defaultUnitStatuses(), ...(u.statuses || {}) } })) : [],
             cards: (parsed.p2 && Array.isArray(parsed.p2.cards)) ? parsed.p2.cards : [],
           },
+          p3: { ...state.p3, ...(parsed.p3 || {}) },
+          p4: { ...state.p4, ...(parsed.p4 || {}) },
+          mode: parsed.mode === '2v2' ? '2v2' : '1v1',
         };
       }
     } catch { /* ignore */ }
@@ -218,9 +224,17 @@
     if (undoStack.length > 15) undoStack.shift();
   }
 
+  function getEffectiveSupplyPool(st) {
+    const s = st || state;
+    const roundNum = Number(s.round) || 1;
+    const maxR = Number(s.maxRounds) || 5;
+    if (roundNum >= maxR) return Infinity; // Final Round: Unlimited Supply!
+    const base = (Number(s.startingSupply) || 6) + (Math.max(1, roundNum) - 1) * (Number(s.extraSupplyPerRound) || 2);
+    return s.mode === '2v2' ? base * 2 : base;
+  }
+
   function getSupplyPoolForRound(roundNum) {
-    if (roundNum >= state.maxRounds) return Infinity; // Final Round: Unlimited Supply!
-    return state.startingSupply + (Math.max(1, roundNum) - 1) * state.extraSupplyPerRound;
+    return getEffectiveSupplyPool({ ...state, round: roundNum });
   }
 
   function formatClock(sec) {
@@ -303,10 +317,13 @@
   ];
 
   function renderMatchTab() {
-    const pool = getSupplyPoolForRound(state.round);
-    const poolLabel = pool === Infinity ? '∞ (Final Round Unlimited)' : String(pool);
-    const p1Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p1.supplyOnBoard);
-    const p2Avail = pool === Infinity ? '∞' : Math.max(0, pool - state.p2.supplyOnBoard);
+    const is2v2 = state.mode === '2v2';
+    const pool = getEffectiveSupplyPool(state);
+    const poolLabel = pool === Infinity ? '∞ (Final Round Unlimited)' : (is2v2 ? `${pool} (2× Team Pool)` : String(pool));
+    const teamAlphaSup = state.p1.supplyOnBoard + (is2v2 ? (Number(state.p3.supplyOnBoard) || 0) : 0);
+    const teamBravoSup = state.p2.supplyOnBoard + (is2v2 ? (Number(state.p4.supplyOnBoard) || 0) : 0);
+    const p1Avail = pool === Infinity ? '∞' : Math.max(0, pool - teamAlphaSup);
+    const p2Avail = pool === Infinity ? '∞' : Math.max(0, pool - teamBravoSup);
     const canFirstPass = state.phaseIdx === 0 || state.phaseIdx === 1;
     const mvpCandidates = (state.p1.rosterUnits && state.p1.rosterUnits.length)
       ? state.p1.rosterUnits.map((u) => u.name)
@@ -318,21 +335,30 @@
 
     const renderPlayer = (key, tag) => {
       const p = state[key];
+      const partnerKey = tag === 'P1' ? 'p3' : 'p4';
+      const partner = state[partnerKey];
+      const teamLabel = tag === 'P1' ? 'Team Alpha' : 'Team Bravo';
+      const teamSupply = tag === 'P1' ? teamAlphaSup : teamBravoSup;
       const avail = tag === 'P1' ? p1Avail : p2Avail;
       return `
         <div class="sb-player-card faction-border-${p.faction.toLowerCase()}">
+          ${is2v2 ? `
+            <div class="sb-team-banner">
+              <strong>👥 ${teamLabel} (${esc(p.faction)} + ${esc(partner.faction)})</strong>
+              <span class="tag-pill ${pool !== Infinity && teamSupply > pool ? 'txt-danger' : ''}">Team Supply: <strong>${teamSupply}/${pool === Infinity ? '∞' : pool}</strong></span>
+            </div>` : ''}
           <div class="sb-player-head">
             <input type="text" class="input-sm sb-name-inp" data-sb-field="${key}.name" value="${esc(p.name)}" />
             <select class="input-sm" data-sb-field="${key}.faction">
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${p.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
             </select>
-            ${state.firstPlayer === tag ? '<span class="unique-pill">⭐ FIRST PLAYER</span>' : `<button type="button" class="btn btn-xs" data-sb-first="${tag}">Take 1st</button>`}
-            ${canFirstPass ? `<button type="button" class="btn btn-xs" data-sb-pass="${tag}" title="Official First-to-Pass rule: first player to Pass in Phase 1 or 2 claims First Player Marker for next Phase!">🏳️ Pass 1st</button>` : ''}
+            ${state.firstPlayer === tag ? `<span class="unique-pill">⭐ ${is2v2 ? `${teamLabel.toUpperCase()} 1ST` : 'FIRST PLAYER'}</span>` : `<button type="button" class="btn btn-xs" data-sb-first="${tag}">Take 1st</button>`}
+            ${canFirstPass ? `<button type="button" class="btn btn-xs" data-sb-pass="${tag}" title="Official First-to-Pass rule: first side to Pass in Phase 1 or 2 claims First Player Marker for next Phase!">🏳️ Pass 1st</button>` : ''}
           </div>
 
           <div class="sb-big-counters">
             <div class="sb-counter">
-              <span>🏆 Victory Points</span>
+              <span>🏆 ${is2v2 ? `${teamLabel} Shared VP` : 'Victory Points'}</span>
               <div class="sb-step-row">
                 <button type="button" class="btn btn-sm" data-sb-delta="${key}.vp|-1">−</button>
                 <strong class="sb-val-big">${p.vp}</strong>
@@ -347,8 +373,8 @@
                 <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.resource|1">+</button>
               </div>
             </div>
-            <div class="sb-counter ${pool !== Infinity && p.supplyOnBoard > pool ? 'sb-over-supply' : ''}">
-              <span>📦 Supply On Board (Avail: <b>${avail}</b>)${pool !== Infinity && p.supplyOnBoard > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
+            <div class="sb-counter ${pool !== Infinity && teamSupply > pool ? 'sb-over-supply' : ''}">
+              <span>📦 ${is2v2 ? `${esc(p.name)} Supply` : 'Supply On Board'} (Team Avail: <b>${avail}</b>)${pool !== Infinity && teamSupply > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
               <div class="sb-step-row">
                 <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1">−</button>
                 <strong class="sb-val-big">${p.supplyOnBoard}</strong>
@@ -356,6 +382,35 @@
               </div>
             </div>
           </div>
+
+          ${is2v2 ? `
+            <div class="sb-team-partner-box faction-border-${partner.faction.toLowerCase()}">
+              <div class="sb-player-head" style="margin-bottom:8px;">
+                <span class="tag-pill">🤝 Ally (${partnerKey.toUpperCase()})</span>
+                <input type="text" class="input-sm sb-name-inp" data-sb-field="${partnerKey}.name" value="${esc(partner.name)}" />
+                <select class="input-sm" data-sb-field="${partnerKey}.faction">
+                  ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${partner.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
+                </select>
+              </div>
+              <div class="sb-partner-counters">
+                <div class="sb-counter">
+                  <span>⚡ ${RES_LABELS[partner.faction] || 'Resource'}</span>
+                  <div class="sb-step-row">
+                    <button type="button" class="btn btn-xs" data-sb-delta="${partnerKey}.resource|-1">−</button>
+                    <strong>${partner.resource}</strong>
+                    <button type="button" class="btn btn-xs btn-primary" data-sb-delta="${partnerKey}.resource|1">+</button>
+                  </div>
+                </div>
+                <div class="sb-counter">
+                  <span>📦 ${esc(partner.name)} Supply</span>
+                  <div class="sb-step-row">
+                    <button type="button" class="btn btn-xs" data-sb-delta="${partnerKey}.supplyOnBoard|-1">−</button>
+                    <strong>${partner.supplyOnBoard}</strong>
+                    <button type="button" class="btn btn-xs btn-primary" data-sb-delta="${partnerKey}.supplyOnBoard|1">+</button>
+                  </div>
+                </div>
+              </div>
+            </div>` : ''}
 
           <div class="sb-clock-row">
             <span class="sb-clock-readout ${state.activeClock === tag ? 'clock-running' : ''}" id="sbClock${tag}">⏱️ ${formatClock(p.clockSec)}</span>
@@ -449,6 +504,10 @@
           <div class="tab-strip">
             ${PHASES.map((ph, idx) => `<button type="button" class="tab-btn ${state.phaseIdx === idx ? 'active' : ''}" data-sb-phase="${idx}">${ph}</button>`).join('')}
           </div>
+          <div class="tab-strip" title="Switch between standard 1v1 duels and 4-player 2v2 Team Battles (shared Team VP &amp; 2× Team Supply Pool)">
+            <button type="button" class="tab-btn ${!is2v2 ? 'active' : ''}" data-sb-mode="1v1">⚔️ 1v1</button>
+            <button type="button" class="tab-btn ${is2v2 ? 'active' : ''}" data-sb-mode="2v2">👥 2v2 Teams</button>
+          </div>
           <div class="inline-controls">
             <button type="button" id="btnSbFullscreen" class="btn btn-sm ${gameNightMode ? 'btn-primary' : ''}" title="Toggle oversized Game-Night Fullscreen touch layout for tablets &amp; phones beside the tabletop!">${gameNightMode ? '✕ Exit Game Night' : '🖥️ Game-Night Mode'}</button>
             <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
@@ -483,14 +542,19 @@
           <div class="card-head"><h3 class="card-title">🎯 Sticky Mission Markers (Control within 3" by Supply)</h3></div>
           <div class="card-body">
             <div class="markers-row">
-              ${state.markers.map((mk) => `
-                <button type="button" class="marker-btn owner-${mk.owner.toLowerCase()}" data-sb-marker="${mk.id}">
-                  <strong>${esc(mk.label)}</strong>
-                  <span>${esc(mk.owner)}</span>
-                </button>
-              `).join('')}
+              ${state.markers.map((mk) => {
+                const ownerDisplay = is2v2
+                  ? (mk.owner === 'P1' ? 'Team Alpha' : (mk.owner === 'P2' ? 'Team Bravo' : 'Neutral'))
+                  : mk.owner;
+                return `
+                  <button type="button" class="marker-btn owner-${mk.owner.toLowerCase()}" data-sb-marker="${mk.id}">
+                    <strong>${esc(mk.label)}</strong>
+                    <span>${esc(ownerDisplay)}</span>
+                  </button>
+                `;
+              }).join('')}
             </div>
-            <p class="muted" style="font-size:11.5px;margin-bottom:0;">Click any Mission Marker to cycle Sticky Control: <strong>Neutral → P1 → P2</strong> (ties never transfer control per Part 8.9.1).</p>
+            <p class="muted" style="font-size:11.5px;margin-bottom:0;">Click any Mission Marker to cycle Sticky Control: <strong>${is2v2 ? 'Neutral → Team Alpha → Team Bravo' : 'Neutral → P1 → P2'}</strong> (ties never transfer control per Part 8.9.1).</p>
           </div>
         </div>
 
@@ -675,8 +739,8 @@
                   ${history.map((h) => `
                     <tr>
                       <td>${esc(h.date)}</td>
-                      <td>${esc(h.mission)}</td>
-                      <td><strong>${esc(h.p1Faction)}</strong> (${esc(h.p1Name)}) vs <strong>${esc(h.p2Faction)}</strong> (${esc(h.p2Name)})</td>
+                      <td>${esc(h.mission)}${h.mode === '2v2' ? ' <span class="tag-pill">2v2</span>' : ''}</td>
+                      <td><strong>${esc(h.p1Faction)}${h.p3Faction ? `+${esc(h.p3Faction)}` : ''}</strong> (${esc(h.p1Name)}${h.p3Name ? ` & ${esc(h.p3Name)}` : ''}) vs <strong>${esc(h.p2Faction)}${h.p4Faction ? `+${esc(h.p4Faction)}` : ''}</strong> (${esc(h.p2Name)}${h.p4Name ? ` & ${esc(h.p4Name)}` : ''})</td>
                       <td>${h.mvpUnit ? `<span class="tag-pill">⭐ ${esc(h.mvpUnit)}</span>` : '<span class="muted">—</span>'}</td>
                       <td><strong>${h.p1Vp} – ${h.p2Vp}</strong></td>
                       <td><span class="tag-pill">${esc(h.result)}</span></td>
@@ -724,6 +788,15 @@
   function bindEvents() {
     if (!container) return;
     container.querySelectorAll('[data-sb-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.sbTab; render(); }));
+    container.querySelectorAll('[data-sb-mode]').forEach((b) => b.addEventListener('click', () => {
+      const next = b.dataset.sbMode === '2v2' ? '2v2' : '1v1';
+      if (state.mode === next) return;
+      pushUndo();
+      state.mode = next;
+      saveState(true);
+      render();
+      if (callbacks.onToast) callbacks.onToast(next === '2v2' ? '👥 Switched to 2v2 Team Battle Mode (2× Team Supply Pool & Shared Team VP)!' : '⚔️ Switched to Standard 1v1 Match Mode!');
+    }));
     container.querySelectorAll('[data-sb-phase]').forEach((b) => b.addEventListener('click', () => {
       pushUndo();
       state.phaseIdx = Number(b.dataset.sbPhase);
@@ -911,6 +984,8 @@
       state.phaseIdx = 0;
       state.p1.vp = 0; state.p2.vp = 0;
       state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
+      if (state.p3) state.p3.supplyOnBoard = 0;
+      if (state.p4) state.p4.supplyOnBoard = 0;
       for (const ru of (state.p1.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const ru of (state.p2.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); }
       for (const c of (state.p1.cards || [])) c.exhausted = false;
@@ -933,12 +1008,17 @@
       history.unshift({
         id: 'm-' + Date.now(),
         date: new Date().toISOString().slice(0, 10),
+        mode: state.mode || '1v1',
         mission: state.missionName,
         p1Name: state.p1.name,
         p1Faction: state.p1.faction,
+        p3Name: state.mode === '2v2' ? state.p3.name : '',
+        p3Faction: state.mode === '2v2' ? state.p3.faction : '',
         p1Vp: state.p1.vp,
         p2Name: state.p2.name,
         p2Faction: state.p2.faction,
+        p4Name: state.mode === '2v2' ? state.p4.name : '',
+        p4Faction: state.mode === '2v2' ? state.p4.faction : '',
         p2Vp: state.p2.vp,
         mvpUnit: mvpVal,
         result: res,
@@ -954,9 +1034,9 @@
       const rec = history.find((h) => h.id === b.dataset.sbCopyReport);
       if (!rec) return;
       const cardTxt = [
-        `🏆 StarCraft TMG Battle Report (${rec.date})`,
+        `🏆 StarCraft TMG ${rec.mode === '2v2' ? '2v2 Team ' : ''}Battle Report (${rec.date})`,
         `Mission: ${rec.mission}`,
-        `${rec.p1Faction} (${rec.p1Name}) ${rec.p1Vp} – ${rec.p2Vp} ${rec.p2Faction} (${rec.p2Name}) → ${rec.result.toUpperCase()}`,
+        `${rec.p1Faction}${rec.p3Faction ? '+' + rec.p3Faction : ''} (${rec.p1Name}${rec.p3Name ? ' & ' + rec.p3Name : ''}) ${rec.p1Vp} – ${rec.p2Vp} ${rec.p2Faction}${rec.p4Faction ? '+' + rec.p4Faction : ''} (${rec.p2Name}${rec.p4Name ? ' & ' + rec.p4Name : ''}) → ${rec.result.toUpperCase()}`,
         rec.mvpUnit ? `⭐ Match MVP: ${rec.mvpUnit}` : '',
         `Tracked with StarCraft TMG Dice Arena`,
       ].filter(Boolean).join('\n');
@@ -1013,5 +1093,5 @@
     }
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, openSubTab };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, openSubTab };
 }));
