@@ -178,6 +178,10 @@
         state = {
           ...state,
           ...parsed,
+          markers: Array.isArray(parsed.markers) ? parsed.markers.map((mk) => {
+            const legacyMap = { 'M1 (Red)': 'M1 (P1 Side)', 'M2 (Blue)': 'M2 (P2 Side)', 'M3 (Red)': 'M3 (P1 Flank)', 'M4 (Blue)': 'M4 (P2 Flank)' };
+            return legacyMap[mk.label] ? { ...mk, label: legacyMap[mk.label] } : mk;
+          }) : state.markers,
           p1: {
             ...state.p1,
             ...(parsed.p1 || {}),

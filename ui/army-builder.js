@@ -348,6 +348,16 @@
     if (!Array.isArray(savedArmies) || !savedArmies.length) {
       const starter = buildFromStarter(getStarterLists()[0]);
       savedArmies = [starter || createDefaultArmy('Terran')];
+    } else {
+      // Auto-dedupe identical pre-existing starter entries from earlier sessions
+      const seenStarters = new Set();
+      savedArmies = savedArmies.filter((a) => {
+        if (!a || !/Starter/i.test(String(a.name || ''))) return true;
+        const key = `${a.faction}|${a.name}|${(a.units || []).map((u) => u.unitId).join(',')}`;
+        if (seenStarters.has(key)) return false;
+        seenStarters.add(key);
+        return true;
+      });
     }
     activeArmy = savedArmies[0];
   }
