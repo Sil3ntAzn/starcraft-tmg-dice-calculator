@@ -1903,10 +1903,13 @@
       const slots = S.listCustomVoiceSlots();
       const customCount = Object.keys(slots).length;
       const profile = S.VOICE_LINES[activeRace] || S.VOICE_LINES.Terran;
+      const sysVoices = S.getAvailableSystemVoices ? S.getAvailableSystemVoices() : [];
+      const curVoicePref = S.getPreferredVoice ? S.getPreferredVoice(activeRace) : '';
+      const recSupported = S.canRecordAudio && S.canRecordAudio();
       body.innerHTML = `
         <div class="beginner-helper-strip" style="margin-bottom:12px;">
           <div>
-            🎙️ <strong>Race Voice Announcer &amp; Bring-Your-Own StarCraft Audio:</strong> Turn on built-in offline voices (<strong>Adjutant</strong>, <strong>Overmind</strong>, <strong>Executor</strong>), OR import your own local StarCraft <code>.mp3</code> / <code>.wav</code> / <code>.ogg</code> clips from your PC/phone! Imported audio is saved <strong>100% locally in your browser</strong> (IndexedDB) and automatically overrides the built-in voice for that event.
+            🎙️ <strong>Race Voice Announcer &amp; Bring-Your-Own StarCraft Audio:</strong> Enjoy upgraded sci-fi faction comms (radio squelch <strong>Adjutant</strong>, sub-bass <strong>Overmind</strong>, harmonic <strong>Executor</strong>), OR load your own authentic StarCraft / SC2 audio clips privately in your browser (via <b>📁 Import .mp3/.wav/.ogg</b> or 1-click <b>● Rec</b> while playing the sound from your game)!
           </div>
           <div class="inline-controls">
             <button type="button" id="btnVpToggleVoice" class="btn btn-sm ${S.isVoiceEnabled() ? 'btn-primary' : ''}">${S.isVoiceEnabled() ? '🎙️ Voice Announcer: ON' : '🔇 Voice Announcer: OFF'}</button>
@@ -1917,38 +1920,55 @@
           </div>
         </div>
 
-        <div class="inline-controls" style="justify-content:space-between;margin-bottom:10px;">
+        <div class="inline-controls" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;">
           <div class="tab-strip">
             ${['Terran', 'Zerg', 'Protoss'].map((f) => {
               const cnt = S.VOICE_EVENTS.filter((ev) => slots[`${f}::${ev.key}`]).length;
               return `<button type="button" class="tab-btn ${activeRace === f ? 'active' : ''}" data-vp-race="${f}">${f} (${cnt}/${S.VOICE_EVENTS.length} Custom)</button>`;
             }).join('')}
           </div>
-          <span class="tag-pill">Active Persona: <strong>${esc(profile.voiceName)}</strong></span>
+          <div class="inline-controls">
+            <span class="tag-pill">Persona: <strong>${esc(profile.voiceName)}</strong></span>
+            ${sysVoices.length ? `
+              <select id="selVpSysVoice" class="input-sm" aria-label="Fallback System Voice for ${esc(activeRace)}" style="max-width:200px;">
+                <option value="">Auto (${esc(activeRace)} Best)</option>
+                ${sysVoices.map((v) => `<option value="${esc(v.name)}" ${curVoicePref === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+              </select>` : ''}
+          </div>
         </div>
 
         <div class="voice-slot-grid">
           ${S.VOICE_EVENTS.map((ev) => {
             const sk = S.slotKey(activeRace, ev.key);
             const custom = slots[sk];
+            const isRec = S.isRecordingSlot && S.isRecordingSlot(activeRace, ev.key);
             const fallbackLine = (profile.lines && profile.lines[ev.key]) || '';
             return `
               <div class="voice-slot-row ${custom ? 'voice-slot-custom' : ''}">
                 <div>
                   <strong>${ev.icon} ${esc(ev.label)}</strong>
                   <div class="muted" style="font-size:11.5px;">
-                    ${custom ? `🎵 Custom File: <b>${esc(custom.fileName)}</b>` : `🗣️ Built-in: "${esc(fallbackLine)}"`}
+                    ${custom ? `🎵 Custom Audio: <b>${esc(custom.fileName)}</b>` : `🗣️ Built-in Comms: "${esc(fallbackLine)}"`}
                   </div>
                 </div>
                 <div class="inline-controls">
                   <button type="button" class="btn btn-xs btn-primary" data-vp-test="${esc(activeRace)}|${esc(ev.key)}">▶ Test</button>
                   <label class="btn btn-xs">📁 Import <input type="file" accept="audio/*" data-vp-upload="${esc(activeRace)}|${esc(ev.key)}" hidden /></label>
+                  ${recSupported ? `<button type="button" class="btn btn-xs ${isRec ? 'btn-danger' : ''}" data-vp-rec="${esc(activeRace)}|${esc(ev.key)}" title="Capture a clip directly from your mic/speakers (up to 8s) — great for recording lines straight from StarCraft II!">${isRec ? '■ Stop' : '● Rec'}</button>` : ''}
                   ${custom ? `<button type="button" class="btn btn-xs btn-danger" data-vp-del="${esc(activeRace)}|${esc(ev.key)}" title="Revert to built-in voice">✕</button>` : ''}
                 </div>
               </div>
             `;
           }).join('')}
         </div>
+
+        <details class="beginner-mods-drawer" style="margin-top:12px;">
+          <summary>📖 How to Import Your Own Authentic StarCraft / StarCraft II Sounds (2 Quick Ways)</summary>
+          <div class="muted" style="font-size:12px;margin-top:6px;line-height:1.5;">
+            <div><strong>Method 1 — File Import (Best Quality):</strong> Drop any local <code>.mp3</code>, <code>.wav</code>, or <code>.ogg</code> StarCraft voice clips using <b>📁 Import</b> (per slot) or <b>📂 Bulk Auto-Import</b> (select a whole folder of clips named e.g. <code>Protoss_Pylons.mp3</code>, <code>Zerg_Overlords.ogg</code>, <code>Terran_Victory.wav</code>).</div>
+            <div style="margin-top:4px;"><strong>Method 2 — 1-Click Live Capture (No File Extraction Needed):</strong> Click <b>● Rec</b> on any slot, play the voice line from your copy of StarCraft / StarCraft II, then click <b>■ Stop</b>! Your clip is saved privately in your browser's offline IndexedDB storage and never uploaded anywhere.</div>
+          </div>
+        </details>
       `;
 
       const tog = body.querySelector('#btnVpToggleVoice');
@@ -1987,6 +2007,34 @@
       body.querySelectorAll('[data-vp-race]').forEach((b) => b.addEventListener('click', () => {
         activeRace = b.dataset.vpRace;
         renderPack();
+      }));
+      const sv = body.querySelector('#selVpSysVoice');
+      if (sv) sv.addEventListener('change', (e) => {
+        if (S.setPreferredVoice) S.setPreferredVoice(activeRace, e.target.value);
+        S.speakRaceVoice(activeRace, 'battle_start', true);
+      });
+      body.querySelectorAll('[data-vp-rec]').forEach((b) => b.addEventListener('click', async () => {
+        const [fac, ev] = b.dataset.vpRec.split('|');
+        if (S.isRecordingSlot && S.isRecordingSlot(fac, ev)) {
+          S.stopRecordingSlot();
+          return;
+        }
+        const res = await S.startRecordingSlot(fac, ev, (done) => {
+          syncVoiceButtonUi();
+          renderPack();
+          if (done.ok) {
+            S.speakRaceVoice(fac, ev, true);
+            toast(`🎙️ Captured custom clip for ${fac} (${ev})!`);
+          } else {
+            toast(`⚠️ ${done.reason || 'Recording canceled'}`);
+          }
+        });
+        if (res.ok) {
+          renderPack();
+          toast('🔴 Recording (up to 8s)... play your StarCraft sound and tap ■ Stop!');
+        } else {
+          toast(`⚠️ ${res.reason}`);
+        }
       }));
       body.querySelectorAll('[data-vp-test]').forEach((b) => b.addEventListener('click', () => {
         const [f, ev] = b.dataset.vpTest.split('|');

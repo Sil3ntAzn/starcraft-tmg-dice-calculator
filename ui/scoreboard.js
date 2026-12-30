@@ -853,8 +853,11 @@
       render();
       if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
       const pool = getSupplyPoolForRound(state.round);
-      if (pool !== Infinity && state[pk].supplyOnBoard > pool && callbacks.onToast) {
-        callbacks.onToast(`⚠️ Supply Warning: ${state[pk].name} is now at ${state[pk].supplyOnBoard}/${pool} Supply!`);
+      if (pool !== Infinity && state[pk].supplyOnBoard > pool) {
+        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(state[pk].faction, 'over_supply');
+        if (callbacks.onToast) callbacks.onToast(`⚠️ Supply Warning: ${state[pk].name} is now at ${state[pk].supplyOnBoard}/${pool} Supply!`);
+      } else if (root.SCTMG_SFX && root.SCTMG_SFX.speakRaceVoice) {
+        root.SCTMG_SFX.speakRaceVoice(state[pk].faction, 'deploy', false);
       }
     }));
     container.querySelectorAll('[data-sb-casualty]').forEach((b) => b.addEventListener('click', () => {

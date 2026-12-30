@@ -502,6 +502,12 @@
       }
       if (step.batch.outcome.shieldBroken) {
         floatTexts.push({ x: tx, y: ty - 68, text: '💠 SHIELD SHATTERED!', color: '#38bdf8', life: 1.35 });
+        const defUnit = isA ? unitB : unitA;
+        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert((defUnit && defUnit.faction) || 'Protoss', 'shield_break');
+      }
+      if (step.batch.outcome.wiped) {
+        const defUnit = isA ? unitB : unitA;
+        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert((defUnit && defUnit.faction) || 'Terran', 'unit_wiped');
       }
     } else {
       floatTexts.push({ x: tx, y: ty - 38, text: 'SAVED / EVADED', color: '#60a5fa', life: 1.05 });
@@ -516,7 +522,11 @@
       triggerStepVfx(duel.steps[stepIdx]);
       if (stepIdx === duel.steps.length - 1) {
         playing = false;
-        if (root.SCTMG_SFX) root.SCTMG_SFX.playVictory();
+        if (root.SCTMG_SFX) {
+          root.SCTMG_SFX.playVictory();
+          const winFac = duel.winner === 'B' ? (unitB && unitB.faction) : (unitA && unitA.faction);
+          if (winFac && root.SCTMG_SFX.speakRaceVoice) root.SCTMG_SFX.speakRaceVoice(winFac, 'victory', false);
+        }
       }
       if (onStepChange) onStepChange(getPlaybackState());
     } else {

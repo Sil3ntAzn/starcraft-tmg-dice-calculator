@@ -950,6 +950,15 @@ test('Race Voice Announcer exposes 3-race personas, 6 tactical events & auto-mat
   assert.equal(SFX.matchFilenameToSlot('Terran_Adjutant_Victory.wav').slot, 'Terran::victory');
   SFX.setVoiceEnabled(true);
   assert.equal(SFX.isVoiceEnabled(), true);
+  SFX.setPreferredVoice('Protoss', 'Test Voice');
+  assert.equal(SFX.getPreferredVoice('Protoss'), 'Test Voice');
+  SFX.setPreferredVoice('Protoss', '');
+  SFX.playRaceCommIntro('Terran');
+  SFX.playRaceCommIntro('Zerg');
+  SFX.playRaceCommIntro('Protoss');
+  SFX.playRaceCommOutro('Terran');
+  assert.equal(typeof SFX.canRecordAudio, 'function');
+  assert.equal(typeof SFX.startRecordingSlot, 'function');
   SFX.speakRaceVoice('Terran', 'battle_start', true);
   SFX.setVoiceEnabled(false);
 });

@@ -20,11 +20,150 @@
   let lastVoiceTs = 0;
 
   const VOICE_PREF_KEY = 'sctmg_voice_enabled_v1';
+  const VOICE_NAMES_KEY = 'sctmg_voice_names_v1';
   const IDB_NAME = 'sctmg_custom_audio_db';
   const IDB_STORE = 'clips';
   const customClipUrls = new Map();
   const customClipMeta = new Map();
+  let preferredVoices = {};
   let idbLoaded = false;
+  let activeRecorder = null;
+  let activeRecSlot = null;
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const vn = localStorage.getItem(VOICE_NAMES_KEY);
+      if (vn) preferredVoices = JSON.parse(vn) || {};
+    }
+  } catch { preferredVoices = {}; }
+
+  function getAvailableSystemVoices() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+    try {
+      const all = window.speechSynthesis.getVoices() || [];
+      return all.filter((v) => /^en/i.test(v.lang || 'en')).length
+        ? all.filter((v) => /^en/i.test(v.lang || 'en'))
+        : all;
+    } catch { return []; }
+  }
+
+  function pickFactionSystemVoice(faction) {
+    const voices = getAvailableSystemVoices();
+    if (!voices.length) return null;
+    const saved = preferredVoices[faction];
+    if (saved) {
+      const exact = voices.find((v) => v.name === saved);
+      if (exact) return exact;
+    }
+    const f = String(faction || 'Terran').toLowerCase();
+    if (f === 'terran') {
+      return voices.find((v) => /zira|samantha|aria|jenny|google us english|female|victoria|karen/i.test(v.name)) || voices[0];
+    }
+    if (f === 'zerg') {
+      return voices.find((v) => /mark|david|guy|daniel|alex|male|george|james/i.test(v.name)) || voices[voices.length - 1] || voices[0];
+    }
+    // Protoss stately executor
+    return voices.find((v) => /daniel|george|david|arthur|alex|uk english male|guy/i.test(v.name)) || voices[0];
+  }
+
+  function setPreferredVoice(faction, voiceName) {
+    if (!voiceName) delete preferredVoices[faction];
+    else preferredVoices[faction] = voiceName;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(VOICE_NAMES_KEY, JSON.stringify(preferredVoices));
+    } catch { /* ignore */ }
+  }
+
+  function getPreferredVoice(faction) {
+    return preferredVoices[faction] || '';
+  }
+
+  function playRaceCommIntro(faction) {
+    const f = String(faction || 'Terran').toLowerCase();
+    if (f === 'terran') {
+      // Tactical Terran Adjutant radio squelch-open chirp + brief static burst
+      playNoise(0.045, 3600, 0.14, 0);
+      playTone(1320, 1760, 0.055, 'sine', 0.12, 0.02);
+      playTone(1760, 1760, 0.045, 'square', 0.07, 0.08);
+    } else if (f === 'zerg') {
+      // Deep resonant Overmind sub-bass bio-drone + wet organic chitter
+      playTone(74, 48, 0.42, 'sawtooth', 0.22, 0);
+      playTone(112, 62, 0.36, 'triangle', 0.18, 0.04);
+      playNoise(0.18, 620, 0.15, 0.02);
+    } else {
+      // Crystalline Protoss Khala psionic harmonic shimmer
+      playTone(528, 528, 0.32, 'sine', 0.14, 0);
+      playTone(792, 792, 0.30, 'triangle', 0.11, 0.045);
+      playTone(1056, 1320, 0.26, 'sine', 0.09, 0.09);
+    }
+  }
+
+  function playRaceCommOutro(faction) {
+    const f = String(faction || 'Terran').toLowerCase();
+    if (f === 'terran') {
+      playNoise(0.038, 3200, 0.11, 0);
+      playTone(1180, 880, 0.05, 'sine', 0.09, 0.02);
+    } else if (f === 'protoss') {
+      playTone(792, 528, 0.2, 'sine', 0.09, 0);
+    } else {
+      playTone(68, 42, 0.22, 'sawtooth', 0.14, 0);
+    }
+  }
+
+  function canRecordAudio() {
+    return typeof navigator !== 'undefined'
+      && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+      && typeof MediaRecorder !== 'undefined';
+  }
+
+  function isRecordingSlot(faction, eventKey) {
+    if (!activeRecSlot) return false;
+    if (!faction) return true;
+    return activeRecSlot === slotKey(faction, eventKey);
+  }
+
+  async function startRecordingSlot(faction, eventKey, onDone) {
+    if (!canRecordAudio()) return { ok: false, reason: 'Microphone recording is not supported in this browser.' };
+    if (activeRecorder) stopRecordingSlot();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const rec = new MediaRecorder(stream);
+      const sk = slotKey(faction, eventKey);
+      activeRecorder = rec;
+      activeRecSlot = sk;
+      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mime = rec.mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: mime });
+        blob.name = `${faction}_${eventKey}_recorded.webm`;
+        activeRecorder = null;
+        activeRecSlot = null;
+        if (blob.size > 200) {
+          await saveCustomVoiceClip(faction, eventKey, blob);
+          setVoiceEnabled(true);
+          if (onDone) onDone({ ok: true, slot: sk, size: blob.size });
+        } else if (onDone) {
+          onDone({ ok: false, reason: 'Recording too short.' });
+        }
+      };
+      rec.start();
+      // Auto-stop after 8 seconds so clips stay snappy
+      setTimeout(() => { if (activeRecorder === rec && rec.state === 'recording') rec.stop(); }, 8000);
+      return { ok: true, slot: sk };
+    } catch (err) {
+      activeRecorder = null;
+      activeRecSlot = null;
+      return { ok: false, reason: (err && err.message) || 'Microphone permission denied.' };
+    }
+  }
+
+  function stopRecordingSlot() {
+    if (activeRecorder && activeRecorder.state === 'recording') {
+      try { activeRecorder.stop(); } catch { /* ignore */ }
+    }
+  }
 
   const VOICE_EVENTS = [
     { key: 'battle_start', label: 'Battle Start / Ready', icon: '⚔️' },
@@ -235,18 +374,22 @@
       } catch { /* fall through */ }
     }
 
-    // Built-in offline Web Speech API Race Announcer fallback
+    // Built-in offline Web Speech API Race Announcer with sci-fi faction comms backdrop!
     const facKey = sk.split('::')[0];
     const evKey = sk.split('::')[1];
     const profile = VOICE_LINES[facKey] || VOICE_LINES.Terran;
     const line = (profile.lines && profile.lines[evKey]) || profile.lines.battle_start;
+    playRaceCommIntro(facKey);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
       try {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(line);
+        const sysVoice = pickFactionSystemVoice(facKey);
+        if (sysVoice) utt.voice = sysVoice;
         utt.pitch = profile.pitch;
         utt.rate = profile.rate;
-        utt.volume = Math.max(0.08, Math.min(1, volume));
+        utt.volume = Math.max(0.1, Math.min(1, volume));
+        utt.onend = () => playRaceCommOutro(facKey);
         window.speechSynthesis.speak(utt);
         return true;
       } catch { /* ignore */ }
@@ -561,6 +704,15 @@
     clearCustomVoicePack,
     listCustomVoiceSlots,
     speakRaceVoice,
+    playRaceCommIntro,
+    playRaceCommOutro,
+    getAvailableSystemVoices,
+    setPreferredVoice,
+    getPreferredVoice,
+    canRecordAudio,
+    isRecordingSlot,
+    startRecordingSlot,
+    stopRecordingSlot,
     setVoiceEnabled,
     isVoiceEnabled,
   };
