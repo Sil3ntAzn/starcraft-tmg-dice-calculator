@@ -100,6 +100,18 @@
     return 'shooting';
   }
 
+  function updateThemeToggleBtn() {
+    if (typeof document === 'undefined') return;
+    const btn = document.getElementById('btnThemeToggle');
+    if (!btn) return;
+    const th = document.documentElement.getAttribute('data-theme') || appState.theme || 'dark';
+    const icon = th === 'light' ? '☀️' : (th === 'oled' ? '🖤' : '🌙');
+    const lbl = th === 'light' ? 'Light' : (th === 'oled' ? 'OLED' : 'Dark');
+    btn.textContent = icon;
+    btn.title = `Theme: ${lbl} (click to cycle Dark / OLED / Light)`;
+    btn.setAttribute('aria-label', `Theme: ${lbl} — click to switch`);
+  }
+
   function loadPersistedSettings() {
     try {
       const ph = localStorage.getItem(PHOTOS_KEY);
@@ -120,6 +132,7 @@
         appState.theme = savedTheme;
         document.documentElement.setAttribute('data-theme', savedTheme);
       }
+      updateThemeToggleBtn();
       if (localStorage.getItem(COLORBLIND_KEY) === '1') {
         appState.colorblind = true;
         document.documentElement.setAttribute('data-colorblind', '');
@@ -888,7 +901,7 @@
                   <td><strong>${r.avgDamage}</strong></td>
                   <td>${r.avgKills} / ${r.target.small.models}</td>
                   <td><strong>${Math.round(r.wipeProb * 100)}%</strong></td>
-                  <td>-${r.avgSupplyLost}</td>
+                  <td>${r.avgSupplyLost > 0 ? `-${r.avgSupplyLost}` : '0'}</td>
                   <td>${r.mineralsEfficiency}×</td>
                 </tr>
               `).join('')}
@@ -2163,6 +2176,13 @@
       return tags;
     };
 
+    const fmtCardPrice = (pr) => {
+      if (!pr) return 'Wave 3/4 / Summon';
+      const total = pr.totalPrice != null ? pr.totalPrice : pr.price;
+      const prefix = pr.boxes > 1 ? `${pr.boxes}× ` : '';
+      return `${prefix}$${total.toFixed(2)} (${pr.bestRetailer})`;
+    };
+
     return {
       width: 1200,
       height: 630,
@@ -2177,7 +2197,7 @@
         minerals: minA,
         baseSize: baseA,
         spritePath: sprA,
-        boxPriceText: prA ? `$${prA.price.toFixed(2)} (${prA.bestRetailer})` : 'Wave 3/4 / Summon',
+        boxPriceText: fmtCardPrice(prA),
         upgrades: (aO && Array.isArray(aO.upgrades)) ? aO.upgrades : [],
         statuses: collectStatuses(aO),
       },
@@ -2189,7 +2209,7 @@
         minerals: minB,
         baseSize: baseB,
         spritePath: sprB,
-        boxPriceText: prB ? `$${prB.price.toFixed(2)} (${prB.bestRetailer})` : 'Wave 3/4 / Summon',
+        boxPriceText: fmtCardPrice(prB),
         upgrades: (bO && Array.isArray(bO.upgrades)) ? bO.upgrades : [],
         statuses: collectStatuses(bO),
       },
@@ -2646,6 +2666,7 @@
       document.documentElement.setAttribute('data-theme', appState.theme);
       requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching')));
       try { localStorage.setItem(THEME_KEY, appState.theme); } catch { /* ignore */ }
+      updateThemeToggleBtn();
       if (appState.deckTab === 'chart') drawProbChart();
       toast(`🎨 Theme: ${appState.theme.toUpperCase()}`);
     });

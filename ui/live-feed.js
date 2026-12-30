@@ -72,8 +72,12 @@
   }
 
   function parseTags(raw) {
-    if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean);
-    return String(raw || '').split(/[,•|]+/).map((x) => x.trim()).filter((x) => x && x !== '-');
+    const norm = (x) => {
+      const t = String(x || '').trim();
+      return /^armored$/i.test(t) ? 'Armoured' : t;
+    };
+    if (Array.isArray(raw)) return raw.map(norm).filter(Boolean);
+    return String(raw || '').split(/[,•|]+/).map(norm).filter((x) => x && x !== '-');
   }
 
   function cleanHtml(s) {

@@ -1209,4 +1209,41 @@ test('v3.4.1 Full 114-Weapon VFX Audit: Combat & Assault weapons map accurately 
   assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Overcharged Pylon', phase: 'assault' }, byId('tal_darim_pylon')).color, '#ef4444');
 });
 
+test('v3.4.2 Regressions: Armored/Armoured normalization (Pylon PIERCE+SURGE), cardBoost tag guard, multi-box PNG price & Saved Armies dedupe', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const pylon = byId('pylon');
+  const marauder = byId('marauder');
+  const marine = byId('marine');
+  const zealot = byId('zealot');
+
+  // 1. Pylon matches Armoured even when US-spelled "Armored" arrives from live feed
+  assert.equal(ENGINE.targetTagMatches('Armoured', ['Armored', 'Ground']), true);
+  assert.equal(ENGINE.surgeTagMatches(['Armoured'], ['Armored', 'Ground']), true);
+  const mWep = marauder.weapons.find((w) => /quad k12/i.test(w.name));
+  const mCtx = ENGINE.computeWeaponContext(marauder, mWep, { ...pylon, tags: ['Armored', 'Ground'] }, {
+    distance: 8, attackerOpts: { size: 'small', modelsAlive: 2 }, defenderOpts: { size: 'small', modelsAlive: 1 },
+  });
+  assert.ok(mCtx.pierceTriggered && /ARMOURED/i.test(mCtx.pierceTriggered), 'PIERCE Armoured must trigger against US-spelled Armored Pylon');
+  assert.equal(mCtx.surgeMatches, true, 'SURGE Armoured must trigger against Armored Pylon');
+
+  // 2. resolveCardBoostMods must enforce unitMatchesCardBoost (Mechanical-only Vehicle Weapons must not buff Marine)
+  const tCards = ENGINE.getCombatCardBoosts('Terran', CARDS_MOD);
+  const vehWep = tCards.find((c) => /Vehicle Weapons/i.test(c.name));
+  const marineCardMods = ENGINE.resolveCardBoostMods(marine, { cardBoosts: [vehWep.id] }, CARDS_MOD);
+  assert.equal(marineCardMods.critAssault, 0, 'Mechanical-only Vehicle Weapons must never buff Biological Marine');
+
+  // 3. Matchup Card PNG spec must reflect multi-box totalPrice for Large Zealot (6 models -> 2 boxes)
+  const APP_MOD = require('../ui/app.js');
+  const spec = APP_MOD.buildMatchupCardSpec(zealot, marine, { size: 'large', modelsAlive: 6 }, { size: 'small', modelsAlive: 3 }, null, null, 8, 'duel');
+  assert.ok(spec.attacker.boxPriceText.startsWith('2× $53.96'), `Expected 2x box totalPrice, got: ${spec.attacker.boxPriceText}`);
+
+  // 4. Saved Armies deduper collapses duplicate Terran Starter entries cleanly
+  const deduped = ARMY.dedupeSavedArmies([
+    { id: '1', faction: 'Terran', name: 'Terran Starter (1,000 Minerals)' },
+    { id: '2', faction: 'Terran', name: 'Terran Starter (1,000 Minerals)' },
+    { id: '3', faction: 'Zerg', name: 'Zerg Swarm Starter (1,000 Minerals)' },
+  ]);
+  assert.equal(deduped.length, 2, 'Duplicate same-faction same-name lists must be collapsed');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

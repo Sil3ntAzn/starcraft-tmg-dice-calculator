@@ -352,19 +352,25 @@
     return [];
   }
 
+  function normalizeCombatTag(t) {
+    const s = String(t || '').trim().toLowerCase();
+    if (s === 'armored') return 'armoured';
+    return s;
+  }
+
   function targetTagMatches(weaponTarget, defenderTags) {
-    const wt = String(weaponTarget || 'All').trim().toLowerCase();
+    const wt = normalizeCombatTag(weaponTarget || 'All');
     if (!wt || wt === 'all') return true;
-    const dtags = (defenderTags || []).map((t) => String(t).toLowerCase());
+    const dtags = (defenderTags || []).map(normalizeCombatTag);
     if (wt === 'ground') return dtags.includes('ground') || !dtags.includes('flying');
     if (wt === 'flying') return dtags.includes('flying');
     return dtags.includes(wt);
   }
 
   function surgeTagMatches(weaponSurgeTags, defenderTags) {
-    const sTags = (weaponSurgeTags || []).map((t) => String(t).toLowerCase()).filter((t) => t && t !== '-');
+    const sTags = (weaponSurgeTags || []).map(normalizeCombatTag).filter((t) => t && t !== '-');
     if (!sTags.length) return false;
-    const dTags = new Set((defenderTags || []).map((t) => String(t).toLowerCase()));
+    const dTags = new Set((defenderTags || []).map(normalizeCombatTag));
     return sTags.some((t) => dTags.has(t));
   }
 
@@ -618,6 +624,7 @@
     const list = getCombatCardBoosts(unit.faction, cardsData);
     for (const cb of list) {
       if (!pickedSet.has(cb.id.toLowerCase()) && !pickedSet.has(cb.name.toLowerCase())) continue;
+      if (!unitMatchesCardBoost(unit, cb)) continue;
       const fx = cb.fx || {};
       if (fx.precision) {
         if (fx.combatOnly) out.precisionCombat = Math.max(out.precisionCombat, fx.precision);
@@ -825,13 +832,14 @@
 
     // Effective Damage (PIERCE [TAG] (X) + Titan Killers)
     let effDmg = Math.max(1, Number(weapon.dmg) || 1);
-    const dTagSet = new Set((defender.tags || []).map((t) => String(t).toLowerCase()));
+    const dTagSet = new Set((defender.tags || []).map(normalizeCombatTag));
     let pierceTriggered = null;
     for (const p of kw.pierce) {
-      if (p.tag === 'all' || dTagSet.has(p.tag)) {
+      const pTag = normalizeCombatTag(p.tag);
+      if (pTag === 'all' || dTagSet.has(pTag)) {
         if (p.dmg > effDmg) {
           effDmg = p.dmg;
-          pierceTriggered = `${p.tag.toUpperCase()} → DMG ${p.dmg}`;
+          pierceTriggered = `${pTag.toUpperCase()} → DMG ${p.dmg}`;
         }
       }
     }
@@ -2356,8 +2364,8 @@
 
   function unitMatchesCardBoost(unit, cb) {
     if (!unit || !cb || !Array.isArray(cb.requiredTags) || !cb.requiredTags.length) return true;
-    const uTags = new Set((unit.tags || []).map((t) => String(t).toLowerCase()));
-    return cb.requiredTags.every((req) => uTags.has(String(req).toLowerCase()));
+    const uTags = new Set((unit.tags || []).map(normalizeCombatTag));
+    return cb.requiredTags.every((req) => uTags.has(normalizeCombatTag(req)));
   }
 
   /**

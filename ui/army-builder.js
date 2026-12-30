@@ -343,6 +343,19 @@
     };
   }
 
+  function dedupeSavedArmies(list) {
+    const seen = new Set();
+    return (Array.isArray(list) ? list : []).filter((a) => {
+      if (!a) return false;
+      const normName = String(a.name || '').trim().toLowerCase();
+      const normFac = String(a.faction || '').trim().toLowerCase();
+      const key = `${normFac}|${normName}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   function loadStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -377,15 +390,12 @@
       const starter = buildFromStarter(getStarterLists()[0]);
       savedArmies = [starter || createDefaultArmy('Terran')];
     } else {
-      // Auto-dedupe identical pre-existing starter entries from earlier sessions
-      const seenStarters = new Set();
-      savedArmies = savedArmies.filter((a) => {
-        if (!a || !/Starter/i.test(String(a.name || ''))) return true;
-        const key = `${a.faction}|${a.name}|${(a.units || []).map((u) => u.unitId).join(',')}`;
-        if (seenStarters.has(key)) return false;
-        seenStarters.add(key);
-        return true;
-      });
+      // Auto-dedupe duplicate starter or same-named entries from earlier sessions
+      savedArmies = dedupeSavedArmies(savedArmies);
+      if (!savedArmies.length) {
+        const starter = buildFromStarter(getStarterLists()[0]);
+        savedArmies = [starter || createDefaultArmy('Terran')];
+      }
     }
     activeArmy = savedArmies[0];
   }
@@ -2306,6 +2316,11 @@
     });
     on('btnAbNewArmy', 'click', () => {
       const na = createDefaultArmy(activeArmy.faction);
+      const baseName = na.name;
+      let idx = 2;
+      while (savedArmies.some((a) => a.faction === na.faction && String(a.name || '').trim().toLowerCase() === na.name.toLowerCase())) {
+        na.name = `${baseName} #${idx++}`;
+      }
       savedArmies.unshift(na);
       activeArmy = na;
       persist();
@@ -2497,7 +2512,13 @@
       newArm.mineralLimit = plan.totalMinerals > 1000 ? 2000 : 1000;
       newArm.gasLimit = newArm.mineralLimit === 2000 ? 200 : 100;
       newArm.units = plan.playableUnits.map((u) => ({ uid: uid(), unitId: u.unitId, size: u.size, upgrades: [] }));
-      savedArmies.unshift(newArm);
+      const dupIdx = savedArmies.findIndex((a) => a.faction === newArm.faction && String(a.name || '').trim().toLowerCase() === newArm.name.toLowerCase());
+      if (dupIdx >= 0) {
+        newArm.id = savedArmies[dupIdx].id;
+        savedArmies[dupIdx] = newArm;
+      } else {
+        savedArmies.unshift(newArm);
+      }
       activeArmy = newArm;
       subTab = 'builder';
       persist();
@@ -2532,7 +2553,13 @@
         return;
       }
       showSeedImportBar = false;
-      savedArmies.unshift(imported);
+      const dupIdx = savedArmies.findIndex((a) => a.faction === imported.faction && String(a.name || '').trim().toLowerCase() === String(imported.name || '').trim().toLowerCase());
+      if (dupIdx >= 0) {
+        imported.id = savedArmies[dupIdx].id;
+        savedArmies[dupIdx] = imported;
+      } else {
+        savedArmies.unshift(imported);
+      }
       activeArmy = imported;
       persist();
       render();
@@ -2662,7 +2689,13 @@
   function getAllSavedArmies() { return savedArmies; }
   function importArmyObject(armyObj) {
     if (!armyObj || !armyObj.faction) return false;
-    savedArmies.unshift(armyObj);
+    const dupIdx = savedArmies.findIndex((a) => a.faction === armyObj.faction && String(a.name || '').trim().toLowerCase() === String(armyObj.name || '').trim().toLowerCase());
+    if (dupIdx >= 0) {
+      armyObj.id = savedArmies[dupIdx].id;
+      savedArmies[dupIdx] = armyObj;
+    } else {
+      savedArmies.unshift(armyObj);
+    }
     activeArmy = armyObj;
     persist();
     render();
@@ -2699,6 +2732,7 @@
     renderTournamentCoverSheet,
     evaluateTargetPriceAlerts,
     calculateBaseAndMagnetList,
+    dedupeSavedArmies,
     PAINT_RECIPES,
     buildBudgetShoppingPlan,
     encodeSeed,

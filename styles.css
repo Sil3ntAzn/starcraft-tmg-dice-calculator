@@ -43,7 +43,8 @@ html[data-theme="light"] {
   --primary: #0284c7;
   --primary-dark: #0369a1;
   --accent: #b45309;
-  --good: #15803d;
+  --zerg: #7e22ce;
+  --good: #166534;
   --danger: #dc2626;
 }
 
@@ -215,6 +216,11 @@ html[data-theme="light"] .view-tab-pts { background: rgba(2, 132, 199, 0.12); co
 }
 .preset-pill:hover { border-color: var(--accent); color: var(--accent); }
 .preset-random { border-color: rgba(192, 132, 252, 0.5); color: var(--zerg); }
+html[data-theme="light"] .preset-random {
+  border-color: rgba(126, 34, 206, 0.45);
+  color: #6b21a8;
+  background: rgba(147, 51, 234, 0.08);
+}
 
 .arena-canvas-wrap { width: 100%; height: 290px; background: #060a14; position: relative; }
 #arenaCanvas { width: 100%; height: 100%; display: block; }
@@ -267,12 +273,18 @@ html[data-theme="light"] .die-evade, html[data-theme="light"] .face-evade { back
 html[data-theme="light"] .die-fail, html[data-theme="light"] .face-fail { background: rgba(220, 38, 38, 0.14); color: #b91c1c; border-color: #dc2626; }
 html[data-theme="light"] .valid-ok,
 html[data-theme="light"] .discount-badge,
-html[data-theme="light"] .model-dot.alive { background: rgba(21, 128, 61, 0.12); color: #15803d; border-color: #16a34a; }
+html[data-theme="light"] .model-dot.alive { background: rgba(22, 163, 74, 0.14); color: #166534; border-color: #15803d; }
 html[data-theme="light"] .valid-err { background: rgba(220, 38, 38, 0.12); color: #b91c1c; border-color: #dc2626; }
 html[data-theme="light"] .price-best,
 html[data-theme="light"] .stock-in,
 html[data-theme="light"] .pct-off,
-html[data-theme="light"] .th-kpi strong { color: #15803d; }
+html[data-theme="light"] .th-kpi strong,
+html[data-theme="light"] .txt-good { color: #166534; }
+html[data-theme="light"] .unique-pill {
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+  border-color: #d97706;
+}
 html[data-theme="light"] .th-kpi-starter strong { color: #b45309; }
 html[data-theme="light"] .shield-badge { color: #0369a1; }
 html[data-theme="light"] .saved-preset-del:hover { background: rgba(220, 38, 38, 0.16); color: #b91c1c; }
@@ -301,7 +313,7 @@ html[data-theme="light"] .saved-preset-del:hover { background: rgba(220, 38, 38,
 .kpi-tile small { font-size: 11px; color: var(--muted); }
 .kpi-price { border-color: rgba(34, 197, 94, 0.4); }
 
-.matchup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.matchup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .unit-card-a { border-top: 3px solid var(--primary); }
 .unit-card-b { border-top: 3px solid var(--danger); }
 .sigil-a { color: var(--primary); }
@@ -495,8 +507,11 @@ html[data-theme="light"] .upg-chip.active, html[data-theme="light"] .status-chip
 .sb-player-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .sb-name-inp { flex: 1; min-width: 110px; font-weight: 700; }
 .sb-big-counters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.sb-counter { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px; padding: 8px; text-align: center; }
-.sb-counter > span { font-size: 11px; color: var(--muted); display: block; margin-bottom: 5px; }
+.sb-counter {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px; padding: 8px; text-align: center;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.sb-counter > span { font-size: 11px; color: var(--muted); display: block; margin-bottom: 5px; line-height: 1.3; }
 .sb-step-row { display: flex; justify-content: center; align-items: center; gap: 8px; }
 .sb-val-big { font-size: 22px; font-family: var(--font-mono); min-width: 30px; }
 .sb-clock-row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
@@ -517,6 +532,10 @@ html[data-theme="light"] .upg-chip.active, html[data-theme="light"] .status-chip
 
 .fr-controls-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .fr-controls-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.fr-controls-grid label.chk-inline {
+  flex-direction: row; align-items: center; gap: 6px; white-space: nowrap;
+  align-self: end; padding-bottom: 6px; color: var(--text); font-weight: 600;
+}
 .fr-action-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .quick-roll-banner { background: rgba(56, 189, 248, 0.15); border: 1px solid var(--primary); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
 .errata-box { background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.4); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12px; }
@@ -1713,28 +1732,40 @@ html[data-theme="light"] .app-view-tab.active { color: #0369a1 !important; trans
 html[data-theme="light"] .kc-pill-supply { background: rgba(245, 158, 11, 0.16); border-color: #d97706; color: #92400e; }
 html[data-theme="light"] .kc-pill-shield { background: rgba(2, 132, 199, 0.14); border-color: #0284c7; color: #0369a1; }
 html[data-theme="light"] .kc-pill-wipe { background: rgba(225, 29, 72, 0.14); border-color: #e11d48; color: #9f1239; }
+.btn.btn-primary:disabled,
+.btn-primary:disabled {
+  background: #334155 !important;
+  border-color: #475569 !important;
+  color: #e2e8f0 !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  opacity: 0.82;
+}
 html[data-theme="light"] .btn.btn-primary,
+html[data-theme="light"] a.btn.btn-primary,
 html[data-theme="light"] .btn-primary,
 html[data-theme="light"] .tab-btn.active,
 html[data-theme="light"] .phase-btn.active,
 html[data-theme="light"] .vm-btn.active {
-  background: linear-gradient(180deg, #0284c7, #0369a1) !important;
-  border-color: #0369a1 !important;
+  background: linear-gradient(180deg, #0369a1, #075985) !important;
+  border-color: #075985 !important;
   color: #ffffff !important;
-  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.25);
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.3);
 }
 html[data-theme="light"] .btn.btn-primary *,
+html[data-theme="light"] a.btn.btn-primary *,
 html[data-theme="light"] .btn-primary *,
 html[data-theme="light"] .tab-btn.active *,
 html[data-theme="light"] .phase-btn.active *,
 html[data-theme="light"] .vm-btn.active * {
   color: #ffffff !important;
 }
-html[data-theme="light"] .btn.btn-primary:disabled {
+html[data-theme="light"] .btn.btn-primary:disabled,
+html[data-theme="light"] .btn-primary:disabled {
   background: #64748b !important;
   border-color: #64748b !important;
   color: #ffffff !important;
-  opacity: 0.72;
+  opacity: 0.78;
 }
 html[data-theme="light"] .phase-btn,
 html[data-theme="light"] .tab-btn,
@@ -2009,6 +2040,31 @@ html[data-theme="light"] .kc-key-wipe { color: #e11d48; }
 }
 .advisor-spend-pill em { font-style: normal; font-weight: 700; color: var(--good); }
 html[data-theme="light"] .advisor-spend-pill { background: rgba(245, 158, 11, 0.14); border-color: #d97706; color: #78350f; }
+html[data-theme="light"] .advisor-spend-pill em { color: #166534; }
+
+/* v3.4.2 Layout & Mobile Polish: Army Name, Mineral Cost, Deployment Fallback & 390px Weapon Table */
+#abArmyName { min-width: 245px; max-width: 100%; }
+.mineral-cost { white-space: nowrap; flex-shrink: 0; }
+.deploy-fallback {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 12px; margin-top: 6px; border-radius: 8px;
+  background: var(--bg-panel); border: 1px dashed var(--border-strong);
+  font-size: 12px; color: var(--muted);
+}
+.card { min-width: 0; }
+@media (max-width: 960px) {
+  .matchup-grid, .ab-two-col, .sb-players-grid, .arena-wounds-hud, .three-pool-row, .share-qr-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  #abArmyName { min-width: 0; width: 100%; }
+  .weapon-table { font-size: 10.5px; }
+  .weapon-table th, .weapon-table td { padding: 4px 3px; }
+  .weapon-table th:nth-child(4), .weapon-table td:nth-child(4),
+  .weapon-table th:nth-child(7), .weapon-table td:nth-child(7),
+  .weapon-table th:nth-child(8), .weapon-table td:nth-child(8) { display: none; }
+}
 
 .target-hit-banner {
   margin-bottom: 14px;

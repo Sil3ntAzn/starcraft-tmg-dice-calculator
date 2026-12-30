@@ -383,7 +383,7 @@
               </div>
             </div>
             <div class="sb-counter ${pool !== Infinity && teamSupply > pool ? 'sb-over-supply' : ''}">
-              <span>📦 ${is2v2 ? `${esc(p.name)} Supply` : 'Supply On Board'} (Team Avail: <b>${avail}</b>)${pool !== Infinity && teamSupply > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
+              <span>📦 ${is2v2 ? `${tag} Supply` : 'Supply On Board'} (${is2v2 ? 'Team' : 'Avail'}: <b>${avail}</b>)${pool !== Infinity && teamSupply > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
               <div class="sb-step-row">
                 <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1">−</button>
                 <strong class="sb-val-big">${p.supplyOnBoard}</strong>
@@ -706,7 +706,7 @@
     return `
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">📈 Career Analytics &amp; Post-Game Battle Reports (${stats.total} Games · ${stats.winRatePct}% Win Rate)</h3>
+          <h3 class="card-title">📈 Career Analytics &amp; Post-Game Battle Reports (${stats.total} Game${stats.total === 1 ? '' : 's'} · ${stats.winRatePct}% Win Rate)</h3>
           ${history.length ? '<button type="button" id="btnSbClearHistory" class="btn btn-xs">Clear History</button>' : ''}
         </div>
         <div class="card-body">
@@ -749,7 +749,7 @@
                     <tr>
                       <td>${esc(h.date)}</td>
                       <td>${esc(h.mission)}${h.mode === '2v2' ? ' <span class="tag-pill">2v2</span>' : ''}</td>
-                      <td><strong>${esc(h.p1Faction)}${h.p3Faction ? `+${esc(h.p3Faction)}` : ''}</strong> (${esc(h.p1Name)}${h.p3Name ? ` & ${esc(h.p3Name)}` : ''}) vs <strong>${esc(h.p2Faction)}${h.p4Faction ? `+${esc(h.p4Faction)}` : ''}</strong> (${esc(h.p2Name)}${h.p4Name ? ` & ${esc(h.p4Name)}` : ''})</td>
+                      <td><strong>${esc(h.p1Faction)}${h.p3Faction ? `+${esc(h.p3Faction)}` : ''}</strong> · ${esc(h.p1Name)}${h.p3Name ? ` &amp; ${esc(h.p3Name)}` : ''} <span class="muted">vs</span> <strong>${esc(h.p2Faction)}${h.p4Faction ? `+${esc(h.p4Faction)}` : ''}</strong> · ${esc(h.p2Name)}${h.p4Name ? ` &amp; ${esc(h.p4Name)}` : ''}</td>
                       <td>${h.mvpUnit ? `<span class="tag-pill">⭐ ${esc(h.mvpUnit)}</span>` : '<span class="muted">—</span>'}</td>
                       <td><strong>${h.p1Vp} – ${h.p2Vp}</strong></td>
                       <td><span class="tag-pill">${esc(h.result)}</span></td>

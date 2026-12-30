@@ -814,12 +814,27 @@
         </div>
         <div class="card-body">
           <div class="deploy-grid">
-            ${list.map((d) => `
+            ${list.map((d) => {
+              const cleanName = String(d.name || '').replace(/\bENGAGMENT\b/gi, 'ENGAGEMENT');
+              const creatorMatch = cleanName.match(/^(.+?)\s+CREATED\s+BY\s+(.+)$/i);
+              const titleTxt = creatorMatch ? creatorMatch[1].trim() : cleanName;
+              const authorTxt = creatorMatch ? `Community Map by ${creatorMatch[2].trim()}` : `${d.gameSize} Format (${d.gameSize === 'Skirmish' ? '36"×36"' : (d.gameSize === 'Grand Offensive' ? '72"×36"' : '54"×36"')})`;
+              return `
               <div class="deploy-card">
-                <div class="mission-head"><strong>${esc(d.name)}</strong><span class="tag-pill">${esc(d.gameSize)}</span></div>
-                ${d.frontUrl ? `<img src="${esc(d.frontUrl)}" alt="${esc(d.name)} deployment map" loading="lazy" class="deploy-img" />` : '<div class="muted">No preview image</div>'}
+                <div class="mission-head">
+                  <strong>${esc(titleTxt)}</strong>
+                  <span class="tag-pill">${esc(d.gameSize)}</span>
+                </div>
+                <div class="muted" style="font-size:11.5px;margin:4px 0 6px;">${esc(authorTxt)}</div>
+                ${d.frontUrl ? `
+                  <img src="${esc(d.frontUrl)}" alt="${esc(titleTxt)} deployment map" loading="lazy" class="deploy-img" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" />
+                  <div class="deploy-fallback" style="display:none;">
+                    <span>📐 Official Deployment Map</span>
+                    <a href="${esc(d.frontUrl)}" target="_blank" rel="noopener" class="btn btn-xs btn-primary">Open Official Card ↗</a>
+                  </div>` : '<div class="deploy-fallback"><span>📐 Official Deployment Map</span></div>'}
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         </div>
       </div>
