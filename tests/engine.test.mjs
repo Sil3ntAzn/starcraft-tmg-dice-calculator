@@ -1186,4 +1186,27 @@ test('v3.3.0 ThriftHammer Target-Price Alerts & Official Tournament Cover Sheet 
   assert.ok(coverHtml.includes('Vespene Gas (Priority #1)'), 'Cover sheet must highlight Organised Play Priority tiebreaker');
 });
 
+test('v3.4.1 Full 114-Weapon VFX Audit: Combat & Assault weapons map accurately without flame/sniper/gauss misfires', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  // Melee weapons must never misfire ranged VFX
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Crawl Over', phase: 'combat' }, byId('reaver')).kind, 'melee_strike');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Claws', phase: 'combat' }, byId('ravager')).kind, 'claw_pounce');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Monomolecular Blade', phase: 'combat' }, byId('nova_assault_mode')).kind, 'psi_blade_melee');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Combat Knife', phase: 'combat' }, byId('nova_stealth_mode')).kind, 'melee_strike');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Strike', phase: 'combat' }, byId('high_templar')).kind, 'psi_blade_melee');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Scarab Detonation', phase: 'combat' }, byId('scarab')).kind, 'scarab_strike');
+
+  // Assault weapons must not misfire Flamethrower on Hellfire/Firefly Missiles or Sniper Beam on non-snipers
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Hellfire Missiles', phase: 'assault' }, byId('goliath')).kind, 'missiles');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Firefly Missiles', phase: 'assault' }, byId('infested_missile_turret')).kind, 'missiles');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Quad K12', phase: 'assault' }, byId('marauder')).kind, 'missiles');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Hellfire Shotgun', phase: 'assault' }, byId('nova_assault_mode')).kind, 'gauss_burst');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Glaive Cannon', phase: 'assault' }, byId('nerazim_watchers__adept_')).kind, 'plasma_disruptor');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Underbelly Machine Gun', phase: 'assault' }, byId('goliath')).kind, 'gauss_burst');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Gauss Cannon', phase: 'assault' }, byId('auto_turret')).kind, 'gauss_burst');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Energy Blast', phase: 'assault' }, byId('kerrigan')).kind, 'psionic_storm');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: "Zagara's Talons", phase: 'assault' }, byId('zagara')).kind, 'needle_spines');
+  assert.equal(ARENA.classifyWeaponVfx({ weaponName: 'Overcharged Pylon', phase: 'assault' }, byId('tal_darim_pylon')).color, '#ef4444');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

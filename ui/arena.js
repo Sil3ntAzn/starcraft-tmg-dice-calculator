@@ -289,24 +289,18 @@
     const rType = (wObj && wObj.rangeType) || '';
 
     if (phase === 'impact' || wName.includes('impact')) return { kind: 'impact_charge', color: '#facc15', label: 'IMPACT CHARGE' };
-    if (rType === 'flamer' || /flame|perdition|incinerat|fire/i.test(wName) || uId === 'firebat') return { kind: 'flamethrower', color: '#f97316', label: 'FLAMETHROWER' };
-    if (/shock cannon|twin cannon|bile|corrosive|mortar|artillery|arclite|crucio/i.test(wName) || rType === 'blast' || uId === 'bile_launcher' || uId === 'ravager') {
-      const isAcid = fac === 'zerg';
-      return { kind: 'artillery_blast', color: isAcid ? '#a3e635' : '#fb923c', label: isAcid ? 'CORROSIVE BILE' : 'ARTILLERY BLAST' };
-    }
-    if (/rocket|missile|hellfire|punisher|grenade|scatter/i.test(wName) || uId === 'infested_missile_turret') return { kind: 'missiles', color: '#fb923c', label: 'MISSILE SALVO' };
-    if (/scarab/i.test(wName) || /scarab|reaver/.test(uId)) {
-      const col = uId.includes('solarite') ? '#f59e0b' : (uId.includes('phasing') ? '#67e8f9' : '#38bdf8');
-      return { kind: 'scarab_strike', color: col, label: 'SCARAB STRIKE' };
-    }
-    if (/storm|psionic|lightning|psi blast|feedback|mind|plague|dark swarm/i.test(wName) || /templar|tassadar/.test(uId)) {
-      const col = uId.includes('twilight') ? '#2dd4bf' : (uId === 'defiler' ? '#f97316' : '#38bdf8');
-      return { kind: 'psionic_storm', color: col, label: 'PSIONIC STORM' };
-    }
-    if (/sniper|canister|agg-12|rail|beam|laser/i.test(wName) || effRaw.includes('pinpoint') || uId.includes('nova')) {
-      return { kind: 'sniper_beam', color: '#38bdf8', label: 'SNIPER BEAM' };
-    }
+
+    // Handle Combat Phase (melee) BEFORE ranged unit-ID fallbacks so Reaver Crawl Over,
+    // Ravager Claws, Nova Blades, and Templar Strike never fire ranged missiles/storms/beams!
     if (phase === 'combat') {
+      if (uId.includes('scarab') || /scarab detonation|phase blast|solarite blast/i.test(wName)) {
+        const col = uId.includes('solarite') ? '#f59e0b' : (uId.includes('phasing') ? '#67e8f9' : '#38bdf8');
+        return { kind: 'scarab_strike', color: col, label: 'SCARAB DETONATION' };
+      }
+      if (/flame|perdition|incinerat/i.test(wName)) return { kind: 'flamethrower', color: '#f97316', label: 'FLAME STRIKE' };
+      if (/monomolecular/i.test(wName)) return { kind: 'psi_blade_melee', color: '#38bdf8', label: 'ENERGY BLADE' };
+      if (/crawl over|rolling over|stomp/i.test(wName)) return { kind: 'melee_strike', color: '#fbbf24', label: 'HEAVY CRUSH' };
+      if (uId === 'sentry' && /beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'DISRUPTION BEAM' };
       if (fac === 'protoss') {
         const col = uId === 'alarak' ? '#ef4444' : (uId === 'zeratul' ? '#22c55e' : '#38bdf8');
         return { kind: 'psi_blade_melee', color: col, label: uId === 'zeratul' ? 'WARP BLADE' : 'PSI BLADES' };
@@ -317,17 +311,56 @@
       }
       return { kind: 'melee_strike', color: '#e2e8f0', label: 'CLOSE COMBAT' };
     }
+
+    // Check missiles/grenades BEFORE flamethrowers so "Hellfire Missiles" & "Firefly Missiles" never trigger flame VFX!
+    if (/rocket|missile|punisher|grenade|scatter|haywire|quad k12/i.test(wName) || uId === 'infested_missile_turret') {
+      const isGrenade = /quad k12|punisher|grenade/i.test(wName);
+      const col = fac === 'zerg' ? '#a3e635' : '#fb923c';
+      return { kind: 'missiles', color: col, label: isGrenade ? 'PUNISHER GRENADES' : 'MISSILE SALVO' };
+    }
+    if (rType === 'flamer' || /flamethrower|perdition|incinerat|flame/i.test(wName) || uId === 'firebat') {
+      return { kind: 'flamethrower', color: '#f97316', label: 'FLAMETHROWER' };
+    }
+    if (/shock cannon|twin cannon|bile|corrosive|mortar|artillery|arclite|crucio/i.test(wName) || rType === 'blast' || uId === 'bile_launcher' || uId === 'ravager') {
+      const isAcid = fac === 'zerg';
+      const lbl = uId === 'infested_siege_tank' ? 'INFESTED ARTILLERY'
+        : (uId === 'ravager' ? 'PLASMA DISCHARGE' : (isAcid ? 'CORROSIVE BILE' : 'ARTILLERY BLAST'));
+      return { kind: 'artillery_blast', color: isAcid ? '#a3e635' : '#fb923c', label: lbl };
+    }
+    if (/scarab/i.test(wName) || /scarab|reaver/.test(uId)) {
+      const col = uId.includes('solarite') ? '#f59e0b' : (uId.includes('phasing') ? '#67e8f9' : '#38bdf8');
+      return { kind: 'scarab_strike', color: col, label: 'SCARAB STRIKE' };
+    }
+    if (/overcharged pylon/i.test(wName)) return { kind: 'sniper_beam', color: '#ef4444', label: 'PYLON OVERCHARGE' };
+    if (/disruption beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'DISRUPTION BEAM' };
+    if (/resonance beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'RESONANCE BEAM' };
+    if (/railgun/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'RAILGUN BEAM' };
+    if (/sniper|canister|agg-12|laser/i.test(wName)) {
+      return { kind: 'sniper_beam', color: '#38bdf8', label: 'SNIPER BEAM' };
+    }
+    if (/storm|psionic|lightning|psi blast|energy blast|feedback|mind|plague|dark swarm/i.test(wName) || /templar|tassadar/.test(uId)) {
+      const isKerrigan = uId === 'kerrigan';
+      const col = isKerrigan ? '#c084fc' : (uId.includes('twilight') ? '#2dd4bf' : (uId === 'defiler' ? '#f97316' : '#38bdf8'));
+      return { kind: 'psionic_storm', color: col, label: isKerrigan ? 'PSIONIC BLAST' : 'PSIONIC STORM' };
+    }
     if (fac === 'protoss') {
       const col = uId === 'slayer__stalker_' || uId === 'alarak' ? '#f97316' : (uId.includes('nerazim') ? '#2dd4bf' : '#38bdf8');
       return { kind: 'plasma_disruptor', color: col, label: /glaive/i.test(wName) ? 'GLAIVE VOLLEY' : 'PLASMA DISRUPTOR' };
     }
     if (fac === 'zerg') {
-      if (/spine|needle|barb/i.test(wName) || uId === 'hydralisk') return { kind: 'needle_spines', color: '#e2e8f0', label: 'NEEDLE SPINES' };
+      if (/spine|needle|barb|talon/i.test(wName) || uId === 'hydralisk') {
+        return { kind: 'needle_spines', color: '#e2e8f0', label: /talon/i.test(wName) ? 'BARBED TALONS' : 'NEEDLE SPINES' };
+      }
       if (/acid|saliva|spit|vile|bile|spore/i.test(wName) || /roach|vile|corpser/.test(uId)) {
         const col = uId === 'vile__roach_' ? '#38bdf8' : '#a3e635';
         return { kind: 'acid_spit', color: col, label: uId === 'vile__roach_' ? 'FROST ACID' : 'ACID SALIVA' };
       }
     }
+    if (/shotgun/i.test(wName)) return { kind: 'gauss_burst', color: '#fb923c', label: 'HELLFIRE SHOTGUN' };
+    if (/revolver/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'REVOLVER SHOT' };
+    if (/machine gun/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'MACHINE GUN' };
+    if (/autocannon/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'AUTOCANNON' };
+    if (/gauss cannon/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'GAUSS CANNON' };
     return { kind: 'gauss_burst', color: '#fde047', label: 'GAUSS BURST' };
   }
 
@@ -402,10 +435,11 @@
           progress: -i * 0.08, speedMul: 2.3, arcHeight: 35 + Math.random() * 45, color: vfx.color, radius: 3.5,
         });
       }
-      shockwaves.push({ x: tx, y: ty, radius: 6, maxRadius: 48, color: '#fb923c', life: 0.55, maxLife: 0.55, delay: 0.25 });
+      shockwaves.push({ x: tx, y: ty, radius: 6, maxRadius: 48, color: vfx.color || '#fb923c', life: 0.55, maxLife: 0.55, delay: 0.25 });
     } else if (vfx.kind === 'sniper_beam') {
-      beams.push({ x1: sx + (isA ? 18 : -18), y1: sy - 12, x2: tx, y2: ty - 8, color: '#38bdf8', width: 3.5, life: 0.65, maxLife: 0.65, reticle: true });
-      shockwaves.push({ x: tx, y: ty - 8, radius: 18, maxRadius: 4, color: '#38bdf8', life: 0.45, maxLife: 0.45, delay: 0 });
+      const bCol = vfx.color || '#38bdf8';
+      beams.push({ x1: sx + (isA ? 18 : -18), y1: sy - 12, x2: tx, y2: ty - 8, color: bCol, width: 3.5, life: 0.65, maxLife: 0.65, reticle: true });
+      shockwaves.push({ x: tx, y: ty - 8, radius: 18, maxRadius: 4, color: bCol, life: 0.45, maxLife: 0.45, delay: 0 });
     } else if (vfx.kind === 'psionic_storm') {
       for (let i = 0; i < 6; i++) {
         const bx = tx + (Math.random() - 0.5) * 70;
@@ -457,7 +491,7 @@
         projectiles.push({
           kind: 'tracer', x: sx + (Math.random() - 0.5) * 28, y: sy - 8 + (Math.random() - 0.5) * 28,
           tx: tx + (Math.random() - 0.5) * 48, ty: ty + (Math.random() - 0.5) * 32,
-          progress: -i * 0.045, speedMul: 3.8, arcHeight: 4, color: '#fde047', radius: 2,
+          progress: -i * 0.045, speedMul: 3.8, arcHeight: 4, color: vfx.color || '#fde047', radius: 2,
         });
       }
     }

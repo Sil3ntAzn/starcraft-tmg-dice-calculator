@@ -197,7 +197,7 @@
     if (!P || !Array.isArray(P.STARTER_SETS)) return '';
     const st = P.STARTER_SETS.find((s) => String(s.faction || '').toLowerCase() === String(faction || '').toLowerCase());
     if (!st) return '';
-    return `Starter Box: <strong>$${st.price.toFixed(2)}</strong> <span class="muted">(MSRP $${st.msrp.toFixed(2)} · -${st.pctOff}% at ${esc(st.bestRetailer)})</span>`;
+    return `Starter Box: <strong>$${st.price.toFixed(2)}</strong> <span class="muted">(MSRP $${st.msrp.toFixed(2)}${st.pctOff > 0 ? ` · -${st.pctOff}%` : ''} at ${esc(st.bestRetailer)})</span>`;
   }
 
   function renderBattlefieldSetupSvg() {

@@ -414,7 +414,7 @@
       </div>
       <div class="kpi-tile" title="How much enemy Supply drops when models die, plus Surge/Crit dice that skip Armour">
         <span>${isBeg ? 'Enemy Supply Lost' : 'Supply Eroded'}</span>
-        <strong>-${lastSim.avgSupplyLost} Sup</strong>
+        <strong>${lastSim.avgSupplyLost > 0 ? `-${lastSim.avgSupplyLost}` : '0'} Sup</strong>
         <small>${isBeg ? `${lastSim.funnel.avgSurgeBypass} hits skip Armour (Surge)` : `Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass} dice`}</small>
       </div>
       <div class="kpi-tile" title="Full multi-round head-to-head battle winner over 600 simulated duels">
