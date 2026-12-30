@@ -127,6 +127,15 @@ PATCH_SHEETS = [
             "stalker", "slayer__stalker_",
         ],
     ),
+    (
+        "patch_zerglings_v4",
+        "sc_v4_patch_zerglings*.*",
+        2, 3, "white",
+        [
+            "zergling", "swarmling__zergling_", "raptor__zergling_",
+            "kerrigan_swarm_raptor__zergling_", "vileling__zergling_", None,
+        ],
+    ),
 ]
 
 
