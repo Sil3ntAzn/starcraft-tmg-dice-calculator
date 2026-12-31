@@ -786,6 +786,7 @@
         <button type="button" class="btn btn-xs" data-sb-jump="sbRoster-${activeKey}">Squads</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbObjectives">Objectives</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbSupply-${activeKey}">Supply</button>
+        <button type="button" class="btn btn-xs" data-sb-jump="sbTimelineHeading">Timeline</button>
         ${gameNightMode ? '<button type="button" class="btn btn-xs" id="btnSbExitGameNight">Exit Game Night</button>' : ''}
       </div>`}
     </section>`;
@@ -801,7 +802,7 @@
         ${viewerReady ? '' : `<p class="card-body" data-sb-sync-status role="status">${esc(roomFeedback())}</p>`}
       </div>
       ${viewerReady ? matchNow(true) : ''}
-      ${viewerReady ? `<div class="sb-players-grid">${['p1', 'p2'].map((key) => {
+      ${viewerReady ? `<div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
         const player = state[key];
         return `<section class="card">
           <div class="card-head"><h3 class="card-title">${key.toUpperCase()} · ${esc(player.name)}</h3></div>
@@ -817,8 +818,12 @@
         <div class="card-body sb-viewer-markers">${state.markers.map((marker) => `<span>${esc(marker.label)} · ${esc(marker.owner)}</span>`).join('')}</div>
       </section>
       <section class="card">
-        <div class="card-head"><h3 class="card-title">Match timeline</h3></div>
-        <div class="card-body sb-timeline-list">${state.timeline.map((event) => `<div class="sb-tl-row"><span>Rd ${event.round} · ${esc(event.score)}</span><span>${esc(event.text)}</span></div>`).join('')}</div>
+        <div class="card-head"><h3 class="card-title" id="sbViewerTimelineHeading">Match timeline</h3></div>
+        <div class="card-body sb-timeline-list" id="sbViewerTimeline" role="region" aria-labelledby="sbViewerTimelineHeading" tabindex="0">
+          ${state.timeline.map((event) => `<div class="sb-tl-row" data-event="${esc(event.rollId || JSON.stringify([event.round, event.phase, event.score, event.text]))}">
+            <span>Rd ${event.round} · ${esc(event.score)}</span><span>${esc(event.text)}</span>
+          </div>`).join('')}
+        </div>
       </section>` : ''}
     `;
   }
@@ -1306,7 +1311,21 @@
   function render() {
     if (!container) return;
     if (roomRole === 'viewer') {
+      const timeline = container.querySelector('#sbViewerTimeline');
+      const scrollTop = timeline?.scrollTop || 0;
+      const top = timeline?.getBoundingClientRect().top;
+      const anchor = scrollTop && Array.from(timeline.children).find((row) => row.getBoundingClientRect().bottom > top);
+      const anchorOffset = anchor && anchor.getBoundingClientRect().top - top;
+      const focused = document.activeElement?.id;
       container.innerHTML = renderViewer();
+      const updatedTimeline = container.querySelector('#sbViewerTimeline');
+      if (updatedTimeline && scrollTop) {
+        const row = anchor && Array.from(updatedTimeline.children).find((item) => item.dataset.event === anchor.dataset.event);
+        updatedTimeline.scrollTop = row ? row.getBoundingClientRect().top - updatedTimeline.getBoundingClientRect().top - anchorOffset : scrollTop;
+      }
+      if (focused === 'btnSbLeaveViewer' || focused === 'sbViewerTimeline') {
+        container.querySelector(`#${focused}`)?.focus({ preventScroll: true });
+      }
       container.querySelector('#btnSbLeaveViewer')?.addEventListener('click', () => {
         disconnectRoom();
         const url = new URL(window.location.href);
@@ -1319,6 +1338,7 @@
       return;
     }
     const rosterScroll = Array.from(container.querySelectorAll('[data-sb-roster]'), (list) => [list.dataset.sbRoster, list.scrollTop]);
+    const timelineScroll = container.querySelector('.sb-timeline-list:not(#sbViewerTimeline)')?.scrollTop || 0;
     container.innerHTML = `
       <div class="card ab-header-bar">
         <div class="ab-subnav">
@@ -1344,6 +1364,8 @@
       const list = container.querySelector(`[data-sb-roster="${key}"]`);
       if (list) list.scrollTop = top;
     }
+    const timeline = container.querySelector('.sb-timeline-list');
+    if (timeline && timelineScroll) timeline.scrollTop = timelineScroll;
     if (subTab === 'roller' && root.SCTMG_FAST_ROLLER) {
       root.SCTMG_FAST_ROLLER.init(container.querySelector('#scFastRollerHost'));
     } else if (subTab === 'tournament' && root.SCTMG_TOURNAMENT) {

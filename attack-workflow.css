@@ -120,7 +120,11 @@
   border-radius: var(--radius);
 }
 .unit-inspect-dialog::backdrop { background: rgb(2 6 13 / 78%); }
-.live-attack-dialog[open] { width: min(680px, calc(100% - 20px)); max-height: min(92dvh, 800px); }
+.live-attack-dialog[open] {
+  width: min(var(--live-attack-width, 680px), calc(100% - 2 * max(10px, env(safe-area-inset-left), env(safe-area-inset-right))));
+  max-height: min(var(--live-attack-height, 92dvh), 800px,
+    calc(100dvh - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom))));
+}
 .live-attack-dialog button, .live-attack-dialog :is(input:not([type="checkbox"]), select) { min-height: 44px; }
 .live-attack-dialog > .card-head { position: sticky; top: 0; background: var(--bg-panel); z-index: 2; }
 .live-attack-dialog .card-body .card-body { padding: 8px 0 0; }
@@ -140,6 +144,8 @@
 .live-dice-stepper { display: flex; gap: 5px; }
 .live-dice-stepper input { width: 68px; }
 .live-manual-counts { margin-block: 10px; }
+.live-manual-review p { margin: 0 0 8px; }
+.live-manual-review [data-manual-hint]:empty { display: none; }
 #liveAttackNotice { margin: 8px 14px 0; }
 .sb-match-now {
   position: sticky;
@@ -159,7 +165,10 @@
 .sb-sync-note[data-sb-stale] { color: var(--text); font-weight: 700; }
 .sb-roll-feedback { flex-basis: 100%; margin: 0; color: var(--text); font-size: 12px; }
 .sb-viewer-squads, .sb-viewer-markers { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-inline-start: 0; list-style: none; }
-:is(#sbPlayers, #sbObjectives, [id^="sbRoster-"], [id^="sbSupply-"]) { scroll-margin-block-start: 140px; }
+:is(#sbPlayers, #sbObjectives, #sbTimelineHeading, [id^="sbRoster-"], [id^="sbSupply-"]) { scroll-margin-block-start: 140px; }
+.sb-tl-row > span:nth-child(2) { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.sb-tl-row [data-sb-correct] { flex-shrink: 0; }
+#sbViewerTimeline:focus-visible { outline-offset: -2px; }
 @media (max-width: 680px) {
   .sb-now-status { flex-basis: 100%; }
   .sb-sync-note { flex-basis: 100%; }
@@ -238,6 +247,33 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
 }
 
 @media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) {
+  .live-attack-dialog[open] {
+    --live-attack-width: 820px;
+    --live-attack-height: calc(100dvh - 14px);
+  }
+  .live-manual {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(178px, 32%);
+    align-items: start;
+    gap: 12px;
+  }
+  .live-manual-counts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
+    margin-block: 0 10px;
+  }
+  .live-dice-stepper { gap: 3px; }
+  .live-dice-stepper input { width: 50px; padding-inline: 4px; appearance: textfield; }
+  .live-dice-stepper input::-webkit-inner-spin-button { appearance: none; }
+  .live-attack-dialog .live-dice-stepper button { padding-inline: 5px; }
+  .live-manual-review {
+    position: sticky;
+    inset-block-start: 66px;
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 10px;
+  }
+  .live-manual-review p { font-size: 14px; }
+  .live-manual-review .btn-primary { font-size: 14px; }
+  .sb-players-grid.sb-viewer-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manual-roll-result { scroll-margin-block-start: 52px; }
   #rrLiveOutcome .physical-roll-kpis {
     grid-template-columns: none;

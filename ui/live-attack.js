@@ -223,11 +223,10 @@
     status('');
     const focusStage = root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
       idPrefix: 'live-',
-      setupLabel: correction ? 'Cancel correction' : 'Attack setup',
+      setupLabel: 'Attack setup',
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
-      onExit: () => {
-        if (correction) return dialog.close();
+      onExit: correction ? null : () => {
         refreshSetup(target, savedAttack(target) || setup);
       },
       onDraft: (dice) => {
@@ -267,27 +266,31 @@
     body.innerHTML = `
       <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
       <form class="live-manual">
-        <div class="live-manual-counts">
-          <label>Weapon name <input name="weapon" maxlength="80" value="${escape(saved.weapon || '')}"></label>
-          ${attackers.length ? `<label>Attacking squad (optional) <select name="attackerKey"><option value="">No squad selected</option>
-            ${attackers.map((row) => `<option value="${escape(squadKey(row))}" ${squadKey(row) === selected ? 'selected' : ''}>${escape(row.label)}</option>`).join('')}
-          </select></label>` : ''}
-        </div>
-        <div class="live-manual-counts">${manualCounts.map(([key, label, min, max]) => `<div>
-          <label for="live-count-${key}">${label}</label>
-          <div class="live-dice-stepper">
-            <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
-            <button type="button" class="btn" data-count="${key}" data-by="-1" aria-label="Decrease ${label.toLowerCase()}">−1</button>
-            <button type="button" class="btn" data-count="${key}" data-by="1" aria-label="Increase ${label.toLowerCase()}">+1</button>
-            ${min === 0 ? `<button type="button" class="btn" data-count="${key}" data-by="0" aria-label="Enter zero for ${label.toLowerCase()}">0</button>` : ''}
+        <div class="live-manual-fields">
+          <div class="live-manual-counts">
+            <label>Weapon name <input name="weapon" maxlength="80" value="${escape(saved.weapon || '')}"></label>
+            ${attackers.length ? `<label>Attacking squad (optional) <select name="attackerKey"><option value="">No squad selected</option>
+              ${attackers.map((row) => `<option value="${escape(squadKey(row))}" ${squadKey(row) === selected ? 'selected' : ''}>${escape(row.label)}</option>`).join('')}
+            </select></label>` : ''}
           </div>
-        </div>`).join('')}</div>
-        ${correction ? `<p class="muted">Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}</p>` : ''}
-        <p class="live-match-preview" aria-live="polite"></p>
-        <p class="muted" data-manual-hint></p>
-        <div class="inline-controls">
-          <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
-          ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
+          <div class="live-manual-counts">${manualCounts.map(([key, label, min, max]) => `<div>
+            <label for="live-count-${key}">${label}</label>
+            <div class="live-dice-stepper">
+              <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
+              <button type="button" class="btn" data-count="${key}" data-by="-1" aria-label="Decrease ${label.toLowerCase()}">−1</button>
+              <button type="button" class="btn" data-count="${key}" data-by="1" aria-label="Increase ${label.toLowerCase()}">+1</button>
+              ${min === 0 ? `<button type="button" class="btn" data-count="${key}" data-by="0" aria-label="Enter zero for ${label.toLowerCase()}">0</button>` : ''}
+            </div>
+          </div>`).join('')}</div>
+        </div>
+        <div class="live-manual-review">
+          ${correction ? `<p class="muted">Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}</p>` : ''}
+          <p class="live-match-preview" aria-live="polite"></p>
+          <p class="muted" data-manual-hint></p>
+          <div class="inline-controls">
+            <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
+            ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
+          </div>
         </div>
       </form>`;
     const form = body.querySelector('form');
@@ -350,7 +353,7 @@
   }
 
   function openCorrection(id) {
-    openShell(() => document.getElementById('sb-roll-' + id) || document.getElementById('sbTimelineHeading'));
+    openShell(() => document.getElementById('sb-roll-' + id)?.querySelector('[data-sb-correct]') || document.getElementById('sbTimelineHeading'));
     const correction = score().getTableRollCorrection(id);
     if (correction.error) {
       body.innerHTML = correction.blockerId ? '<button class="btn" type="button" data-review-later>Review later attack</button>' : '';

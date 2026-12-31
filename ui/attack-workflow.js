@@ -237,7 +237,7 @@
             <h3 id="guidedAttackHeading" class="card-title" tabindex="-1">Roll ${esc(ctx.weapon.name)}</h3>
             <p class="muted">${esc(attacker.name)} → ${esc(defender.name)} · ${esc(inches(attack.distance))}</p>
           </div>
-          <button type="button" class="btn btn-sm" id="btnGuidedExit">${callbacks.setupLabel || 'Table setup'}</button>
+          ${callbacks.onExit ? `<button type="button" class="btn btn-sm" id="btnGuidedExit">${callbacks.setupLabel || 'Table setup'}</button>` : ''}
         </header>
         <div class="card-body">
           ${attack.assumesEngagement ? '<p>Close combat assumes the units are engaged at 1″.</p>' : ''}
@@ -472,7 +472,7 @@
     carry.addEventListener('click', () => {
       if (applied) callbacks.onExit({ defender, defenderBefore, outcome: applied, weapon: ctx.weapon.name, rollId: appliedId });
     });
-    get('btnGuidedExit').addEventListener('click', () => callbacks.onExit());
+    get('btnGuidedExit')?.addEventListener('click', () => callbacks.onExit());
     get('btnGuidedArena')?.addEventListener('click', callbacks.onArena);
     update();
     callbacks.onDraft?.(snapshot());
