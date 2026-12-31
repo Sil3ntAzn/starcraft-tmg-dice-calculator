@@ -415,22 +415,33 @@
     log.render(document.getElementById('tableRollJournal'), {
       activeGuided: () => Boolean(guidedTableRoll),
       resume: (draft, trigger) => startGuidedAttack(draft.attack, trigger, draft),
-      undo: (entry) => {
-        if (entry.live) {
-          const result = root.SCTMG_SCOREBOARD.undoTableRoll(entry);
-          if (result.error) { toast(result.error); return; }
-        }
-        log.markUndone(entry.id, entry.manualBefore ? { manual: entry.manualBefore } : {});
-        if (entry.manualBefore) root.SCTMG_FAST_ROLLER.restoreManual(entry.manualBefore);
-        if (entry.guided) startGuidedAttack(entry.guided.attack, null, entry.guided);
-        else {
-          endGuidedAttack();
-          document.getElementById('physicalRollHelperHeading')?.focus();
-        }
-        renderTableRollJournal();
-        toast('Tabletop roll undone.');
-      },
+      undo: (entry) => undoTabletopRoll(entry.id),
     });
+  }
+
+  function undoTabletopRoll(id) {
+    const log = root.SCTMG_TABLE_ROLL_LOG;
+    const { entries, draft } = log.read();
+    const entry = entries.find((row) => !row.undone);
+    if (entry?.id !== id) {
+      renderTableRollJournal();
+      return 'Roll history changed. Review the latest roll before undoing.';
+    }
+    if (entry.live) {
+      const result = root.SCTMG_SCOREBOARD.undoTableRoll(entry);
+      if (result.error) return result.error;
+    }
+    log.markUndone(id);
+    const restored = root.SCTMG_FAST_ROLLER.restoreUndo(entry);
+    if (entry.guided && (!draft || draft.appliedId === id)) {
+      startGuidedAttack(entry.guided.attack, null, { ...entry.guided, rollId: log.newId() });
+    } else if (!guidedTableRoll && restored) {
+      document.getElementById('physicalRollHelperHeading')?.focus();
+    }
+    renderTableRollJournal();
+    if (!restored && !entry.guided) document.querySelector('.table-roll-journal summary')?.focus({ preventScroll: true });
+    toast(restored || entry.guided ? 'Tabletop roll undone.' : 'Roll undone. Your current dice are still entered.');
+    return '';
   }
 
   function endGuidedAttack() {
@@ -458,6 +469,7 @@
     const log = root.SCTMG_TABLE_ROLL_LOG;
     const saved = restored || log.read().draft;
     const matchingDraft = saved?.key === key ? saved : null;
+    let rollId = matchingDraft?.rollId || log.newId();
     const backToArena = () => {
       switchView('arena');
       const target = guided.trigger?.isConnected && guided.trigger.closest('#arenaWorkspace') ? guided.trigger : document.getElementById('btnRollOpeningAtTable');
@@ -472,7 +484,7 @@
         if (applied) {
           log.save({ draft: null });
           root.SCTMG_FAST_ROLLER.loadPhysicalDefender(applied.defender, applied.outcome.modelsAlive, {
-            ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel, weapon: applied.weapon,
+            ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel, weapon: applied.weapon, rollId: applied.rollId,
           });
           document.getElementById('physicalRollHelperHeading')?.focus();
         } else {
@@ -481,23 +493,44 @@
         renderTableRollJournal();
       },
       onArena: backToArena,
-      onDraft: (draft) => log.save({ draft: { ...draft, attack, key } }),
+      onDraft: (draft) => {
+        if (!draft.appliedId && log.read().entries.some((entry) => entry.id === rollId)) return;
+        log.save({ draft: { ...draft, attack, key, rollId } });
+      },
       onApply: (roll, draft) => {
+        const prior = log.read().entries.find((entry) => entry.id === rollId);
+        if (prior) {
+          if (prior.undone) {
+            rollId = log.newId();
+            log.save({ draft: { ...draft, attack, key, rollId } });
+            toast('This roll was already undone. Review the dice before applying again.');
+          } else if (log.read().draft?.rollId === rollId) {
+            startGuidedAttack(prior.guided.attack, trigger, { ...prior.guided, appliedId: prior.id });
+            toast('This roll is already saved.');
+          } else {
+            toast('This roll is already saved in tabletop history.');
+          }
+          return null;
+        }
         const { defender, defenderBefore, attacker, ctx } = attack;
         const { outcome, armorSaved, evadeSaved } = roll.result;
-        const guidedSnapshot = { ...draft, attack, key };
+        const guidedSnapshot = { ...draft, attack, key, rollId };
         const entry = log.newEntry({
           weapon: ctx.weapon.name, attacker: attacker.name, defender: defender.name,
           counts: `${roll.hitsValue} natural hits${roll.surgeValue == null ? '' : ` · Surge die ${roll.surgeValue}`} · ${armorSaved} Armour · ${evadeSaved} Evade`,
           before: log.squadCondition(defenderBefore), after: log.squadCondition(outcome, defenderBefore.shieldMax),
           damage: outcome.damageDealt, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
           guided: guidedSnapshot, manualBefore: root.SCTMG_FAST_ROLLER.getManualSnapshot(),
-        });
+        }, rollId);
         log.record(entry, { draft: { ...guidedSnapshot, appliedId: entry.id } });
         renderTableRollJournal();
         return entry.id;
       },
-      onRetract: (id) => { log.markUndone(id); renderTableRollJournal(); },
+      onRetract: (id) => {
+        log.markUndone(id);
+        rollId = log.newId();
+        renderTableRollJournal();
+      },
     }, matchingDraft);
     switchView('table');
     if (matchingDraft) guided.focusStage();
@@ -3281,6 +3314,15 @@
 
   function wireGlobalEvents() {
     document.addEventListener('table-roll-recorded', renderTableRollJournal);
+    document.addEventListener('table-roll-storage-status', renderTableRollJournal);
+    document.addEventListener('table-roll-undo', (event) => {
+      event.detail.error = undoTabletopRoll(event.detail.id);
+    });
+    document.addEventListener('table-roll-open-live', () => {
+      switchView('scoreboard');
+      root.SCTMG_SCOREBOARD.openSubTab('match');
+      document.querySelector('#scoreboardRoot [data-sb-tab="match"]')?.focus();
+    });
     const consoleMenus = [...document.querySelectorAll('.console-menu')];
     document.addEventListener('click', (event) => {
       for (const menu of consoleMenus) {
@@ -3862,7 +3904,7 @@
       root.SCTMG_SCOREBOARD.init(document.getElementById('scoreboardRoot'), {
         onTableTarget: (target) => {
           endGuidedAttack();
-          root.SCTMG_FAST_ROLLER.loadLiveTarget(target);
+          root.SCTMG_FAST_ROLLER.resumeLiveTarget(target);
           switchView('table');
           document.getElementById('physicalRollHelperHeading')?.focus();
         },

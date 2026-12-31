@@ -42,6 +42,8 @@
     rrLiveTarget: null,
     rrWeapon: '',
     rrHasRoll: false,
+    rrDraftId: null,
+    rrSourceRollId: null,
     rrShielded: true,
     rrDamageMarker: 0,
     rrHits: 0,
@@ -66,10 +68,20 @@
 
   function clearCounts() {
     state.rrHasRoll = false;
+    state.rrDraftId = null;
     state.rrHits = 0;
     state.rrBypass = 0;
     state.rrArmourSaved = 0;
     state.rrEvadeSaved = 0;
+  }
+
+  function restoreUndo(entry) {
+    if (!entry?.manualBefore || state.rrDraftId || log()?.read().manual?.rrDraftId || (state.rrHasRoll && !state.rrSourceRollId)
+      || (entry.guided && state.rrLiveTarget)) return false;
+    const snapshot = { ...entry.manualBefore, rrDraftId: null, rrSourceRollId: entry.id };
+    restoreManual(snapshot);
+    saveManual();
+    return true;
   }
 
   function esc(s) {
@@ -180,6 +192,16 @@
     if (state.rrArmourSaved > out.armorPool) return `At most ${out.armorPool} Armour saves can pass.`;
     if (state.rrEvadeSaved > out.bypass + out.armorFailed) return `At most ${out.bypass + out.armorFailed} Evade saves can pass.`;
     return '';
+  }
+
+  function sameLiveSquad(a, b) {
+    return a && b && a.playerKey === b.playerKey && a.uid === b.uid
+      && a.instance === b.instance && a.roomCode === b.roomCode;
+  }
+
+  function resumeLiveTarget(target) {
+    if (!sameLiveSquad(target, state.rrLiveTarget)) loadLiveTarget(target);
+    else if (!state.rrDraftId && !state.rrHasRoll) loadLiveTarget(target, true);
   }
 
   function loadLiveTarget(target, keepRoll) {
@@ -358,6 +380,8 @@
         const targets = root.SCTMG_SCOREBOARD?.getTableTargets() || [];
         const target = state.rrLiveTarget;
         const targetKey = target ? `${target.playerKey}|${target.uid}` : '';
+        const latest = log()?.read().entries.find((entry) => !entry.undone);
+        const recorded = latest?.id && latest.id === state.rrSourceRollId && !state.rrDraftId && !state.rrHasRoll ? latest : null;
         const maxM = target?.modelsMax || (def ? (def.large ? def.large.models : def.small.models) : 1);
         if (!target && state.rrModelsAlive > maxM) state.rrModelsAlive = maxM;
         const out = getRealRollOutcome(def);
@@ -394,10 +418,12 @@
                 <label>Damage per unsaved hit<input type="number" inputmode="numeric" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
               </div>
               <div id="rrLiveOutcome">${renderRealRollOutcome(out)}</div>
-              <p id="rrRollNotice" role="status" class="muted" ${invalidRoll(out) ? '' : 'hidden'}>${esc(invalidRoll(out))}</p>
+              <p id="rrRollNotice" role="status" tabindex="-1" class="muted" ${invalidRoll(out) || recorded ? '' : 'hidden'}>${esc(invalidRoll(out) || (recorded ? (recorded.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.') : ''))}</p>
               <div class="manual-roll-actions">
                 ${target ? '<button type="button" id="btnRrRefreshTarget" class="btn btn-sm">Refresh Live squad</button>' : ''}
                 <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary" ${canApplyRealRoll(out) ? '' : 'hidden'}>${target ? 'Apply result to Live' : 'Apply result to squad'}</button>
+                ${recorded ? '<button type="button" id="btnRrUndoRecorded" class="btn btn-sm">Undo this roll</button>' : ''}
+                ${recorded?.live ? '<button type="button" id="btnRrOpenLive" class="btn btn-sm">View match in Live</button>' : ''}
               </div>
             </div>
           </div>` : '';
@@ -465,6 +491,18 @@
       if (!def) return;
       const out = getRealRollOutcome(def);
       if (!canApplyRealRoll(out)) return;
+      if (!state.rrDraftId) {
+        state.rrDraftId = log().newId();
+        saveManual();
+      }
+      const prior = log().read().entries.find((row) => row.id === state.rrDraftId);
+      if (prior) {
+        const saved = log().read().manual;
+        if (saved?.rrSourceRollId === prior.id) restoreManual(saved);
+        else { clearCounts(); render(); }
+        showRollNotice(prior.undone ? 'This roll was already undone.' : 'This roll is already recorded.', true);
+        return;
+      }
       const manualBefore = getManualSnapshot();
       const before = { modelsAlive: state.rrModelsAlive, shielded: state.rrShielded,
         remainingShield: state.rrShielded ? out.shieldMax : 0, damageMarker: state.rrDamageMarker };
@@ -474,27 +512,35 @@
         before: log().squadCondition(before, out.shieldMax), after: log().squadCondition(after, out.shieldMax),
         nextState: out.nextState, damage: out.totalIncomingDmg, kills: out.kills, supplyBefore: out.supplyBefore, supplyAfter: out.supplyAfter,
         live: state.rrLiveTarget,
-      });
+      }, state.rrDraftId);
       if (entry?.live) {
         const applied = root.SCTMG_SCOREBOARD.applyTableRoll(entry);
-        if (applied.error) { showRollNotice(applied.error); return; }
+        if (applied.error) { showRollNotice(applied.error, true); return; }
         state.rrLiveTarget = applied.target;
       }
       state.rrModelsAlive = out.nextState.modelsAlive;
       state.rrShielded = out.nextState.shielded;
       state.rrDamageMarker = out.nextState.damageMarker;
       clearCounts();
+      state.rrSourceRollId = entry.id;
       if (entry) log().record(entry, { manual: getManualSnapshot() });
       render();
       document.dispatchEvent(new Event('table-roll-recorded'));
-      showRollNotice(entry?.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.');
-      container.querySelector('#physicalRollHelperHeading')?.focus();
+      showRollNotice(entry.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.', true);
     };
-    const showRollNotice = (message) => {
+    const showRollNotice = (message, focus = false) => {
       const el = container.querySelector('#rrRollNotice');
       if (!el) return;
       el.textContent = message;
       el.hidden = !message;
+      if (message && focus) el.focus();
+    };
+    const saveRollEdit = () => {
+      state.rrDraftId ||= log().newId();
+      state.rrSourceRollId = null;
+      container.querySelector('#btnRrUndoRecorded')?.remove();
+      container.querySelector('#btnRrOpenLive')?.remove();
+      saveManual();
     };
     const updateRealRollLive = () => {
       const host = container.querySelector('#rrLiveOutcome');
@@ -507,7 +553,7 @@
       host.innerHTML = renderRealRollOutcome(out);
       container.querySelector('#btnRrApplyToSquad').hidden = !canApplyRealRoll(out);
       showRollNotice(invalidRoll(out));
-      saveManual();
+      saveRollEdit();
     };
     const bindRrNum = (id, key, minV, maxV) => {
       const el = container.querySelector('#' + id);
@@ -540,13 +586,17 @@
       } else showRollNotice('That squad is unavailable. Choose another squad.');
     });
     container.querySelector('#btnRrRefreshTarget')?.addEventListener('click', () => {
-      const current = root.SCTMG_SCOREBOARD.getTableTargets().find((t) => t.uid === state.rrLiveTarget.uid && t.playerKey === state.rrLiveTarget.playerKey);
+      const current = root.SCTMG_SCOREBOARD.getTableTargets().find((t) => sameLiveSquad(t, state.rrLiveTarget));
       if (current) {
         loadLiveTarget(current, true);
-        showRollNotice('Live squad updated. Review the new preview.');
-      } else showRollNotice('That squad is unavailable. Choose another squad.');
+        showRollNotice('Live squad updated. Review the new preview.', true);
+      } else showRollNotice('That squad is unavailable. Choose another squad.', true);
     });
-    container.querySelector('#rrWeapon')?.addEventListener('input', (event) => { state.rrWeapon = event.target.value; saveManual(); });
+    container.querySelector('#rrWeapon')?.addEventListener('input', (event) => {
+      state.rrWeapon = event.target.value;
+      showRollNotice('');
+      saveRollEdit();
+    });
     bindRrNum('rrModels', 'rrModelsAlive', 0, Number(container.querySelector('#rrModels')?.max) || 36);
     bindRrNum('rrPrevDmg', 'rrDamageMarker', 0, 40);
     bindRrNum('rrHits', 'rrHits', 0, 120);
@@ -558,6 +608,14 @@
     if (rrSh) rrSh.addEventListener('change', () => { state.rrShielded = rrSh.checked; updateRealRollLive(); });
     const rrApply = container.querySelector('#btnRrApplyToSquad');
     if (rrApply) rrApply.addEventListener('click', applyRrToSquad);
+    container.querySelector('#btnRrUndoRecorded')?.addEventListener('click', () => {
+      const detail = { id: state.rrSourceRollId, error: '' };
+      document.dispatchEvent(new CustomEvent('table-roll-undo', { detail }));
+      if (detail.error) showRollNotice(detail.error, true);
+    });
+    container.querySelector('#btnRrOpenLive')?.addEventListener('click', () => {
+      document.dispatchEvent(new Event('table-roll-open-live'));
+    });
   }
 
   function mount(host) {
@@ -593,6 +651,7 @@
     state.rrDamageMarker = Math.max(0, (condition?.damageMarker || 0) - (state.rrShielded ? 0 : condition?.remainingShield || 0));
     if (!keepRoll) {
       state.rrWeapon = condition?.weapon ?? '';
+      state.rrSourceRollId = condition?.rollId ?? null;
       clearCounts();
       state.rrDmgPerHit = 1;
     }
@@ -600,5 +659,5 @@
     render();
   }
 
-  return { init, render, setTableHost, loadPhysicalDefender, loadLiveTarget, getManualSnapshot, restoreManual, computePhysicalRollOutcome };
+  return { init, render, setTableHost, loadPhysicalDefender, resumeLiveTarget, getManualSnapshot, restoreUndo, computePhysicalRollOutcome };
 }));

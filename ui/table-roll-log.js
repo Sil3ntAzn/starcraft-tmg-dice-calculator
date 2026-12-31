@@ -20,16 +20,22 @@
 
   function save(patch) {
     cache = { ...read(), ...patch };
+    const previousFailure = storageFailed;
     try {
       root.localStorage.setItem(storageKey, JSON.stringify(cache));
       storageFailed = false;
     } catch {
       storageFailed = true;
     }
+    if (storageFailed !== previousFailure) root.document?.dispatchEvent(new Event('table-roll-storage-status'));
   }
 
-  function newEntry(entry) {
-    return { ...entry, id: root.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2)), at: Date.now() };
+  function newId() {
+    return root.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
+  }
+
+  function newEntry(entry, id = newId()) {
+    return { ...entry, id, at: Date.now() };
   }
 
   function record(entry, patch = {}) {
@@ -39,8 +45,12 @@
   }
 
   function markUndone(id, patch = {}) {
-    const entries = read().entries.map((row) => row.id === id ? { ...row, undone: true } : row);
-    save({ ...patch, entries });
+    const { draft, entries } = read();
+    save({
+      ...(draft?.appliedId === id ? { draft: { ...draft, appliedId: null, rollId: newId() } } : {}),
+      ...patch,
+      entries: entries.map((row) => row.id === id ? { ...row, undone: true } : row),
+    });
   }
 
   function squadCondition(state, shieldMax = state.shieldMax) {
@@ -70,14 +80,19 @@
     const latest = entries.find((row) => !row.undone);
     const active = callbacks.activeGuided();
     host.innerHTML = '';
+    if (storageFailed) {
+      const notice = document.createElement('p');
+      notice.setAttribute('role', 'status');
+      notice.textContent = 'Browser storage is unavailable. Keep this tab open to retain your rolls.';
+      host.appendChild(notice);
+    }
     if (!entries.length && (!draft || active)) return;
 
     const details = document.createElement('details');
     details.className = 'card table-roll-journal';
     details.innerHTML = '<summary>Tabletop roll history (' + entries.length + ')</summary><div class="card-body"></div>';
     const body = details.querySelector('.card-body');
-    body.innerHTML = (storageFailed ? '<p role="status">Rolls are saved for this session. Browser storage is unavailable.</p>' : '')
-      + (latest ? '<button type="button" class="btn btn-sm" data-undo-table-roll>Undo last tabletop roll</button>' : '')
+    body.innerHTML = (latest ? '<button type="button" class="btn btn-sm" data-undo-table-roll>Undo last tabletop roll</button><p class="muted" role="status" hidden></p>' : '')
       + entries.map((entry) => '<article><h4>' + esc(entry.weapon) + ' → ' + esc(entry.defender)
         + (entry.undone ? ' · Undone' : (entry.live ? ' · Live' : '')) + '</h4>'
         + '<p>' + esc(entry.attacker ? entry.attacker + ' · ' : '') + esc(entry.damage) + ' damage · ' + esc(entry.kills)
@@ -98,10 +113,22 @@
       const open = host.dataset.historyOpen === 'true';
       details.open = open;
       details.addEventListener('toggle', () => { host.dataset.historyOpen = String(details.open); });
-      body.querySelector('[data-undo-table-roll]')?.addEventListener('click', () => callbacks.undo(latest));
+      body.querySelector('[data-undo-table-roll]')?.addEventListener('click', () => {
+        const error = callbacks.undo(latest);
+        if (!error) return;
+        let notice = host.querySelector('.table-roll-journal [role="status"]');
+        if (!notice) {
+          notice = document.createElement('p');
+          notice.className = 'muted';
+          notice.setAttribute('role', 'status');
+          host.appendChild(notice);
+        }
+        notice.textContent = error;
+        notice.hidden = false;
+      });
       host.appendChild(details);
     }
   }
 
-  return { storageKey, read, save, newEntry, record, markUndone, squadCondition, render };
+  return { storageKey, read, save, newId, newEntry, record, markUndone, squadCondition, render };
 }));

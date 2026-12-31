@@ -434,8 +434,9 @@
         if (!roll.ready) { evade.focus(); return; }
         trail.push('result');
       } else if (roll.ready) {
-        applied = roll.result.outcome;
         appliedId = callbacks.onApply?.(roll, snapshot()) || null;
+        if (callbacks.onApply && !appliedId) return;
+        applied = roll.result.outcome;
       }
       showStage();
     });
@@ -456,7 +457,7 @@
       showStage();
     });
     carry.addEventListener('click', () => {
-      if (applied) callbacks.onExit({ defender, defenderBefore, outcome: applied, weapon: ctx.weapon.name });
+      if (applied) callbacks.onExit({ defender, defenderBefore, outcome: applied, weapon: ctx.weapon.name, rollId: appliedId });
     });
     get('btnGuidedExit').addEventListener('click', () => callbacks.onExit());
     get('btnGuidedArena').addEventListener('click', callbacks.onArena);

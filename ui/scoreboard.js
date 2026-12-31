@@ -26,6 +26,7 @@
   let clockTimer = null;
   let undoStack = [];
   let history = [];
+  let lastSavedMatch = null;
 
   const STATUS_DEFS = [
     { key: 'stationary', icon: '⚓', label: 'Stationary', title: 'Did not move this round (resets ON each new Round)' },
@@ -235,12 +236,14 @@
       playerKey, uid: unit.uid, unitId: unit.unitId, name: unit.name, position,
       label: `${playerKey.toUpperCase()} · ${position}. ${unit.name} (${unit.modelsAlive}/${unit.modelsMax})`,
       roomCode: syncSession?.roomCode || '', instance: unit.tableInstance || '',
+      revision: unit.tableRevision || 0,
       status: unit.status, modelsAlive: unit.modelsAlive, modelsMax: unit.modelsMax,
       hpPerModel: initial.hpPerModel, shieldMax, shielded, damageMarker: unit.tableDamageMarker || 0,
     };
   }
 
   function getTableTargets() {
+    if (!loadLatestTableState()) return [];
     return ['p1', 'p2'].flatMap((key) => (state[key]?.rosterUnits || [])
       .filter((unit) => unit.status === 'deployed' && unit.modelsAlive > 0)
       .map((unit) => tableTarget(key, unit)).filter(Boolean));
@@ -251,6 +254,7 @@
       target.playerKey, target.uid, target.roomCode, target.instance, target.unitId,
       target.status, target.modelsAlive, target.modelsMax, target.hpPerModel,
       target.shieldMax, target.shielded, target.damageMarker,
+      ...(target.revision ? [target.revision] : []),
     ]) : '';
   }
 
@@ -260,26 +264,37 @@
   }
 
   function readSavedScoreboard() {
-    try { return JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch { return null; }
+    try { return localStorage.getItem(STATE_KEY); } catch { return null; }
+  }
+
+  function loadLatestTableState() {
+    const saved = readSavedScoreboard();
+    if (!saved || saved === lastSavedMatch) return true;
+    try {
+      const match = JSON.parse(saved);
+      if (match.tableRoomCode != null && match.tableRoomCode !== (syncSession?.roomCode || '')) return false;
+      restoreMatch(match);
+      lastSavedMatch = saved;
+      undoStack = [];
+    } catch { /* Keep the current match when the saved copy cannot be read. */ }
+    return true;
   }
 
   function applyTableRoll(entry) {
     const expected = entry.live;
+    if (!loadLatestTableState()) return { error: 'The Live room changed. Reopen the intended room in Live.' };
     const receipts = state.tableRollReceipts || [];
     if (receipts.some((receipt) => receipt.id === entry.id)) return { error: 'This roll is already recorded in Live.' };
     const stale = { error: 'The Live squad changed. Refresh it and review the result before applying.' };
     const { unit, target } = findTableTarget(expected);
     if (target?.status !== 'deployed' || targetStamp(target) !== targetStamp(expected)) return stale;
-    const stored = readSavedScoreboard();
-    if (stored && (targetStamp(findTableTarget(expected, stored).target) !== targetStamp(expected)
-      || stored.tableRollReceipts?.some((receipt) => receipt.id === entry.id))) return stale;
-
     const previousRollId = state.lastTableRollId;
     pushUndo(entry.id);
     const { nextState } = entry;
     unit.modelsAlive = nextState.modelsAlive;
     unit.status = unit.modelsAlive ? 'deployed' : 'destroyed';
     unit.tableDamageMarker = nextState.damageMarker;
+    unit.tableRevision = (unit.tableRevision || 0) + 1;
     unit.statuses = { ...defaultUnitStatuses(), ...unit.statuses, shieldBroken: target.shieldMax > 0 && !nextState.shielded };
     recalcSupplyFromRoster(expected.playerKey);
     const after = tableTarget(expected.playerKey, unit);
@@ -292,19 +307,17 @@
 
   function undoTableRoll(entry) {
     const expected = entry.live;
+    if (!loadLatestTableState()) return { error: 'The Live room changed. Reopen the intended room in Live.' };
     const receipts = state.tableRollReceipts || [];
     const receipt = receipts.find((row) => row.id === entry.id);
     const { unit, target } = findTableTarget(expected);
-    const stored = readSavedScoreboard();
-    const storedTarget = stored && targetStamp(findTableTarget(expected, stored).target);
     const stale = { error: 'Live changed after this roll. Review the squad and use Undo in Live to step back.' };
-    if (!receipt && targetStamp(target) === targetStamp(expected)
-      && (!stored || (storedTarget === targetStamp(expected) && !stored.tableRollReceipts?.some((row) => row.id === entry.id)))) return {};
+    if (!receipt && targetStamp(target) === targetStamp(expected)) return {};
     if (state.lastTableRollId !== entry.id || !receipt || targetStamp(target) !== receipt.after) return stale;
-    if (stored && (stored.lastTableRollId !== entry.id || storedTarget !== receipt.after)) return stale;
     unit.modelsAlive = expected.modelsAlive;
     unit.status = expected.status;
     unit.tableDamageMarker = expected.damageMarker;
+    unit.tableRevision = expected.revision || 0;
     unit.statuses.shieldBroken = expected.shieldMax > 0 && !expected.shielded;
     state.tableRollReceipts = receipts.filter((row) => row !== receipt);
     state.timeline = state.timeline.filter((row) => row.rollId !== entry.id);
@@ -401,34 +414,37 @@
     if (callbacks.onToast) callbacks.onToast(`📥 Loaded "${army.name}" (${p.rosterUnits.length} units + ${p.cards.length} cards) into ${playerKey.toUpperCase()}!`);
   }
 
+  function restoreMatch(parsed) {
+    const restorePlayer = (key) => ({
+      ...state[key],
+      ...parsed[key],
+      rosterUnits: Array.isArray(parsed[key]?.rosterUnits)
+        ? parsed[key].rosterUnits.map((unit) => ({ ...unit, statuses: { ...defaultUnitStatuses(), ...unit.statuses } }))
+        : [],
+      cards: Array.isArray(parsed[key]?.cards) ? parsed[key].cards : [],
+    });
+    state = {
+      ...state,
+      ...parsed,
+      markers: Array.isArray(parsed.markers) ? parsed.markers.map((marker) => {
+        const legacyMap = { 'M1 (Red)': 'M1 (P1 Side)', 'M2 (Blue)': 'M2 (P2 Side)', 'M3 (Red)': 'M3 (P1 Flank)', 'M4 (Blue)': 'M4 (P2 Flank)' };
+        return legacyMap[marker.label] ? { ...marker, label: legacyMap[marker.label] } : marker;
+      }) : state.markers,
+      p1: restorePlayer('p1'),
+      p2: restorePlayer('p2'),
+      p3: { ...state.p3, ...parsed.p3 },
+      p4: { ...state.p4, ...parsed.p4 },
+      mode: parsed.mode === '2v2' ? '2v2' : '1v1',
+      timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
+    };
+  }
+
   function loadStorage() {
     try {
-      const parsed = readSavedScoreboard();
-      if (parsed) {
-        state = {
-          ...state,
-          ...parsed,
-          markers: Array.isArray(parsed.markers) ? parsed.markers.map((mk) => {
-            const legacyMap = { 'M1 (Red)': 'M1 (P1 Side)', 'M2 (Blue)': 'M2 (P2 Side)', 'M3 (Red)': 'M3 (P1 Flank)', 'M4 (Blue)': 'M4 (P2 Flank)' };
-            return legacyMap[mk.label] ? { ...mk, label: legacyMap[mk.label] } : mk;
-          }) : state.markers,
-          p1: {
-            ...state.p1,
-            ...(parsed.p1 || {}),
-            rosterUnits: (parsed.p1 && Array.isArray(parsed.p1.rosterUnits)) ? parsed.p1.rosterUnits.map((u) => ({ ...u, statuses: { ...defaultUnitStatuses(), ...(u.statuses || {}) } })) : [],
-            cards: (parsed.p1 && Array.isArray(parsed.p1.cards)) ? parsed.p1.cards : [],
-          },
-          p2: {
-            ...state.p2,
-            ...(parsed.p2 || {}),
-            rosterUnits: (parsed.p2 && Array.isArray(parsed.p2.rosterUnits)) ? parsed.p2.rosterUnits.map((u) => ({ ...u, statuses: { ...defaultUnitStatuses(), ...(u.statuses || {}) } })) : [],
-            cards: (parsed.p2 && Array.isArray(parsed.p2.cards)) ? parsed.p2.cards : [],
-          },
-          p3: { ...state.p3, ...(parsed.p3 || {}) },
-          p4: { ...state.p4, ...(parsed.p4 || {}) },
-          mode: parsed.mode === '2v2' ? '2v2' : '1v1',
-          timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
-        };
+      const raw = readSavedScoreboard();
+      if (raw) {
+        restoreMatch(JSON.parse(raw));
+        lastSavedMatch = raw;
       }
     } catch { /* ignore */ }
     try {
@@ -438,7 +454,12 @@
   }
 
   function saveState(broadcast) {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+    state.tableRoomCode = syncSession?.roomCode || '';
+    try {
+      const saved = JSON.stringify(state);
+      localStorage.setItem(STATE_KEY, saved);
+      lastSavedMatch = saved;
+    } catch { /* ignore */ }
     if (broadcast !== false && syncSession) {
       syncSession.publish({ kind: 'sb_state', state });
     }
@@ -544,6 +565,7 @@
       onState: (msg) => {
         if (msg && msg.kind === 'sb_state' && msg.state) {
           state = { ...state, ...msg.state };
+          undoStack = [];
           saveState(false);
           render();
         }
@@ -1215,6 +1237,7 @@
       if (sKey === 'shieldBroken' && u.statuses.shieldBroken) {
         u.tableDamageMarker = Math.max(0, (u.tableDamageMarker || 0) - (Number(findUnitDef(u.unitId)?.stats.shield) || 0));
       }
+      if (sKey === 'shieldBroken') u.tableRevision = (u.tableRevision || 0) + 1;
       saveState(true);
       render();
     }));
@@ -1233,6 +1256,7 @@
       u.status = 'deployed';
       u.statuses = { ...defaultUnitStatuses(), stationary: false };
       u.tableDamageMarker = 0;
+      u.tableRevision = (u.tableRevision || 0) + 1;
       if (u.modelsAlive <= 0) u.modelsAlive = u.modelsMax;
       recalcSupplyFromRoster(pk);
       saveState(true);
@@ -1255,6 +1279,7 @@
       pushUndo();
       const prevAlive = u.modelsAlive;
       u.modelsAlive = Math.max(0, Math.min(u.modelsMax, u.modelsAlive + Number(dStr)));
+      if (u.modelsAlive !== prevAlive) u.tableRevision = (u.tableRevision || 0) + 1;
       if (u.modelsAlive < prevAlive) {
         u.tableDamageMarker = 0;
         if (findUnitDef(u.unitId)?.stats.shield > 0) u.statuses = { ...u.statuses, shieldBroken: true };
@@ -1275,6 +1300,7 @@
       u.status = 'reserves';
       u.modelsAlive = u.modelsMax;
       u.tableDamageMarker = 0;
+      u.tableRevision = (u.tableRevision || 0) + 1;
       recalcSupplyFromRoster(pk);
       saveState(true);
       render();
@@ -1296,14 +1322,23 @@
     });
     on('btnSbRollMatch', rollRandomMatch);
     on('btnSbUndo', () => {
-      if (!undoStack.length) return;
+      if (!loadLatestTableState() || !undoStack.length) {
+        callbacks.onToast?.('Live changed in another tab. Review the current match before undoing.');
+        render();
+        return;
+      }
       try {
         const { state: previous, rollId } = undoStack.pop();
         const prev = JSON.parse(previous);
         if (prev && typeof prev === 'object') {
           state = prev;
-          if (rollId) root.SCTMG_TABLE_ROLL_LOG?.markUndone(rollId);
           saveState(true);
+          if (rollId) {
+            const log = root.SCTMG_TABLE_ROLL_LOG;
+            const entry = log?.read().entries.find((row) => row.id === rollId);
+            log?.markUndone(rollId);
+            root.SCTMG_FAST_ROLLER?.restoreUndo(entry);
+          }
           render();
         }
       } catch { /* ignore corrupted undo entry */ }
@@ -1322,7 +1357,13 @@
       state.tableRollReceipts = [];
       state.mvpUnit = '';
       for (const p of [state.p1, state.p2]) {
-        for (const ru of (p.rosterUnits || [])) { ru.status = 'reserves'; ru.modelsAlive = ru.modelsMax; ru.statuses = defaultUnitStatuses(); ru.tableDamageMarker = 0; }
+        for (const ru of (p.rosterUnits || [])) {
+          ru.status = 'reserves';
+          ru.modelsAlive = ru.modelsMax;
+          ru.statuses = defaultUnitStatuses();
+          ru.tableDamageMarker = 0;
+          ru.tableRevision = (ru.tableRevision || 0) + 1;
+        }
       }
       for (const c of (state.p1.cards || [])) c.exhausted = false;
       for (const c of (state.p2.cards || [])) c.exhausted = false;

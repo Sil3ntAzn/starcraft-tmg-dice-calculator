@@ -177,6 +177,80 @@ test.describe('mobile and offline', () => {
     await expect(page.locator('#rrLiveOutcome')).toContainText('3 Dmg marker');
   });
 
+  test('resumes a Live squad draft from its roster and undoes without discarding a new roll', async ({ page }) => {
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').tap();
+    const roll = marine.getByRole('button', { name: 'Roll against squad' });
+    const live = page.locator('.mobile-bottom-nav [data-app-view="scoreboard"]');
+    await roll.tap();
+    await page.getByLabel('Hits rolled').fill('4');
+    await page.getByLabel('Armour Saves Passed', { exact: true }).fill('2');
+    await live.tap();
+    await page.reload();
+    await roll.tap();
+    await expect(page.getByLabel('Hits rolled')).toHaveValue('4');
+    await expect(page.getByLabel('Armour Saves Passed', { exact: true })).toHaveValue('2');
+    await page.getByRole('button', { name: 'Apply result to Live' }).tap();
+    await page.getByLabel('Hits rolled').fill('3');
+    await page.locator('.table-roll-journal summary').tap();
+    await page.getByRole('button', { name: 'Undo last tabletop roll' }).tap();
+    await expect(page.getByLabel('Hits rolled')).toHaveValue('3');
+    await page.getByRole('button', { name: 'Refresh Live squad' }).tap();
+    await expect(page.locator('#rrModels')).toHaveValue('6');
+    await page.getByRole('button', { name: 'Apply result to Live' }).tap();
+    await page.getByRole('button', { name: 'View match in Live' }).tap();
+    await page.locator('#btnSbUndo').tap();
+    await page.locator('.mobile-bottom-nav [data-app-view="table"]').tap();
+    await expect(page.locator('#rrModels')).toHaveValue('6');
+    await expect(page.getByLabel('Hits rolled')).toHaveValue('3');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
+  test('refreshes a Live preview after a roster change in another tab', async ({ page, context }) => {
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const marineRow = (tab) => tab.locator('.sb-unit-row').filter({ has: tab.getByText('Marine', { exact: true }) }).first();
+    await marineRow(page).locator('[data-sb-deploy]').tap();
+    await marineRow(page).getByRole('button', { name: 'Roll against squad' }).tap();
+    await page.getByLabel('Hits rolled').fill('4');
+
+    const otherTab = await context.newPage();
+    await otherTab.goto('?v=scoreboard');
+    await marineRow(otherTab).locator('[data-sb-casualty$="|-1"]').tap();
+    await page.getByRole('button', { name: 'Apply result to Live' }).tap();
+    await expect(page.locator('#rrRollNotice')).toContainText('Live squad changed');
+    await page.getByRole('button', { name: 'Refresh Live squad' }).tap();
+    await expect(page.locator('#rrModels')).toHaveValue('5');
+    await expect(page.getByLabel('Hits rolled')).toHaveValue('4');
+    await page.getByRole('button', { name: 'Apply result to Live' }).tap();
+    await otherTab.reload();
+    await expect(marineRow(otherTab)).toContainText('3/6');
+  });
+
+  test('records a resumed Live roll only once across two phone tabs', async ({ page, context }) => {
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').tap();
+    await marine.getByRole('button', { name: 'Roll against squad' }).tap();
+    await page.getByRole('textbox', { name: /^Weapon name/ }).fill('Safe test volley');
+    await page.getByLabel('Hits rolled').fill('1');
+    await page.getByLabel('Armour Saves Passed', { exact: true }).fill('1');
+
+    const resumed = await context.newPage();
+    await resumed.goto('?v=table');
+    const apply = (tab) => tab.getByRole('button', { name: 'Apply result to Live' });
+    await apply(page).tap();
+    await expect(page.getByRole('status').filter({ hasText: 'Result recorded in Live.' })).toBeInViewport();
+    await apply(resumed).tap();
+    await expect(resumed.locator('#rrRollNotice')).toContainText('This roll is already recorded.');
+    await resumed.getByRole('button', { name: 'View match in Live' }).tap();
+    await expect(resumed.locator('.sb-timeline-list').getByText(/Safe test volley → Marine/)).toHaveCount(1);
+    await expect(resumed.locator('.sb-timeline-list')).toContainText('0 damage, 0 lost');
+  });
+
   test('keeps the main workspace controls readable and tappable across the phone layout', async ({ page }) => {
     await openArena(page, { a: 'marine', b: 'siege_tank', mode: 'shooting', dist: '10' });
     const switchTo = async (view) => {
@@ -423,6 +497,21 @@ test('resumes an offline tabletop roll and undoes the applied result after reope
   await page.getByRole('button', { name: 'Undo last tabletop roll' }).click();
   await expect(page.locator('#guidedResultHeading')).toHaveText('Result preview');
   await expect(page.locator('.table-roll-journal')).toContainText('Undone');
+});
+
+test('keeps one saved result when an unfinished guided roll is opened in two tabs', async ({ page, context }) => {
+  await openArena(page, { a: 'marine', b: 'zergling', mode: 'shooting', dist: '10' });
+  await page.getByRole('button', { name: 'Roll at the table', exact: true }).click();
+  await page.getByRole('button', { name: 'Enter zero for natural hits' }).click();
+  await page.getByRole('button', { name: 'Review result' }).click();
+  const otherTab = await context.newPage();
+  await otherTab.goto('?v=table');
+  await otherTab.getByRole('button', { name: /Resume tabletop roll/ }).click();
+  for (const tab of [page, otherTab]) {
+    await tab.getByRole('button', { name: 'Apply result', exact: true }).click();
+    await expect(tab.getByRole('button', { name: 'Continue in Roll Helper' })).toBeVisible();
+    await expect(tab.locator('.table-roll-journal summary')).toHaveText('Tabletop roll history (1)');
+  }
 });
 
 test('previews a Live squad roll, rejects a stale preview, and undoes the recorded attack', async ({ page }) => {

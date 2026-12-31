@@ -73,6 +73,7 @@
 .manual-roll-actions button { margin-top: 10px; }
 #tableRollJournal { margin-top: 10px; }
 .table-roll-journal summary { cursor: pointer; padding: 10px 14px; color: var(--primary); font-weight: 700; }
+.table-roll-journal > .card-body { max-height: min(50dvh, 420px); overflow-y: auto; }
 .table-roll-journal article { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .table-roll-journal article h4, .table-roll-journal article p { margin: 0 0 4px; overflow-wrap: anywhere; }
 #btnResumeTableRoll { max-width: 100%; margin-bottom: 8px; white-space: normal; }
@@ -82,6 +83,7 @@
 .roll-drill-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .roll-drill-counts label { display: grid; gap: 4px; flex: 1 1 140px; }
 .roll-drill-counts label small { color: var(--muted); }
+#rrRollNotice { scroll-margin-block: 90px; }
 
 .unit-inspect-dialog {
   width: min(620px, calc(100% - 24px));
