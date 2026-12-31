@@ -505,14 +505,12 @@ for (const viewport of [{ width: 320, height: 620 }, { width: 844, height: 390 }
       await act(button('Enter zero for armour saves passed'));
       await act(button('Review result'));
       if (tablet) await page.setViewportSize({ width: 1024, height: 768 });
-      if (hasTouch) {
-        await page.waitForFunction(() => navigator.serviceWorker.controller);
-        await act(button('Close'));
-        await context.setOffline(true);
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await act(defender.getByRole('button', { name: 'Resolve attack' }));
-        await act(button('Resume physical dice'));
-      }
+      await page.waitForFunction(() => navigator.serviceWorker.controller);
+      await act(button('Close'));
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await act(defender.getByRole('button', { name: 'Resolve attack' }));
+      await act(button('Resume physical dice'));
       await expect(dialog.locator('.guided-outcome')).toContainText('4 damage dealt · 2 models lost');
       expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
       await expect(button('Apply result to Live')).toBeInViewport({ ratio: 1 });
@@ -536,12 +534,10 @@ for (const viewport of [{ width: 320, height: 620 }, { width: 844, height: 390 }
       await act(button('Enter zero for armour saves passed'));
       await act(button('Review result'));
       if (tablet) await page.setViewportSize(viewport);
-      if (hasTouch) {
-        await act(button('Close'));
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await act(page.getByRole('button', { name: 'Correct attack', exact: true }));
-        await act(button('Resume correction'));
-      }
+      await act(button('Close'));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await act(page.getByRole('button', { name: 'Correct attack', exact: true }));
+      await act(button('Resume correction'));
       await expect(dialog.locator('.guided-outcome')).toContainText('2 damage dealt · 1 model lost');
       await expect(button('Save correction')).toBeInViewport({ ratio: 1 });
       await act(button('Save correction'));
@@ -642,8 +638,11 @@ for (const [device, portrait, landscape] of [
     checkReadOnlyReconnection({ page, browser }, portrait, landscape));
 }
 
-async function checkReadOnlyReconnection({ page, browser }, portrait, landscape) {
-  const viewerContext = await browser.newContext({ viewport: portrait, isMobile: true, hasTouch: true });
+test('keeps a short desktop viewer readable through an offline resync', ({ page, browser }) =>
+  checkReadOnlyReconnection({ page, browser }, { width: 1280, height: 720 }, { width: 1024, height: 600 }, false));
+
+async function checkReadOnlyReconnection({ page, browser }, initialSize, resumedSize, hasTouch = true) {
+  const viewerContext = await browser.newContext({ viewport: initialSize, isMobile: hasTouch, hasTouch });
   const viewer = await viewerContext.newPage();
   const subscribers = new Map();
   let dropConfirmations = true;
@@ -701,7 +700,8 @@ async function checkReadOnlyReconnection({ page, browser }, portrait, landscape)
     await dialog.getByLabel('Hits rolled', { exact: true }).fill('4');
     await button('Apply result to Live').click();
     await expect(viewer.getByText('Marine · 4/6', { exact: true })).toBeVisible();
-    expect(await viewer.getByRole('button', { name: 'Leave viewer' }).evaluate((el) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
+    const leave = viewer.getByRole('button', { name: 'Leave viewer' });
+    await expect(leave).toHaveCSS('min-height', hasTouch ? '44px' : '32px');
     await viewer.waitForFunction(() => navigator.serviceWorker.controller);
     await viewerContext.setOffline(true);
     const syncStatus = viewer.locator('#sbMatchNow [data-sb-sync-status]');
@@ -713,11 +713,11 @@ async function checkReadOnlyReconnection({ page, browser }, portrait, landscape)
     await page.getByRole('button', { name: 'Add a victory point for P1' }).click();
     await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('pending viewer confirmation');
     await viewer.reload({ waitUntil: 'domcontentloaded' });
-    await viewer.setViewportSize(landscape);
+    await viewer.setViewportSize(resumedSize);
     await expect(viewer.locator('#sbMatchNow')).toContainText('1–0');
     await expect(syncStatus).toContainText('Offline · showing saved update');
     await expect(syncStatus).toBeInViewport({ ratio: 1 });
-    await expect(viewer.getByRole('button', { name: 'Leave viewer' })).toHaveCSS('min-block-size', '44px');
+    await expect(leave).toHaveCSS('min-height', hasTouch ? '44px' : '32px');
     const playerCards = viewer.locator('.sb-viewer-players > .card');
     const [left, right] = await playerCards.evaluateAll((cards) => cards.map((card) => {
       const { x, y } = card.getBoundingClientRect();
@@ -725,6 +725,14 @@ async function checkReadOnlyReconnection({ page, browser }, portrait, landscape)
     }));
     expect(left.y).toBe(right.y);
     expect(right.x).toBeGreaterThan(left.x);
+    const timeline = viewer.getByRole('region', { name: 'Match timeline' });
+    if (!hasTouch) {
+      const header = viewer.getByRole('heading', { name: 'Match timeline' });
+      await expect(header).toBeInViewport({ ratio: 1 });
+      await expect(timeline).toBeInViewport({ ratio: 1 });
+      const playersBox = await viewer.locator('.sb-viewer-players').boundingBox();
+      expect((await header.boundingBox()).x).toBeGreaterThan(playersBox.x + playersBox.width);
+    }
     await expect(viewer.getByText('Marine · 4/6', { exact: true })).toBeVisible();
     primaryUnavailable = true;
     await viewerContext.setOffline(false);
@@ -738,25 +746,26 @@ async function checkReadOnlyReconnection({ page, browser }, portrait, landscape)
     await expect(viewer.locator('#sbMatchNow')).toContainText('2–0');
     expect(await viewer.evaluate(() => JSON.parse(localStorage.getItem('sctmg_scoreboard_v1') || '{}').p1?.vp ?? 0)).toBe(0);
     const score = page.getByRole('button', { name: 'Add a victory point for P2' });
-    for (let i = 0; i < 8; i++) await score.click();
-    await expect(viewer.locator('#sbMatchNow')).toContainText('2–8');
-    const timeline = viewer.getByRole('region', { name: 'Match timeline' });
+    const extraPoints = hasTouch ? 8 : 11;
+    for (let i = 0; i < extraPoints; i++) await score.click();
+    await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints}`);
     await timeline.focus();
     const anchor = await timeline.evaluate((el) => {
       el.scrollTop = 64;
       const top = el.getBoundingClientRect().top;
       const row = Array.from(el.children).find((item) => item.getBoundingClientRect().bottom > top);
-      return { event: row.dataset.event, offset: row.getBoundingClientRect().top - top };
+      return { event: row.dataset.event, offset: row.getBoundingClientRect().top - top, scrollTop: el.scrollTop };
     });
+    expect(anchor.scrollTop).toBeGreaterThan(0);
     await score.click();
-    await expect(viewer.locator('#sbMatchNow')).toContainText('2–9');
+    await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints + 1}`);
     await expect(timeline).toBeFocused();
     const newOffset = await timeline.evaluate((el, event) => {
       const row = Array.from(el.children).find((item) => item.dataset.event === event);
       return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
     }, anchor.event);
     expect(newOffset).toBeCloseTo(anchor.offset, 0);
-    expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBe(landscape.width);
+    expect(await viewer.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
   } finally {
     await viewerContext.close();
   }
@@ -896,6 +905,69 @@ test.describe('compact desktop layout and keyboard', () => {
     await expect(page.locator('#rrModels')).toHaveValue('6');
     await expect(hits).toHaveValue('4');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+  });
+
+  test('resumes a manual correction on a short laptop and saves only from the Save button', async ({ page, context }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').press('Enter');
+    const marine = page.locator('[data-sb-roster="p1"] .sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').press('Enter');
+    await marine.getByRole('button', { name: 'Resolve attack', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+    const button = (name) => dialog.getByRole('button', { name, exact: true });
+    const hits = dialog.getByLabel('Hits rolled', { exact: true });
+    const bypass = dialog.getByLabel('Hits that skip Armour', { exact: true });
+    const armour = dialog.getByLabel('Armour saves passed', { exact: true });
+    const save = button('Save correction');
+    await button('Enter hits and saves manually').press('Enter');
+    await hits.fill('4');
+    await hits.press('Enter');
+    await expect(bypass).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await button('Apply result to Live').press('Enter');
+    await expect(marine).toContainText('4/6');
+    await page.getByRole('button', { name: 'Timeline', exact: true }).press('Enter');
+    const correct = page.getByRole('button', { name: 'Correct attack', exact: true });
+    await correct.press('Enter');
+    await button('Edit recorded dice').press('Enter');
+    await expect(hits).toBeFocused();
+    await hits.fill('2');
+    await armour.fill('');
+    await expect(save).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(correct).toBeFocused();
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await correct.press('Enter');
+    await button('Resume correction').press('Enter');
+    await expect(hits).toBeFocused();
+    await expect(hits).toHaveValue('2');
+    await expect(armour).toHaveValue('');
+    await expect(save).toBeDisabled();
+    await expect(dialog.getByRole('status').filter({ hasText: 'armour saves passed' })).toContainText('Enter a whole number');
+    const preview = dialog.locator('.live-manual-review .live-match-preview');
+    expect((await preview.boundingBox()).x).toBeGreaterThan((await hits.boundingBox()).x);
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Enter');
+    await expect(bypass).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(armour).toBeFocused();
+    await armour.fill('0');
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByLabel('Evade saves passed', { exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByLabel('Damage per unsaved hit', { exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(save).toBeFocused();
+    await expect(marine).toContainText('4/6');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(correct).toBeFocused();
+    await expect(marine).toContainText('5/6');
+    await expect(page.locator('.sb-timeline-list')).toContainText('Corrected');
   });
 });
 

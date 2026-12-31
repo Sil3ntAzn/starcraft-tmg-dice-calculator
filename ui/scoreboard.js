@@ -802,29 +802,34 @@
         ${viewerReady ? '' : `<p class="card-body" data-sb-sync-status role="status">${esc(roomFeedback())}</p>`}
       </div>
       ${viewerReady ? matchNow(true) : ''}
-      ${viewerReady ? `<div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
-        const player = state[key];
-        return `<section class="card">
-          <div class="card-head"><h3 class="card-title">${key.toUpperCase()} · ${esc(player.name)}</h3></div>
-          <div class="card-body">
-            <p><strong>${player.vp} VP</strong> · Supply ${getTeamSupply(state, key)} · <span id="sbClock${key.toUpperCase()}">${formatClock(player.clockSec)}</span></p>
-            <ul class="sb-viewer-squads">${player.rosterUnits.filter((row) => row.status === 'deployed').map((row) =>
-              `<li>${esc(row.name)} · ${row.modelsAlive}/${row.modelsMax}${row.activatedFor === activationPhase() ? ' · Activated' : ''}</li>`).join('')}</ul>
+      ${viewerReady ? `
+        <div class="sb-viewer-layout">
+          <div class="sb-viewer-summary">
+            <div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
+              const player = state[key];
+              return `<section class="card">
+                <div class="card-head"><h3 class="card-title">${key.toUpperCase()} · ${esc(player.name)}</h3></div>
+                <div class="card-body">
+                  <p><strong>${player.vp} VP</strong> · Supply ${getTeamSupply(state, key)} · <span id="sbClock${key.toUpperCase()}">${formatClock(player.clockSec)}</span></p>
+                  <ul class="sb-viewer-squads">${player.rosterUnits.filter((row) => row.status === 'deployed').map((row) =>
+                    `<li>${esc(row.name)} · ${row.modelsAlive}/${row.modelsMax}${row.activatedFor === activationPhase() ? ' · Activated' : ''}</li>`).join('')}</ul>
+                </div>
+              </section>`;
+            }).join('')}</div>
+            <section class="card">
+              <div class="card-head"><h3 class="card-title">Objectives</h3></div>
+              <div class="card-body sb-viewer-markers">${state.markers.map((marker) => `<span>${esc(marker.label)} · ${esc(marker.owner)}</span>`).join('')}</div>
+            </section>
           </div>
-        </section>`;
-      }).join('')}</div>
-      <section class="card">
-        <div class="card-head"><h3 class="card-title">Objectives</h3></div>
-        <div class="card-body sb-viewer-markers">${state.markers.map((marker) => `<span>${esc(marker.label)} · ${esc(marker.owner)}</span>`).join('')}</div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h3 class="card-title" id="sbViewerTimelineHeading">Match timeline</h3></div>
-        <div class="card-body sb-timeline-list" id="sbViewerTimeline" role="region" aria-labelledby="sbViewerTimelineHeading" tabindex="0">
-          ${state.timeline.map((event) => `<div class="sb-tl-row" data-event="${esc(event.rollId || JSON.stringify([event.round, event.phase, event.score, event.text]))}">
-            <span>Rd ${event.round} · ${esc(event.score)}</span><span>${esc(event.text)}</span>
-          </div>`).join('')}
-        </div>
-      </section>` : ''}
+          <section class="card">
+            <div class="card-head"><h3 class="card-title" id="sbViewerTimelineHeading">Match timeline</h3></div>
+            <div class="card-body sb-timeline-list" id="sbViewerTimeline" role="region" aria-labelledby="sbViewerTimelineHeading" tabindex="0">
+              ${state.timeline.map((event) => `<div class="sb-tl-row" data-event="${esc(event.rollId || JSON.stringify([event.round, event.phase, event.score, event.text]))}">
+                <span>Rd ${event.round} · ${esc(event.score)}</span><span>${esc(event.text)}</span>
+              </div>`).join('')}
+            </div>
+          </section>
+        </div>` : ''}
     `;
   }
 

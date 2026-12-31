@@ -75,9 +75,9 @@
     }
   }
 
-  function showHeading() {
+  function focusStart(element = document.getElementById('liveAttackTitle')) {
     dialog.scrollTop = 0;
-    document.getElementById('liveAttackTitle').focus({ preventScroll: true });
+    element.focus({ preventScroll: true });
   }
 
   function defenderOptions(row) {
@@ -122,7 +122,7 @@
     });
     if (!form) {
       saveAttack(setup);
-      showHeading();
+      focusStart();
       return;
     }
     const fields = form.elements;
@@ -191,7 +191,7 @@
       showGuided(attack, target, attacker, setup, draft);
     });
     update();
-    showHeading();
+    focusStart();
   }
 
   function conditionText(row) {
@@ -268,7 +268,7 @@
       <form class="live-manual">
         <div class="live-manual-fields">
           <div class="live-manual-counts">
-            <label>Weapon name <input name="weapon" maxlength="80" value="${escape(saved.weapon || '')}"></label>
+            <label>Weapon name <input name="weapon" maxlength="80" enterkeyhint="next" value="${escape(saved.weapon || '')}"></label>
             ${attackers.length ? `<label>Attacking squad (optional) <select name="attackerKey"><option value="">No squad selected</option>
               ${attackers.map((row) => `<option value="${escape(squadKey(row))}" ${squadKey(row) === selected ? 'selected' : ''}>${escape(row.label)}</option>`).join('')}
             </select></label>` : ''}
@@ -276,7 +276,7 @@
           <div class="live-manual-counts">${manualCounts.map(([key, label, min, max]) => `<div>
             <label for="live-count-${key}">${label}</label>
             <div class="live-dice-stepper">
-              <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
+              <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" enterkeyhint="next" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
               <button type="button" class="btn" data-count="${key}" data-by="-1" aria-label="Decrease ${label.toLowerCase()}">−1</button>
               <button type="button" class="btn" data-count="${key}" data-by="1" aria-label="Increase ${label.toLowerCase()}">+1</button>
               ${min === 0 ? `<button type="button" class="btn" data-count="${key}" data-by="0" aria-label="Enter zero for ${label.toLowerCase()}">0</button>` : ''}
@@ -286,7 +286,7 @@
         <div class="live-manual-review">
           ${correction ? `<p class="muted">Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}</p>` : ''}
           <p class="live-match-preview" aria-live="polite"></p>
-          <p class="muted" data-manual-hint></p>
+          <p class="muted" data-manual-hint role="status"></p>
           <div class="inline-controls">
             <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
             ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
@@ -294,10 +294,10 @@
         </div>
       </form>`;
     const form = body.querySelector('form');
-    const read = () => ({
+    const read = (property = 'valueAsNumber') => ({
       weapon: form.elements.weapon.value.trim(),
       attackerKey: form.elements.attackerKey?.value || '',
-      ...Object.fromEntries(manualCounts.map(([key]) => [key, form.elements[key].valueAsNumber])),
+      ...Object.fromEntries(manualCounts.map(([key]) => [key, form.elements[key][property]])),
     });
     const preview = body.querySelector('.live-match-preview');
     let outcome;
@@ -305,17 +305,27 @@
     function update() {
       const counts = read();
       outcome = root.SCTMG_FAST_ROLLER.computePhysicalRollOutcome(unit(target.unitId), { ...target, ...counts });
-      message = counts.bypass > outcome.hits ? 'Hits that skip Armour cannot exceed total hits.'
+      const invalid = manualCounts.find(([key]) => !form.elements[key].validity.valid);
+      message = invalid ? `Enter a whole number from ${invalid[2]} to ${invalid[3]} for ${invalid[1].toLowerCase()}.`
+        : counts.bypass > outcome.hits ? 'Hits that skip Armour cannot exceed total hits.'
         : counts.armorSaved > outcome.armorPool ? `At most ${outcome.armorPool} Armour saves can pass.`
           : counts.evadeSaved > outcome.bypass + outcome.armorFailed ? 'Evade saves cannot exceed the hits remaining after Armour.' : '';
       const condition = outcome.modelsAfter ? conditionText({ ...outcome.nextState, shieldMax: target.shieldMax }) : 'Squad destroyed';
       preview.textContent = `${outcome.totalIncomingDmg} damage · ${outcome.kills} lost · ${outcome.modelsAfter} models remain · Supply ${outcome.supplyBefore} → ${outcome.supplyAfter} · ${condition}`;
       body.querySelector('[data-manual-hint]').textContent = message;
       form.querySelector('[type="submit"]').disabled = Boolean(message) || !form.checkValidity();
-      if (correction) saveCorrection(correction, { manual: counts });
-      else saveAttack({ ...setup, manual: { ...counts, open: true } });
+      const draft = read('value');
+      if (correction) saveCorrection(correction, { manual: draft });
+      else saveAttack({ ...setup, manual: { ...draft, open: true } });
     }
     form.addEventListener('input', update);
+    const fields = Array.from(form.querySelectorAll('input, select'));
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('input')) return;
+      event.preventDefault();
+      const next = fields[fields.indexOf(event.target) + 1];
+      (next || form.querySelector('button[type="submit"]:enabled, input:invalid'))?.focus();
+    });
     form.querySelectorAll('[data-count]').forEach((button) => button.addEventListener('click', () => {
       const control = form.elements[button.dataset.count];
       const change = Number(button.dataset.by);
@@ -338,10 +348,10 @@
         nextState: outcome.nextState }, correction?.entry.id || id), correction);
     });
     body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
-      refreshSetup(target, { ...setup, manual: { ...read(), open: false } });
+      refreshSetup(target, { ...setup, manual: { ...read('value'), open: false } });
     });
     update();
-    showHeading();
+    focusStart(correction && root.matchMedia('(pointer: fine)').matches ? form.elements.hits : undefined);
   }
 
   function open(target) {
@@ -390,7 +400,7 @@
       document.dispatchEvent(new Event('table-roll-recorded'));
       dialog.close();
     });
-    showHeading();
+    focusStart();
   }
 
   root.SCTMG_LIVE_ATTACK = { open, openCorrection };
