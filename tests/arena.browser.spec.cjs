@@ -397,6 +397,84 @@ test.describe('tablet and landscape touch layouts', () => {
     expect(map.height).toBeLessThanOrEqual(260);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
   });
+
+  test('keeps the Live result and its touch controls together when a tablet rotates', async ({ page }) => {
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').tap();
+    const roll = marine.getByRole('button', { name: 'Roll against squad' });
+    await expect(roll).toHaveCSS('min-height', '44px');
+    await roll.tap();
+    const hits = page.getByLabel('Hits rolled');
+    await hits.fill('4');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(hits).toHaveValue('4');
+    const apply = page.getByRole('button', { name: 'Apply result to Live' });
+    await expect(apply).toHaveCSS('min-height', '44px');
+    await apply.tap();
+    await expect(page.locator('#rrLiveOutcome')).toContainText('4 DMG');
+    await expect(page.locator('#rrLiveOutcome')).toContainText('2 Slain');
+    const undo = page.getByRole('button', { name: 'Undo this roll' });
+    const openHistory = page.getByRole('button', { name: 'Roll history', exact: true });
+    const openLive = page.getByRole('button', { name: 'View match in Live' });
+    for (const action of [undo, openHistory, openLive]) {
+      await expect(action).toHaveCSS('min-height', '44px');
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openHistory.tap();
+    await expect(page.locator('.table-roll-journal')).toHaveAttribute('open', '');
+    await expect(page.getByRole('region', { name: 'Recorded tabletop rolls' })).toContainText('4 damage · 2 lost');
+    await page.getByRole('button', { name: 'Undo last tabletop roll' }).tap();
+    await expect(page.locator('.table-roll-journal')).toContainText('Undone');
+    await expect(hits).toHaveValue('4');
+    await expect(page.locator('#rrModels')).toHaveValue('6');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
+  });
+
+  test('keeps Live apply above landscape navigation and undo outside the scrolling history', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').tap();
+    await marine.getByRole('button', { name: 'Roll against squad' }).tap();
+    await expect(page.locator('#toast')).toHaveCSS('top', '8px');
+    const hits = page.getByLabel('Hits rolled');
+    const armour = page.getByLabel('Armour Saves Passed', { exact: true });
+    const apply = page.getByRole('button', { name: 'Apply result to Live' });
+    for (let i = 0; i < 3; i++) {
+      await hits.fill('1');
+      await armour.fill('1');
+      await apply.tap();
+    }
+    await hits.fill('4');
+    await apply.tap();
+    const nav = await page.locator('.mobile-bottom-nav').boundingBox();
+    const result = await page.locator('#rrResultPanel').boundingBox();
+    expect(result.y).toBeGreaterThanOrEqual(0);
+    expect(result.y + result.height).toBeLessThanOrEqual(nav.y);
+    await expect(page.locator('#rrLiveOutcome')).toContainText('4 DMG');
+    await expect(page.locator('#rrLiveOutcome')).toContainText('2 Slain');
+    await page.getByRole('button', { name: 'Roll history', exact: true }).tap();
+    const history = page.getByRole('region', { name: 'Recorded tabletop rolls' });
+    const undo = page.getByRole('button', { name: 'Undo last tabletop roll' });
+    const before = await undo.boundingBox();
+    expect(before.height).toBeGreaterThanOrEqual(44);
+    expect(before.y + before.height).toBeLessThanOrEqual(nav.y);
+    const scroll = await history.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
+    expect(scroll).toBeGreaterThan(0);
+    expect((await undo.boundingBox()).y).toBeCloseTo(before.y, 0);
+    await undo.tap();
+    await expect(history.locator('article').first()).toContainText('Undone');
+    await expect(page.locator('#rrModels')).toHaveValue('6');
+    await expect(hits).toHaveValue('4');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(667);
+  });
 });
 
 test.describe('compact desktop layout and keyboard', () => {

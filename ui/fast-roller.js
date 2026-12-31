@@ -156,10 +156,13 @@
     };
   }
 
-  function renderShieldOutcome(out) {
-    if (!out.shieldMax) return '';
-    const shielded = out.nextState.shielded;
-    const value = shielded ? `${out.shieldAfter}/${out.shieldMax} shield HP` : (out.shieldBroken ? 'Broken' : 'Unshielded');
+  function renderShieldOutcome(out, recorded) {
+    const shieldMax = recorded?.after.shieldMax ?? out.shieldMax;
+    if (!shieldMax) return '';
+    const shielded = recorded?.after.shielded ?? out.nextState.shielded;
+    const remaining = recorded?.after.shield ?? out.shieldAfter;
+    const broken = recorded ? recorded.before.shielded && !shielded : out.shieldBroken;
+    const value = shielded ? `${remaining}/${shieldMax} shield HP` : (broken ? 'Broken' : 'Unshielded');
     const description = shielded ? 'Shielded status still applies' : 'Shielded status inactive';
     return `<div class="kpi-tile">
       <span>Plasma Shields</span>
@@ -209,25 +212,34 @@
     if (unit) loadPhysicalDefender(unit, target.modelsAlive, { ...target, liveTarget: target }, keepRoll);
   }
 
-  function renderRealRollOutcome(out) {
+  function renderRealRollOutcome(out, recorded) {
+    const damage = recorded?.damage ?? out.totalIncomingDmg;
+    const kills = recorded?.kills ?? out.kills;
+    const modelsBefore = recorded?.before.modelsAlive ?? out.modelsBefore;
+    const modelsAfter = recorded?.after.modelsAlive ?? out.modelsAfter;
+    const wiped = modelsBefore > 0 && modelsAfter === 0;
+    const marker = recorded?.after.hull ?? out.damageMarkerAfter;
+    const supplyBefore = recorded?.supplyBefore ?? out.supplyBefore;
+    const supplyAfter = recorded?.supplyAfter ?? out.supplyAfter;
+    const supplyLost = supplyBefore - supplyAfter;
     return `
-      <div class="kpi-strip" style="margin-top:10px;">
+      <div class="kpi-strip physical-roll-kpis">
         <div class="kpi-tile">
           <span>Unsaved Damage</span>
-          <strong>${out.totalIncomingDmg} DMG</strong>
-          <small>${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}</small>
+          <strong>${damage} DMG</strong>
+          <small>${recorded ? esc(recorded.weapon) : `${out.armorPool} Armour pool · ${out.unsavedDice} unsaved × ${state.rrDmgPerHit}`}</small>
         </div>
         <div class="kpi-tile">
           <span>Casualties</span>
-          <strong class="${out.wiped ? 'txt-danger' : ''}">${out.kills} Slain ${out.wiped ? '(WIPED!)' : ''}</strong>
-          <small>${out.modelsAfter}/${out.modelsBefore} models remain${out.damageMarkerAfter > 0 ? ` · ${out.damageMarkerAfter} Dmg marker` : ''}</small>
+          <strong class="${wiped ? 'txt-danger' : ''}">${kills} Slain ${wiped ? '(WIPED!)' : ''}</strong>
+          <small>${modelsAfter}/${modelsBefore} models remain${marker > 0 ? ` · ${marker} ${recorded ? 'hull damage' : 'Dmg marker'}` : ''}</small>
         </div>
         <div class="kpi-tile">
           <span>Dynamic Supply</span>
-          <strong>${out.supplyBefore} → ${out.supplyAfter} Sup</strong>
-          <small>${out.supplyLost > 0 ? `-${out.supplyLost} Supply eroded!` : 'No Supply drop'}</small>
+          <strong>${supplyBefore} → ${supplyAfter} Sup</strong>
+          <small>${supplyLost > 0 ? `-${supplyLost} Supply eroded!` : 'No Supply drop'}</small>
         </div>
-        ${renderShieldOutcome(out)}
+        ${renderShieldOutcome(out, recorded)}
       </div>`;
   }
 
@@ -417,13 +429,16 @@
                 <label>Evade Saves Passed<input type="number" inputmode="numeric" id="rrEvaSaved" class="input-sm" min="0" max="120" value="${state.rrEvadeSaved}" /></label>
                 <label>Damage per unsaved hit<input type="number" inputmode="numeric" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
               </div>
-              <div id="rrLiveOutcome">${renderRealRollOutcome(out)}</div>
-              <p id="rrRollNotice" role="status" tabindex="-1" class="muted" ${invalidRoll(out) || recorded ? '' : 'hidden'}>${esc(invalidRoll(out) || (recorded ? (recorded.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.') : ''))}</p>
-              <div class="manual-roll-actions">
-                ${target ? '<button type="button" id="btnRrRefreshTarget" class="btn btn-sm">Refresh Live squad</button>' : ''}
-                <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary" ${canApplyRealRoll(out) ? '' : 'hidden'}>${target ? 'Apply result to Live' : 'Apply result to squad'}</button>
-                ${recorded ? '<button type="button" id="btnRrUndoRecorded" class="btn btn-sm">Undo this roll</button>' : ''}
-                ${recorded?.live ? '<button type="button" id="btnRrOpenLive" class="btn btn-sm">View match in Live</button>' : ''}
+              <div class="manual-roll-result" id="rrResultPanel">
+                <div id="rrLiveOutcome">${renderRealRollOutcome(out, recorded)}</div>
+                <p id="rrRollNotice" role="status" tabindex="-1" ${invalidRoll(out) || recorded ? '' : 'hidden'}>${esc(invalidRoll(out) || (recorded ? (recorded.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.') : ''))}</p>
+                <div class="manual-roll-actions">
+                  <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary" ${canApplyRealRoll(out) ? '' : 'hidden'}>${target ? 'Apply result to Live' : 'Apply result to squad'}</button>
+                  ${recorded ? '<button type="button" id="btnRrUndoRecorded" class="btn btn-sm">Undo this roll</button>' : ''}
+                  ${recorded?.live ? '<button type="button" id="btnRrOpenLive" class="btn btn-sm">View match in Live</button>' : ''}
+                  ${recorded ? '<button type="button" id="btnRrOpenHistory" class="btn btn-sm">Roll history</button>' : ''}
+                  ${target ? `<button type="button" id="btnRrRefreshTarget" class="btn btn-sm" ${recorded ? 'hidden' : ''}>Refresh Live squad</button>` : ''}
+                </div>
               </div>
             </div>
           </div>` : '';
@@ -533,13 +548,19 @@
       if (!el) return;
       el.textContent = message;
       el.hidden = !message;
-      if (message && focus) el.focus();
+      if (message && focus) {
+        el.focus({ preventScroll: true });
+        el.closest('.manual-roll-result')?.scrollIntoView({ block: 'center' });
+      }
     };
     const saveRollEdit = () => {
       state.rrDraftId ||= log().newId();
       state.rrSourceRollId = null;
       container.querySelector('#btnRrUndoRecorded')?.remove();
       container.querySelector('#btnRrOpenLive')?.remove();
+      container.querySelector('#btnRrOpenHistory')?.remove();
+      const refresh = container.querySelector('#btnRrRefreshTarget');
+      if (refresh) refresh.hidden = false;
       saveManual();
     };
     const updateRealRollLive = () => {
@@ -594,8 +615,7 @@
     });
     container.querySelector('#rrWeapon')?.addEventListener('input', (event) => {
       state.rrWeapon = event.target.value;
-      showRollNotice('');
-      saveRollEdit();
+      updateRealRollLive();
     });
     bindRrNum('rrModels', 'rrModelsAlive', 0, Number(container.querySelector('#rrModels')?.max) || 36);
     bindRrNum('rrPrevDmg', 'rrDamageMarker', 0, 40);
@@ -615,6 +635,9 @@
     });
     container.querySelector('#btnRrOpenLive')?.addEventListener('click', () => {
       document.dispatchEvent(new Event('table-roll-open-live'));
+    });
+    container.querySelector('#btnRrOpenHistory')?.addEventListener('click', () => {
+      document.dispatchEvent(new Event('table-roll-open-history'));
     });
   }
 

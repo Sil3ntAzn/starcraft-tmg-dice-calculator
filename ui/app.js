@@ -415,11 +415,11 @@
     log.render(document.getElementById('tableRollJournal'), {
       activeGuided: () => Boolean(guidedTableRoll),
       resume: (draft, trigger) => startGuidedAttack(draft.attack, trigger, draft),
-      undo: (entry) => undoTabletopRoll(entry.id),
+      undo: (entry) => undoTabletopRoll(entry.id, { fromHistory: true }),
     });
   }
 
-  function undoTabletopRoll(id) {
+  function undoTabletopRoll(id, { fromHistory = false } = {}) {
     const log = root.SCTMG_TABLE_ROLL_LOG;
     const { entries, draft } = log.read();
     const entry = entries.find((row) => !row.undone);
@@ -433,13 +433,16 @@
     }
     log.markUndone(id);
     const restored = root.SCTMG_FAST_ROLLER.restoreUndo(entry);
-    if (entry.guided && (!draft || draft.appliedId === id)) {
+    const returnToGuide = entry.guided && (!draft || draft.appliedId === id);
+    if (returnToGuide) {
       startGuidedAttack(entry.guided.attack, null, { ...entry.guided, rollId: log.newId() });
-    } else if (!guidedTableRoll && restored) {
+    } else if (!guidedTableRoll && restored && !fromHistory) {
       document.getElementById('physicalRollHelperHeading')?.focus();
     }
     renderTableRollJournal();
-    if (!restored && !entry.guided) document.querySelector('.table-roll-journal summary')?.focus({ preventScroll: true });
+    if (!returnToGuide && (fromHistory || !restored)) {
+      document.querySelector('.table-roll-journal summary')?.focus({ preventScroll: true });
+    }
     toast(restored || entry.guided ? 'Tabletop roll undone.' : 'Roll undone. Your current dice are still entered.');
     return '';
   }
@@ -3322,6 +3325,15 @@
       switchView('scoreboard');
       root.SCTMG_SCOREBOARD.openSubTab('match');
       document.querySelector('#scoreboardRoot [data-sb-tab="match"]')?.focus();
+    });
+    document.addEventListener('table-roll-open-history', () => {
+      if (appState.view !== 'table') switchView('table');
+      const history = document.querySelector('.table-roll-journal');
+      if (!history) return;
+      history.open = true;
+      const summary = history.querySelector('summary');
+      summary.focus({ preventScroll: true });
+      history.scrollIntoView({ block: 'start' });
     });
     const consoleMenus = [...document.querySelectorAll('.console-menu')];
     document.addEventListener('click', (event) => {

@@ -92,13 +92,15 @@
     details.className = 'card table-roll-journal';
     details.innerHTML = '<summary>Tabletop roll history (' + entries.length + ')</summary><div class="card-body"></div>';
     const body = details.querySelector('.card-body');
-    body.innerHTML = (latest ? '<button type="button" class="btn btn-sm" data-undo-table-roll>Undo last tabletop roll</button><p class="muted" role="status" hidden></p>' : '')
+    body.innerHTML = (latest ? '<div class="table-roll-history-actions"><button type="button" class="btn btn-sm" data-undo-table-roll>Undo last tabletop roll</button><p role="status" tabindex="-1" hidden></p></div>' : '')
+      + '<div class="table-roll-entries" tabindex="0" role="region" aria-label="Recorded tabletop rolls">'
       + entries.map((entry) => '<article><h4>' + esc(entry.weapon) + ' → ' + esc(entry.defender)
         + (entry.undone ? ' · Undone' : (entry.live ? ' · Live' : '')) + '</h4>'
         + '<p>' + esc(entry.attacker ? entry.attacker + ' · ' : '') + esc(entry.damage) + ' damage · ' + esc(entry.kills)
         + ' lost · Supply ' + esc(entry.supplyBefore) + ' → ' + esc(entry.supplyAfter) + '</p>'
-        + '<p class="muted">Before ' + esc(describeCondition(entry.before)) + '<br>After ' + esc(describeCondition(entry.after)) + '</p>'
-        + '<p class="muted">' + esc(entry.counts) + '</p></article>').join('');
+        + '<dl class="table-roll-conditions"><div><dt>Before</dt><dd>' + esc(describeCondition(entry.before)) + '</dd></div>'
+        + '<div><dt>After</dt><dd>' + esc(describeCondition(entry.after)) + '</dd></div></dl>'
+        + '<p class="muted">' + esc(entry.counts) + '</p></article>').join('') + '</div>';
 
     if (draft && !active) {
       const resume = document.createElement('button');
@@ -119,12 +121,13 @@
         let notice = host.querySelector('.table-roll-journal [role="status"]');
         if (!notice) {
           notice = document.createElement('p');
-          notice.className = 'muted';
           notice.setAttribute('role', 'status');
           host.appendChild(notice);
         }
         notice.textContent = error;
         notice.hidden = false;
+        notice.tabIndex = -1;
+        notice.focus({ preventScroll: true });
       });
       host.appendChild(details);
     }

@@ -70,12 +70,34 @@
 #guidedInputHint { margin: 6px 0 0; font-size: 13px; }
 #guidedOutcome { margin: 7px 0 0; padding: 7px 9px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
 #guidedOutcome p { margin: 3px 0; }
-.manual-roll-actions button { margin-top: 10px; }
+.manual-roll-result { margin-top: 10px; }
+#rrLiveOutcome .physical-roll-kpis { margin: 0 0 8px; }
+.physical-roll-kpis .kpi-tile { min-width: 0; overflow-wrap: anywhere; }
+.manual-roll-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.manual-roll-actions .btn { justify-content: center; white-space: normal; }
+#rrRollNotice {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: 4px;
+  background: var(--bg-elev);
+  color: var(--text);
+}
 #tableRollJournal { margin-top: 10px; }
+#tableRollJournal:empty { display: none; }
 .table-roll-journal summary { cursor: pointer; padding: 10px 14px; color: var(--primary); font-weight: 700; }
-.table-roll-journal > .card-body { max-height: min(50dvh, 420px); overflow-y: auto; }
-.table-roll-journal article { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.table-roll-journal { scroll-margin-block-start: 8px; }
+.table-roll-journal > .card-body { padding-block-start: 0; }
+.table-roll-history-actions { padding-block-end: 8px; }
+.table-roll-history-actions p { margin: 6px 0 0; }
+.table-roll-entries { max-block-size: min(53dvh, 420px); overflow-y: auto; scrollbar-gutter: stable; }
+.table-roll-entries:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.table-roll-journal article { padding: 8px; border-block-start: 1px solid var(--border); }
 .table-roll-journal article h4, .table-roll-journal article p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.table-roll-conditions { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 4px 0; }
+.table-roll-conditions > div { display: flex; flex: 1 1 210px; gap: 6px; min-width: 0; }
+.table-roll-conditions dt { font-weight: 700; }
+.table-roll-conditions dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 #btnResumeTableRoll { max-width: 100%; margin-bottom: 8px; white-space: normal; }
 #openingComparisonResult { margin-top: 12px; }
 #openingComparisonModal label[hidden], #rrRollNotice[hidden] { display: none; }
@@ -83,7 +105,6 @@
 .roll-drill-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .roll-drill-counts label { display: grid; gap: 4px; flex: 1 1 140px; }
 .roll-drill-counts label small { color: var(--muted); }
-#rrRollNotice { scroll-margin-block: 90px; }
 
 .unit-inspect-dialog {
   width: min(620px, calc(100% - 24px));
@@ -128,8 +149,34 @@
     font-size: 16px;
     min-height: 44px;
   }
-  .manual-roll-actions button { width: 100%; min-height: 44px; }
   .opening-attack-actions .btn, #openingComparisonBody .btn, .roll-drill .btn,
   .table-roll-journal summary, .table-roll-journal .btn, #btnResumeTableRoll { min-height: 44px; }
   .inspect-portrait img, .inspect-modes img { height: 135px; }
+}
+
+@media (max-width: 480px) {
+  .manual-roll-actions .btn { flex-basis: 100%; min-height: 44px; }
+}
+
+@media screen and (any-pointer: coarse), screen and (max-width: 720px) {
+  html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast {
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+    max-width: min(370px, calc(100% - 24px));
+    border-radius: 10px;
+    transform: translateY(-12px);
+  }
+  html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { transform: none; }
+}
+
+@media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) {
+  .manual-roll-result { scroll-margin-block-start: 52px; }
+  #rrLiveOutcome .physical-roll-kpis {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .physical-roll-kpis .kpi-tile { padding: 6px 8px; }
+  .physical-roll-kpis .kpi-tile strong { font-size: 17px; }
+  .table-roll-entries { max-block-size: clamp(95px, calc(100dvh - 186px), 240px); }
 }
