@@ -84,6 +84,9 @@
       dialog = document.getElementById('liveAttackDialog');
       body = dialog.querySelector('#liveAttackBody');
       notice = dialog.querySelector('#liveAttackNotice');
+      root.addEventListener('resize', () => {
+        if (dialog.open) root.requestAnimationFrame(revealGuidedStep);
+      });
       dialog.querySelector('[data-close-live-attack]').addEventListener('click', () => dialog.close());
       dialog.addEventListener('close', () => {
         if (dialog.open) return;
@@ -112,6 +115,26 @@
   function focusStart(element = document.getElementById('liveAttackTitle')) {
     dialog.scrollTop = 0;
     element.focus({ preventScroll: true });
+  }
+
+  function revealGuidedStep() {
+    if (!dialog.open) return;
+    const step = body.querySelector('[data-roll-stage]:not([hidden])');
+    if (!step) return;
+    const visibleTop = dialog.firstElementChild.getBoundingClientRect().bottom + 8;
+    const visibleBottom = dialog.getBoundingClientRect().bottom - 8;
+    const stepOffset = step.getBoundingClientRect().top - visibleTop;
+    const actionOffset = body.querySelector('.guided-actions').getBoundingClientRect().bottom - visibleBottom;
+    // On short screens, keep the dice and action visible even if the prompt needs to scroll.
+    const firstControl = actionOffset > stepOffset ? step.querySelector('.guided-count') : null;
+    const firstOffset = firstControl ? firstControl.getBoundingClientRect().top - visibleTop : stepOffset;
+    let offset = firstOffset < 0 ? firstOffset : Math.max(0, Math.min(firstOffset, actionOffset));
+    const input = step.querySelector('input:focus');
+    if (input) {
+      const { top, bottom } = input.getBoundingClientRect();
+      offset = Math.max(bottom - visibleBottom, Math.min(offset, top - visibleTop));
+    }
+    dialog.scrollTop += offset;
   }
 
   function defenderOptions(row) {
@@ -315,8 +338,14 @@
       },
     }, saved);
     dialog.scrollTop = 0;
-    if (saved?.trail?.length > 1) focusStage();
-    else body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
+    if (saved?.trail?.length > 1) {
+      focusStage();
+    } else {
+      body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
+    }
+    if (saved?.trail?.length > 1 || root.matchMedia('(orientation: landscape) and (max-height: 540px)').matches) {
+      revealGuidedStep();
+    }
   }
 
   const manualCounts = [

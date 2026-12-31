@@ -331,6 +331,15 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
 
 @media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) {
   .live-attack-dialog[open] { --live-attack-height: calc(100dvh - 14px); }
+  .live-attack-dialog .guided-attack-counts > * { flex: 1 1 210px; }
+  .live-attack-dialog .guided-actions .guided-primary { width: auto; }
+  .sb-spectator .sb-viewer-overview:has(.sb-latest-attack) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 0 8px;
+  }
+  .sb-viewer-overview:has(.sb-latest-attack) > .sb-match-now { position: static; }
   .sb-players-grid.sb-viewer-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manual-roll-result { scroll-margin-block-start: 52px; }
   #rrLiveOutcome .physical-roll-kpis {
@@ -342,4 +351,9 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   .physical-roll-kpis .kpi-tile { padding: 6px 8px; }
   .physical-roll-kpis .kpi-tile strong { font-size: 17px; }
   .table-roll-entries { max-block-size: clamp(95px, calc(100dvh - 186px), 240px); }
+}
+
+@media screen and (min-width: 520px) and (max-width: 720px) and (orientation: landscape) and (max-height: 540px),
+       screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse) {
+  html[data-app-view="scoreboard"]:has(.sb-spectator) .app-shell > .top-bar { display: none; }
 }
