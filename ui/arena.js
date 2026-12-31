@@ -1,7 +1,7 @@
 /**
  * StarCraft TMG — 60 FPS HD-2D Koprulu Battlefield Arena + Segmented HP/Shield/Supply HUD + Three-Pool Dice Console
  * Features:
- *   - Renders all 60 bespoke hand-inked transparent 256px HD-2D PNG sprites (zero duplicates, auto Siege Mode swap!)
+ *   - Renders 256px transparent HD-2D sprites with visual swaps for Siege Mode and Winged Speedling
  *   - Accurate 32mm-scale miniature sizing (`heightMm`) & proportional official base rings (`32mm` -> `150mm` / `40x100mm Oval`)
  *   - 12 Weapon & Ability-Matched Combat Animations:
  *       Gauss Bursts, Perdition Flamethrower Cone, Siege/Bile Blast Artillery + Crater Shockwave,
@@ -1589,6 +1589,7 @@
       const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
       const sprPath = (photoCache[u.id] && photoCache[u.id].src) || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
+      const variantLabel = root.SCTMG_MODELS?.getModelMeta(u, opts).variantLabel;
       const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
       const safeName = escHtml(u.name);
 
@@ -1601,6 +1602,7 @@
                 <div class="hud-title-cluster">
                   <span class="hud-side-tag">${sideLabel}</span>
                   <strong class="hud-unit-name">${safeName}</strong>
+                  ${variantLabel ? `<span class="tag-pill">${escHtml(variantLabel)}</span>` : ''}
                   <span class="faction-pill faction-${u.faction.toLowerCase()}">${escHtml(u.faction)}</span>
                   <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${escHtml(baseStr)}</span>
                 </div>

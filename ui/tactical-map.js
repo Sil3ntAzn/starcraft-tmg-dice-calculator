@@ -438,8 +438,10 @@
             mapSpriteCache.set(p.unitId, img);
           }
           if (img.complete && img.naturalWidth > 0) {
-            const sh = Math.max(24, rPx * 1.9);
-            const sw = Math.min(sh * 1.4, sh * (img.naturalWidth / Math.max(1, img.naturalHeight)));
+            const maxHeight = Math.max(24, rPx * 1.9);
+            const fit = Math.min(maxHeight / img.naturalHeight, maxHeight * 1.4 / img.naturalWidth);
+            const sw = img.naturalWidth * fit;
+            const sh = img.naturalHeight * fit;
             c.drawImage(img, -sw * 0.5, -sh * 0.65, sw, sh);
           }
         }

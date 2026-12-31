@@ -2,8 +2,12 @@
  * StarCraft TMG — Offline-First Progressive Web App Service Worker
  * Network-First for core app & data files so real-time updates apply immediately while staying 100% offline-capable.
  */
-const CACHE_NAME = 'sctmg-arena-v532-20261230';
+importScripts('./data/sc-unit-models.js');
+
+const CACHE_NAME = 'sctmg-arena-v533';
 const SPRITE_CACHE_NAME = 'sctmg-sprites-v340';
+const SPRITE_ASSETS = Object.keys(self.SCTMG_MODELS.MODEL_META)
+  .map((id) => self.SCTMG_MODELS.getSpritePath(id));
 
 const CORE_ASSETS = [
   './',
@@ -38,19 +42,22 @@ const CORE_ASSETS = [
   './ui/app.js'
 ];
 
+async function cacheRoster() {
+  const cache = await caches.open(SPRITE_CACHE_NAME);
+  const cached = await Promise.all(SPRITE_ASSETS.map((url) => cache.match(url)));
+  const missing = SPRITE_ASSETS.filter((_, i) => !cached[i]);
+  if (missing.length) await cache.addAll(missing);
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+  const cacheCore = caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS));
+  event.waitUntil(Promise.all([cacheCore, cacheRoster().catch(() => {})]).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== SPRITE_CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('sctmg-arena-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

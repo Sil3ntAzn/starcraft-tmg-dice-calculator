@@ -1,6 +1,6 @@
 /**
  * StarCraft: Tabletop Miniatures Game — HD-2D Bespoke Miniature Sprite, Base Size & Scale Registry
- * Maps all 59 official units (+ Deployed Siege Tank Siege Mode = 60 unique sprites, 0 duplicates!)
+ * Maps the 59 roster units and two visual variants
  * to transparent 256px-tall hand-inked HD-2D RGBA sprites (`assets/sprites/<id>.png`),
  * official Archon Studio base sizes (`baseMm`, `baseWidthMm`), and 32mm tabletop heights (`heightMm`).
  */
@@ -20,13 +20,13 @@
     nova_stealth_mode: { sprite: 'assets/sprites/nova_stealth_mode.png', heightMm: 38, baseMm: '40mm', baseWidthMm: 40 },
     marine: { sprite: 'assets/sprites/marine.png', heightMm: 35, baseMm: '32mm', baseWidthMm: 32 },
     raynor_s_raider__marine_: { sprite: 'assets/sprites/raynor_s_raider__marine_.png', heightMm: 36, baseMm: '32mm', baseWidthMm: 32 },
-    firebat: { sprite: 'assets/sprites/firebat.png', heightMm: 41, baseMm: '50mm', baseWidthMm: 50 },
+    firebat: { sprite: 'assets/sprites/firebat.png', heightMm: 41, baseMm: '40mm', baseWidthMm: 40 },
     marauder: { sprite: 'assets/sprites/marauder.png', heightMm: 44, baseMm: '50mm', baseWidthMm: 50 },
     spec_ops_marauder__marauder_: { sprite: 'assets/sprites/spec_ops_marauder__marauder_.png', heightMm: 44, baseMm: '50mm', baseWidthMm: 50 },
     medic: { sprite: 'assets/sprites/medic.png', heightMm: 35, baseMm: '32mm', baseWidthMm: 32 },
     goliath: { sprite: 'assets/sprites/goliath.png', heightMm: 64, baseMm: '80mm', baseWidthMm: 80 },
     siege_tank: { sprite: 'assets/sprites/siege_tank.png', heightMm: 62, baseMm: '150mm', baseWidthMm: 150 },
-    siege_tank_siege_mode: { sprite: 'assets/sprites/siege_tank_siege_mode.png', heightMm: 70, baseMm: '150mm', baseWidthMm: 150 },
+    siege_tank_siege_mode: { sprite: 'assets/sprites/siege_tank_siege_mode.png', heightMm: 70, baseMm: '150mm', baseWidthMm: 150, variantLabel: 'Siege Mode' },
     raven: { sprite: 'assets/sprites/raven.png', heightMm: 54, baseMm: '50mm Flight', baseWidthMm: 50, flying: true },
     auto_turret: { sprite: 'assets/sprites/auto_turret.png', heightMm: 34, baseMm: '32mm', baseWidthMm: 32 },
     point_defense_drone: { sprite: 'assets/sprites/point_defense_drone.png', heightMm: 30, baseMm: '25mm Flight', baseWidthMm: 25, flying: true },
@@ -60,12 +60,12 @@
     stukov: { sprite: 'assets/sprites/stukov.png', heightMm: 44, baseMm: '40mm', baseWidthMm: 40 },
     zagara: { sprite: 'assets/sprites/zagara.png', heightMm: 58, baseMm: '80mm', baseWidthMm: 80 },
     queen: { sprite: 'assets/sprites/queen.png', heightMm: 58, baseMm: '80mm', baseWidthMm: 80 },
-    defiler: { sprite: 'assets/sprites/defiler.png', heightMm: 44, baseMm: '50mm', baseWidthMm: 50 },
+    defiler: { sprite: 'assets/sprites/defiler.png', heightMm: 44, baseMm: '40mm', baseWidthMm: 40 },
     hydralisk: { sprite: 'assets/sprites/hydralisk.png', heightMm: 50, baseMm: '40×100mm Oval', baseWidthMm: 75 },
     omega_worm: { sprite: 'assets/sprites/omega_worm.png', heightMm: 74, baseMm: '80mm', baseWidthMm: 80 },
     bile_launcher: { sprite: 'assets/sprites/bile_launcher.png', heightMm: 58, baseMm: '80mm', baseWidthMm: 80 },
     zergling: { sprite: 'assets/sprites/zergling.png', heightMm: 25, baseMm: '32mm', baseWidthMm: 32 },
-    zergling_speedling: { sprite: 'assets/sprites/zergling_speedling.png', heightMm: 27, baseMm: '32mm', baseWidthMm: 32 },
+    zergling_speedling: { sprite: 'assets/sprites/zergling_speedling.png', heightMm: 27, baseMm: '32mm', baseWidthMm: 32, variantLabel: 'Winged Speedling' },
     swarmling__zergling_: { sprite: 'assets/sprites/swarmling__zergling_.png', heightMm: 23, baseMm: '32mm', baseWidthMm: 32 },
     raptor__zergling_: { sprite: 'assets/sprites/raptor__zergling_.png', heightMm: 28, baseMm: '32mm', baseWidthMm: 32 },
     kerrigan_swarm_raptor__zergling_: { sprite: 'assets/sprites/kerrigan_swarm_raptor__zergling_.png', heightMm: 30, baseMm: '32mm', baseWidthMm: 32 },
@@ -82,37 +82,26 @@
     infested_missile_turret: { sprite: 'assets/sprites/infested_missile_turret.png', heightMm: 50, baseMm: '50mm', baseWidthMm: 50 },
   };
 
+  const INFESTED_SIEGE_MODE = { ...MODEL_META.infested_siege_tank, variantLabel: 'Siege Mode' };
+
   function getModelMeta(unitOrId, opts) {
     const id = typeof unitOrId === 'string' ? unitOrId : (unitOrId && unitOrId.id);
-    if (id === 'siege_tank' && opts && opts.siegeMode) {
-      return MODEL_META.siege_tank_siege_mode;
+    if (opts && opts.siegeMode) {
+      if (id === 'siege_tank') return MODEL_META.siege_tank_siege_mode;
+      if (id === 'infested_siege_tank') return INFESTED_SIEGE_MODE;
     }
-    if (id === 'zergling' && opts) {
-      const upgs = Array.isArray(opts.upgrades) ? opts.upgrades : [];
-      const hasBoost = Boolean(opts.metabolicBoost)
-        || upgs.some((u) => /metabolic|speedling|adrenal/i.test(String(u || '')));
-      if (hasBoost && MODEL_META.zergling_speedling) {
-        return MODEL_META.zergling_speedling;
-      }
-    }
-    if (MODEL_META[id]) return MODEL_META[id];
+    if (id === 'zergling' && opts && opts.metabolicBoost) return MODEL_META.zergling_speedling;
+    if (Object.hasOwn(MODEL_META, id)) return MODEL_META[id];
 
-    // Future-proof smart fallback for brand-new units auto-synced from sc.starcraft-tmg.com!
+    // Newly synced units can have stats before their own art is available.
     const uObj = typeof unitOrId === 'object' ? unitOrId : null;
-    const fac = String((uObj && uObj.faction) || 'Terran').toLowerCase();
     const role = String((uObj && uObj.unitType) || 'Core').toLowerCase();
     const sz = Number(uObj && uObj.stats && uObj.stats.size) || 2;
     const isFly = Boolean(uObj && (uObj.tags || []).some((t) => /flying/i.test(String(t))));
     const baseWidthMm = sz >= 5 ? 150 : (sz === 4 ? 100 : (sz === 3 ? 80 : (role === 'hero' ? 40 : (sz <= 1 ? 32 : 40))));
     const baseMm = isFly ? `${baseWidthMm}mm Flight` : `${baseWidthMm}mm`;
-    const fallbackId = fac === 'zerg'
-      ? (role === 'hero' ? 'kerrigan' : (sz >= 3 ? 'ravager' : 'hydralisk'))
-      : (fac === 'protoss'
-        ? (role === 'hero' ? 'artanis' : (sz >= 3 ? 'immortal' : 'zealot'))
-        : (isFly ? 'raven' : (role === 'hero' ? 'jim_raynor' : (sz >= 3 ? 'goliath' : 'marine'))));
-    const fb = MODEL_META[fallbackId] || MODEL_META.marine;
     return {
-      sprite: fb.sprite,
+      sprite: null,
       heightMm: Math.max(24, Math.min(72, 22 + sz * 12)),
       baseMm,
       baseWidthMm,

@@ -634,9 +634,9 @@
 
       const img = getSpriteImg(sq.unitId, sq.siegeMode);
       if (img && img.complete && img.naturalWidth > 0) {
-        const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        const h = 34;
-        const w = Math.min(44, h * aspect);
+        const fit = Math.min(34 / img.naturalHeight, 44 / img.naturalWidth);
+        const w = img.naturalWidth * fit;
+        const h = img.naturalHeight * fit;
         c.drawImage(img, pt.x - w * 0.5, pt.y - h * 0.55, w, h);
       }
 

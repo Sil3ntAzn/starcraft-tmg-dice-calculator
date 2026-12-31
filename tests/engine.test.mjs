@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -309,8 +308,7 @@ test('Offline ISO QR Code generator renders valid SVG matrix', () => {
   assert.ok(svg.startsWith('<svg') && svg.includes('<rect') && svg.endsWith('</svg>'));
 });
 
-test('All registered HD-2D sprites are unique 256px PNGs (0 duplicates) & every live/future official unit resolves cleanly', () => {
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1')), '..');
+test('HD-2D portraits use exact unit IDs and valid mode variants, with no substitute art for newly synced units', () => {
   const hashes = new Set();
   // 1. Every bespoke registered sprite in MODEL_META must exist on disk, be 256px tall, and have a unique MD5 hash
   const registeredKeys = Object.keys(MODELS_MOD.MODEL_META);
@@ -318,30 +316,38 @@ test('All registered HD-2D sprites are unique 256px PNGs (0 duplicates) & every 
   for (const key of registeredKeys) {
     const meta = MODELS_MOD.MODEL_META[key];
     assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta / base size for ${key}`);
-    const abs = path.join(rootDir, meta.sprite);
-    assert.ok(fs.existsSync(abs), `Missing HD-2D sprite PNG on disk: ${meta.sprite}`);
-    const buf = fs.readFileSync(abs);
+    const file = new URL(`../${meta.sprite}`, import.meta.url);
+    assert.ok(fs.existsSync(file), `Missing HD-2D sprite PNG on disk: ${meta.sprite}`);
+    const buf = fs.readFileSync(file);
     assert.ok(buf.length > 5000, `Sprite too small: ${meta.sprite}`);
     assert.equal(buf.readUInt32BE(20), 256, `Sprite ${meta.sprite} height must be 256px`);
     hashes.add(crypto.createHash('md5').update(buf).digest('hex'));
   }
   assert.equal(hashes.size, registeredKeys.length, `Expected ${registeredKeys.length} unique MD5 sprite hashes (0 duplicates), got ${hashes.size}`);
 
-  // 2. Every synced OFFICIAL_UNITS entry (even when Archon Studio adds Wave 3/4/5 units!) must resolve cleanly
+  // The checked-in roster pairs every name with art keyed by its exact unit ID.
   for (const u of UNITS_MOD.OFFICIAL_UNITS) {
     const meta = MODELS_MOD.getModelMeta(u);
-    assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta for official unit ${u.id}`);
-    assert.ok(fs.existsSync(path.join(rootDir, meta.sprite)), `Resolved sprite missing on disk for ${u.id}: ${meta.sprite}`);
+    assert.equal(meta.sprite, `assets/sprites/${u.id}.png`, `Wrong portrait for ${u.name}`);
+    assert.ok(meta.baseMm, `Missing base size for ${u.name}`);
   }
-  // 3. Verify Siege Mode & Winged Speedling dynamic visual swaps
+  // Display variants follow the mode toggles used by the engine.
   assert.equal(MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true }).sprite, 'assets/sprites/siege_tank_siege_mode.png');
+  const infestedSiege = MODELS_MOD.getModelMeta('infested_siege_tank', { siegeMode: true });
+  assert.equal(infestedSiege.sprite, 'assets/sprites/infested_siege_tank.png');
+  assert.equal(infestedSiege.variantLabel, 'Siege Mode');
   assert.equal(MODELS_MOD.getModelMeta({ id: 'zergling' }, { metabolicBoost: true }).sprite, 'assets/sprites/zergling_speedling.png');
+  assert.equal(MODELS_MOD.getModelMeta('zergling', { upgrades: ['Adrenal Glands'] }).sprite, 'assets/sprites/zergling.png');
+  assert.equal(MODELS_MOD.getBaseSize('defiler'), '40mm');
+  assert.equal(MODELS_MOD.getBaseSize('firebat'), '40mm');
 
-  // 4. Verify future Wave 5 auto-synced unit gets clean faction fallback sprite & Size-based Archon base size!
-  const futureUltra = MODELS_MOD.getModelMeta({ id: 'future_ultralisk', faction: 'Zerg', unitType: 'Elite', stats: { size: 5 }, tags: ['Ground', 'Armoured'] });
+  // A new unit with only stats can still display its estimated base size.
+  const futureUnit = { id: 'future_ultralisk', faction: 'Zerg', unitType: 'Elite', stats: { size: 5 }, tags: ['Ground', 'Armoured'] };
+  const futureUltra = MODELS_MOD.getModelMeta(futureUnit);
   assert.equal(futureUltra.isFallback, true);
   assert.equal(futureUltra.baseMm, '150mm');
-  assert.ok(fs.existsSync(path.join(rootDir, futureUltra.sprite)), 'Fallback sprite must exist on disk');
+  assert.equal(MODELS_MOD.getSpritePath(futureUnit), null);
+  assert.equal(MODELS_MOD.getSpritePath('constructor'), null);
   const futureMuta = MODELS_MOD.getModelMeta({ id: 'future_mutalisk', faction: 'Zerg', unitType: 'Air', stats: { size: 2 }, tags: ['Flying', 'Light'] });
   assert.equal(futureMuta.flying, true);
   assert.ok(futureMuta.baseMm.includes('Flight'));

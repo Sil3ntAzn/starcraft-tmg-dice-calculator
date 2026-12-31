@@ -200,10 +200,13 @@
       metabolicBoost: false,
       stimpack: false,
       hitMod: 0,
+      roaMod: 0,
       armorMod: 0,
+      evadeMod: 0,
       precision: 0,
       tough: 0,
       dodge: 0,
+      noLos: false,
       ...(overrides || {}),
     };
   }
@@ -599,6 +602,7 @@
     const hasTemplateWeapon = (unit.weapons || []).some((w) => /\b(BT|FT)\b/i.test(String(w.roa || '') + ' ' + String(w.surgeDice || '')));
     const sprPath = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : '';
     const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(unit, opts) : '32mm';
+    const variantLabel = root.SCTMG_MODELS?.getModelMeta(unit, opts).variantLabel;
     const cardEl = host.closest('.card');
     if (cardEl) {
       cardEl.classList.remove('unit-faction-terran', 'unit-faction-zerg', 'unit-faction-protoss');
@@ -607,7 +611,9 @@
 
     host.innerHTML = `
       <div class="unit-hero-header">
-        ${sprPath ? `<button type="button" class="unit-sprite-thumb-box unit-sprite-btn" data-open-picker="${side}" title="Click to browse Visual HD-2D Roster for Unit ${side}"><img src="${esc(sprPath)}" alt="${esc(unit.name)} HD-2D miniature" class="unit-sprite-thumb" loading="lazy" /></button>` : ''}
+        <button type="button" class="unit-sprite-thumb-box unit-sprite-btn" data-open-picker="${side}" aria-label="Browse Unit ${side} roster. Current unit: ${esc(variantLabel ? `${unit.name}, ${variantLabel}` : unit.name)}">
+          ${sprPath ? `<img src="${esc(sprPath)}" alt="" class="unit-sprite-thumb" />` : '<span class="unit-art-missing">Art pending</span>'}
+        </button>
         <div class="unit-hero-controls">
           <div class="unit-selector-row">
             <select class="input-full unit-sel" data-side-unit="${side}" aria-label="Select Unit ${side}">
@@ -617,7 +623,7 @@
                 </optgroup>
               `).join('')}
             </select>
-            <button type="button" class="btn btn-sm btn-primary" data-open-picker="${side}" title="Open Visual HD-2D StarCraft Unit Picker with search, race filters &amp; prices">🔍 Pick</button>
+            <button type="button" class="btn btn-sm btn-primary" data-open-picker="${side}">🔍 Roster</button>
             ${unit.large ? `
               <div class="tab-strip">
                 <button type="button" class="tab-btn ${opts.size === 'small' ? 'active' : ''}" data-side-size="${side}|small">S (${unit.small.models})</button>
@@ -628,6 +634,7 @@
           <div class="unit-meta-row">
             <span class="faction-pill faction-${unit.faction.toLowerCase()}">${esc(unit.faction)}</span>
             <span class="tag-pill">${esc(unit.unitType)}</span>
+            ${variantLabel ? `<span class="tag-pill">${esc(variantLabel)}</span>` : ''}
             ${isNova ? `<button type="button" class="btn btn-xs btn-primary" data-nova-swap="${side}|${unit.id === 'nova_assault_mode' ? 'nova_stealth_mode' : 'nova_assault_mode'}" title="Switch Nova between Assault Mode and Stealth Mode instantly!">⚡ ${unit.id === 'nova_assault_mode' ? 'Stealth Mode' : 'Assault Mode'}</button>` : ''}
             <button type="button" class="base-size-pill base-pill-btn" data-open-bases="${esc(baseStr)}" title="Click to open Interactive Base Size Scale Chart &amp; Magnet Guide (5×2mm slot)">⭕ ${esc(baseStr)} Base</button>
             <span>Models: <input type="number" class="input-xs" data-side-models="${side}" min="1" max="${tier.models}" value="${opts.modelsAlive}" />/${tier.models}</span>
@@ -802,8 +809,8 @@
         const activeModCount = [opts.highGround, opts.evadeGranted, opts.engaged, opts.hidden, opts.burrowed, opts.stationary].filter(Boolean).length
           + [opts.hitMod, opts.armorMod, opts.precision, opts.tough, opts.dodge].filter((n) => Number(n) !== 0).length;
         const sigBtns = `
-          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" title="Deploy Siege Tank to unlock long-range Shock Cannon Blast Template &amp; Siege Mode sprite (Speed becomes 0&quot; while deployed)!">💣 Siege Mode</button>` : ''}
-          ${isZergling ? `<button type="button" class="status-chip ${opts.metabolicBoost ? 'active' : ''}" data-side-bool="${side}|metabolicBoost" title="Winged Speedling upgrade: +2&quot; Movement Speed and Winged Zergling sprite!">🦋 Winged Speedling</button>` : ''}
+          ${hasSiege ? `<button type="button" class="status-chip ${opts.siegeMode ? 'active' : ''}" data-side-bool="${side}|siegeMode" aria-pressed="${Boolean(opts.siegeMode)}" title="Deploy the tank to use the Shock Cannon. Speed becomes 0&quot; while deployed.">💣 Siege Mode</button>` : ''}
+          ${isZergling ? `<button type="button" class="status-chip ${opts.metabolicBoost ? 'active' : ''}" data-side-bool="${side}|metabolicBoost" aria-pressed="${Boolean(opts.metabolicBoost)}" title="Show the winged variant and add 2&quot; to its Arena movement speed.">🦋 Winged Speedling</button>` : ''}
           ${isActiveAtkSide ? `<button type="button" class="status-chip ${opts.stimpack ? 'active' : ''}" data-side-bool="${side}|stimpack" title="Adds +1 Rate of Attack die per model on ranged attacks (e.g. Terran Stimpack)">💉 Stimpack (+1 RoA)</button>` : ''}
         `;
         const sitControls = `
@@ -858,31 +865,11 @@
   }
 
   function selectUnitForSide(side, unitId) {
-    if (side === 'A') {
-      appState.unitAId = unitId;
-      appState.aOpts.modelsAlive = null;
-      appState.aOpts.upgrades = [];
-      appState.aOpts.activeAbilities = [];
-      appState.aOpts.cardBoosts = [];
-      appState.aOpts.size = 'small';
-      appState.aOpts.selectedPrimaryWeapon = '';
-      appState.aOpts.siegeMode = false;
-      appState.aOpts.metabolicBoost = false;
-      appState.aOpts.stimpack = false;
-      appState.aOpts.burrowed = false;
-    } else {
-      appState.unitBId = unitId;
-      appState.bOpts.modelsAlive = null;
-      appState.bOpts.upgrades = [];
-      appState.bOpts.activeAbilities = [];
-      appState.bOpts.cardBoosts = [];
-      appState.bOpts.size = 'small';
-      appState.bOpts.selectedPrimaryWeapon = '';
-      appState.bOpts.siegeMode = false;
-      appState.bOpts.metabolicBoost = false;
-      appState.bOpts.stimpack = false;
-      appState.bOpts.burrowed = false;
-    }
+    const idKey = side === 'A' ? 'unitAId' : 'unitBId';
+    const optsKey = side === 'A' ? 'aOpts' : 'bOpts';
+    if (appState[idKey] === unitId) return;
+    appState[idKey] = unitId;
+    appState[optsKey] = makeCleanUnitOpts();
     if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
     recomputeAndRender(false);
   }
@@ -892,7 +879,7 @@
       selectUnitForSide(sel.dataset.sideUnit, sel.value);
     }));
     host.querySelectorAll('[data-open-picker]').forEach((btn) => btn.addEventListener('click', () => {
-      openUnitPickerModal(btn.dataset.openPicker);
+      openUnitPickerModal(btn.dataset.openPicker, btn);
     }));
     host.querySelectorAll('[data-open-counters]').forEach((btn) => btn.addEventListener('click', () => {
       openCounterFinderModal();
@@ -1133,14 +1120,19 @@
           }, 700)
         : null;
       const rootEl = document.getElementById('focusFireRoot');
-      const sprOf = (u, o) => root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, o) : '';
+      const renderSquadPortrait = (unit, opts) => {
+        if (!unit) return '<div class="ff-slot-empty">+</div>';
+        const sprite = root.SCTMG_MODELS?.getSpritePath(unit, opts);
+        return sprite ? `<img src="${esc(sprite)}" alt="" class="ff-slot-spr" />`
+          : '<span class="ff-slot-spr unit-art-missing">Art pending</span>';
+      };
       rootEl.innerHTML = `
         <div class="ff-builder-head">
           <div class="muted" style="font-size:12px;">🔥 Pit <strong>${attackersSpec.length} attacking squads</strong> in sequence against <strong>${esc(uB.name)}</strong> (${bO.modelsAlive} models · ${ff.totalDefHpPool} total HP${(uB.stats && uB.stats.shield > 0) ? ` + ${uB.stats.shield} Shield` : ''}) to calculate combined wipe odds &amp; wasted overkill!</div>
         </div>
         <div class="ff-slots-grid">
           <div class="ff-slot-card ff-slot-primary">
-            <img src="${esc(sprOf(uA, aO))}" alt="${esc(uA.name)}" class="ff-slot-spr" />
+            ${renderSquadPortrait(uA, aO)}
             <div class="ff-slot-meta">
               <div class="ff-slot-tag">SQUAD 1 (ACTIVE ATTACKER)</div>
               <strong>${esc(uA.name)}</strong>
@@ -1149,7 +1141,7 @@
           </div>
           ${extraSpecs.map((ex) => `
             <div class="ff-slot-card">
-              ${ex.unit ? `<img src="${esc(sprOf(ex.unit, { siegeMode: ex.unit.id === 'siege_tank' }))}" alt="${esc(ex.unit.name)}" class="ff-slot-spr" />` : '<div class="ff-slot-empty">+</div>'}
+              ${renderSquadPortrait(ex.unit, { siegeMode: ex.unit?.id === 'siege_tank' })}
               <div class="ff-slot-meta">
                 <div class="ff-slot-tag">SQUAD ${ex.idx + 2}</div>
                 <select class="input-sm" data-ff-unit="${ex.idx}" aria-label="Focus Fire Attacker ${ex.idx + 2}">
@@ -1322,7 +1314,7 @@
             <button type="button" class="btn btn-xs" id="btnChargeLearnRules">🎓 Charge &amp; Melee Rules</button>
           </div>
           <div class="inline-controls" style="margin-bottom:10px;flex-wrap:wrap;">
-            <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}${hasMetabolic ? ' <span class="tag-pill">🦠 Metabolic Boost (+2")</span>' : ''}</span>
+            <span><strong>${esc(uA.name)}</strong> Speed: <strong>${spd}"</strong>${isSolo ? ' <span class="tag-pill">⚡ Solo-Model Speed!</span>' : ` (Card: ${esc(uA.stats.speedRaw)})`}${hasMetabolic ? ' <span class="tag-pill">Winged Speedling (+2")</span>' : ''}</span>
             <label>Distance: <input type="number" id="chgDistInp" class="input-xs" min="2" max="18" value="${appState.chargeDist}" />"</label>
             <select id="chgModeSel" class="input-sm">
               <option value="d6" ${appState.chargeMode === 'd6' ? 'selected' : ''}>Standard Charge (Speed + 1D6 + 1" ER)</option>
@@ -1473,7 +1465,14 @@
 
   function closeModal(id) {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('open');
+    if (!el || !el.classList.contains('open')) return;
+    el.classList.remove('open');
+    if (id === 'unitPickerModal' && unitPickerTrigger) {
+      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger
+        : document.querySelector(`.unit-selector-row [data-open-picker="${unitPickerTrigger.dataset.openPicker}"]`);
+      trigger?.focus();
+      unitPickerTrigger = null;
+    }
   }
 
   function openRetailerModal(slug) {
@@ -1812,71 +1811,99 @@
     }, 80);
   }
 
-  function openUnitPickerModal(side) {
+  let unitPickerTrigger = null;
+
+  function openUnitPickerModal(side, trigger) {
     const titleEl = document.getElementById('unitPickerTitle');
     const body = document.getElementById('unitPickerBody');
     if (!body) return;
-    if (titleEl) titleEl.textContent = `🔍 Visual HD-2D StarCraft Roster — Choose Unit ${side}`;
-    const curId = side === 'A' ? appState.unitAId : appState.unitBId;
-    let facFilter = 'All';
-    let roleFilter = 'All';
-    let q = '';
+    unitPickerTrigger = trigger;
+    titleEl.textContent = `HD-2D Roster · Unit ${side}`;
+    const isA = side === 'A';
+    const curId = isA ? appState.unitAId : appState.unitBId;
+    const curOpts = isA ? appState.aOpts : appState.bOpts;
+    const roster = getUnits();
+    const roles = [...new Set(roster.map((u) => u.unitType))].sort();
+    const normalize = (value) => value.toLowerCase().replace(/['’]/g, '').replace(/[-–—()\s]+/g, ' ').trim();
+    let faction = '';
 
-    const renderPicker = () => {
-      const lq = q.trim().toLowerCase();
-      const units = getUnits().filter((u) => {
-        if (facFilter !== 'All' && u.faction !== facFilter) return false;
-        if (roleFilter !== 'All' && u.unitType !== roleFilter) return false;
-        if (lq && !u.name.toLowerCase().includes(lq) && !(u.tags || []).some((t) => t.toLowerCase().includes(lq))) return false;
-        return true;
-      });
-      body.innerHTML = `
-        <div class="picker-toolbar">
-          <input type="search" id="pickerSearchInp" class="input-sm" placeholder="Search unit name or tag (e.g. Zealot, Light, Flying)..." value="${esc(q)}" style="flex:1;min-width:200px;" />
-          <div class="tab-strip">
-            ${['All', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${facFilter === f ? 'active' : ''}" data-pk-fac="${f}">${f}</button>`).join('')}
-          </div>
-          <div class="tab-strip">
-            ${['All', 'Hero', 'Core', 'Elite', 'Support', 'Air'].map((r) => `<button type="button" class="tab-btn ${roleFilter === r ? 'active' : ''}" data-pk-role="${r}">${r}</button>`).join('')}
-          </div>
+    body.innerHTML = `
+      <div class="picker-toolbar">
+        <div class="picker-fields">
+          <input type="search" id="pickerSearchInp" class="input-sm" aria-label="Search units by name or tag" placeholder="Search by name or tag" />
+          <select class="input-sm" id="pickerRole" aria-label="Unit type">
+            <option value="">All unit types</option>
+            ${roles.map((role) => `<option value="${esc(role)}">${esc(role)}</option>`).join('')}
+          </select>
         </div>
-        <div class="muted" style="font-size:12px;margin-bottom:8px;">Showing <strong>${units.length}</strong> of ${getUnits().length} official StarCraft TMG units · Click any card to deploy as Unit ${side}:</div>
-        <div class="visual-picker-grid">
-          ${units.map((u) => {
-            const spr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u) : '';
-            const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
-            const pr = root.SCTMG_PRICES ? root.SCTMG_PRICES.getUnitPrice(u.id, u.small.models) : null;
-            return `
-              <button type="button" class="visual-unit-tile faction-border-${u.faction.toLowerCase()} ${u.id === curId ? 'tile-selected' : ''}" data-pk-pick="${esc(u.id)}">
-                <div class="vut-sprite-box">${spr ? `<img src="${esc(spr)}" alt="${esc(u.name)}" loading="lazy" />` : ''}</div>
-                <div class="vut-info">
-                  <div class="vut-name">${esc(u.name)}</div>
-                  <div class="vut-meta">
-                    <span class="faction-pill faction-${u.faction.toLowerCase()}">${esc(u.faction)}</span>
-                    <span class="tag-pill">${esc(u.unitType)}</span>
-                    <span class="base-size-pill">⭕ ${esc(baseStr)}</span>
-                  </div>
-                  <div class="vut-stats">💎 ${u.small.cost} Min · ${u.small.models}m · ARM ${esc(u.stats.armorRaw)} · HP ${u.stats.hp}</div>
-                  <div class="vut-price">${pr ? `💰 $${pr.price.toFixed(2)} <span class="muted">(${pr.pctOff}% off)</span>` : '<span class="muted">📦 Wave 3/4 / Summon</span>'}</div>
-                </div>
-              </button>
-            `;
-          }).join('') || '<p class="muted">No matching units.</p>'}
+        <div class="tab-strip" role="group" aria-label="Faction">
+          ${['', 'Terran', 'Zerg', 'Protoss'].map((f) => `<button type="button" class="tab-btn ${f ? '' : 'active'}" data-pk-fac="${f}" aria-pressed="${!f}">${f || 'All'}</button>`).join('')}
         </div>
-      `;
-      const sr = body.querySelector('#pickerSearchInp');
-      if (sr) sr.addEventListener('input', (e) => { q = e.target.value; renderPicker(); const s2 = body.querySelector('#pickerSearchInp'); if (s2) { s2.focus(); s2.setSelectionRange(q.length, q.length); } });
-      body.querySelectorAll('[data-pk-fac]').forEach((b) => b.addEventListener('click', () => { facFilter = b.dataset.pkFac; renderPicker(); }));
-      body.querySelectorAll('[data-pk-role]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.pkRole; renderPicker(); }));
-      body.querySelectorAll('[data-pk-pick]').forEach((b) => b.addEventListener('click', () => {
-        const picked = b.dataset.pkPick;
-        closeModal('unitPickerModal');
-        selectUnitForSide(side, picked);
-        toast(`✅ Deployed ${findUnit(picked).name} as Unit ${side}!`);
-      }));
+        <span class="picker-count muted" role="status"></span>
+      </div>
+      <div class="visual-picker-grid"></div>
+    `;
+
+    const search = body.querySelector('#pickerSearchInp');
+    const role = body.querySelector('#pickerRole');
+    const grid = body.querySelector('.visual-picker-grid');
+    const count = body.querySelector('.picker-count');
+    const factionButtons = body.querySelectorAll('[data-pk-fac]');
+    const renderResults = () => {
+      const query = normalize(search.value);
+      const matches = roster.filter((u) =>
+        (!faction || u.faction === faction)
+        && (!role.value || u.unitType === role.value)
+        && [u.name, ...(u.tags || [])].some((term) => normalize(term).includes(query)));
+      count.textContent = `${matches.length} of ${roster.length} units`;
+      grid.innerHTML = matches.map((u) => {
+        const selected = u.id === curId;
+        const opts = selected ? curOpts : undefined;
+        const model = root.SCTMG_MODELS?.getModelMeta(u, opts);
+        const spr = root.SCTMG_MODELS?.getSpritePath(u, opts);
+        const fac = esc(u.faction.toLowerCase());
+        const pr = root.SCTMG_PRICES?.getUnitPrice(u.id, u.small.models);
+        return `
+          <button type="button" class="visual-unit-tile faction-border-${fac} ${selected ? 'tile-selected' : ''}" data-pk-pick="${esc(u.id)}" ${selected ? 'aria-current="true"' : ''}>
+            <span class="vut-sprite-box">${spr ? `<img src="${esc(spr)}" alt="" loading="lazy" decoding="async" />` : '<span class="unit-art-missing">Art pending</span>'}</span>
+            <span class="vut-info">
+              <span class="vut-name">${esc(u.name)}</span>
+              <span class="vut-meta">
+                <span class="faction-pill faction-${fac}">${esc(u.faction)}</span>
+                <span class="tag-pill">${esc(u.unitType)}</span>
+                <span class="base-size-pill">${esc(model?.baseMm || '32mm')}</span>
+                ${model?.variantLabel ? `<span class="tag-pill">${esc(model.variantLabel)}</span>` : ''}
+              </span>
+              <span class="vut-stats">${u.small.cost}&nbsp;Min · ${u.small.models}m · ARM&nbsp;${esc(u.stats.armorRaw)} · HP&nbsp;${u.stats.hp}</span>
+              ${pr ? `<span class="vut-price">$${pr.price.toFixed(2)} <span class="muted">(${pr.pctOff}% off)</span></span>` : ''}
+            </span>
+          </button>
+        `;
+      }).join('') || '<p class="muted">No units match these filters.</p>';
+      grid.scrollTop = 0;
     };
-    renderPicker();
+    search.addEventListener('input', renderResults);
+    role.addEventListener('change', renderResults);
+    factionButtons.forEach((btn) => btn.addEventListener('click', () => {
+      faction = btn.dataset.pkFac;
+      factionButtons.forEach((other) => {
+        const active = other === btn;
+        other.classList.toggle('active', active);
+        other.setAttribute('aria-pressed', String(active));
+      });
+      renderResults();
+    }));
+    grid.addEventListener('click', (event) => {
+      const tile = event.target.closest('[data-pk-pick]');
+      if (!tile) return;
+      const picked = tile.dataset.pkPick;
+      selectUnitForSide(side, picked);
+      closeModal('unitPickerModal');
+      if (picked !== curId) toast(`✅ Deployed ${findUnit(picked).name} as Unit ${side}!`);
+    });
+    renderResults();
     openModal('unitPickerModal');
+    document.querySelector('[data-close-modal="unitPickerModal"]')?.focus();
   }
 
   function openCounterFinderModal() {
@@ -2427,7 +2454,7 @@
       if (o.highGround) tags.push('HIGH GROUND');
       if (o.hidden) tags.push('HIDDEN');
       if (o.burrowed) tags.push('BURROWED');
-      if (o.metabolicBoost) tags.push('METABOLIC');
+      if (o.metabolicBoost) tags.push('SPEEDLING');
       return tags;
     };
 
@@ -2990,7 +3017,7 @@
     });
 
     document.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.closeModal)));
-    document.querySelectorAll('.modal-backdrop').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); }));
+    document.querySelectorAll('.modal-backdrop').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) closeModal(m.id); }));
 
     // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals, OBS overlay, or tours; Arena hotkeys paused while overlay/modal is open)
     document.addEventListener('keydown', (e) => {
@@ -3004,7 +3031,7 @@
       if (e.key === 'Escape') {
         const openModals = document.querySelectorAll('.modal-backdrop.open');
         if (openModals.length) {
-          openModals.forEach((m) => m.classList.remove('open'));
+          openModals.forEach((m) => closeModal(m.id));
           return;
         }
         if (obsOverlayActive && closeObsOverlayFn) {

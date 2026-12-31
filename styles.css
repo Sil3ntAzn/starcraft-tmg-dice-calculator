@@ -1110,40 +1110,59 @@ html[data-theme="light"] .stat-strip-6.big-stats > div { background: #f8fafc; }
 html[data-theme="light"] .active-ab-chip.active { color: #92400e !important; }
 
 /* Visual HD-2D Roster Picker Modal */
-.picker-toolbar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+#unitPickerBody {
+  display: flex; flex-direction: column; overflow: hidden;
 }
+.picker-toolbar {
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.picker-fields {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%;
+}
+.picker-fields input { width: 100%; min-width: 0; }
+.picker-count { margin-left: auto; font-size: 12px; }
+.picker-toolbar .tab-strip { flex-wrap: wrap; }
 .visual-picker-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 9px;
-  max-height: 58vh; overflow-y: auto; padding-right: 4px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 9px;
+  align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 4px 2px;
 }
 .visual-unit-tile {
-  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; cursor: pointer;
   background: linear-gradient(180deg, rgba(20, 32, 56, 0.9), rgba(11, 18, 34, 0.96));
   color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 8px 9px;
-  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+  --portrait-glow: rgba(56, 189, 248, 0.30);
+  transition: border-color 0.14s, box-shadow 0.14s;
 }
+.visual-unit-tile.faction-border-zerg { --portrait-glow: rgba(192, 132, 252, 0.32); }
+.visual-unit-tile.faction-border-protoss { --portrait-glow: rgba(250, 204, 21, 0.28); }
 html[data-theme="light"] .visual-unit-tile { background: #ffffff; color: #0f172a; }
 .visual-unit-tile:hover {
-  transform: translateY(-2px); border-color: var(--primary);
+  border-color: var(--primary);
   box-shadow: 0 6px 18px rgba(56, 189, 248, 0.2);
 }
+.visual-unit-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .visual-unit-tile.tile-selected {
   border-color: var(--accent); box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35);
 }
 .vut-sprite-box {
-  width: 56px; height: 56px; flex: 0 0 56px; border-radius: 8px; padding: 3px;
+  width: 92px; height: 104px; flex: 0 0 92px; border-radius: 8px; padding: 5px;
   display: grid; place-items: center; overflow: hidden;
-  background: radial-gradient(circle at 50% 72%, rgba(56, 189, 248, 0.2), rgba(4, 8, 18, 0.92));
+  background: radial-gradient(ellipse at 50% 75%, var(--portrait-glow), #050b16 78%);
   border: 1px solid var(--border);
 }
-.vut-sprite-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.vut-sprite-box img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; object-position: center; }
+.unit-art-missing { color: #cbd5e1; text-align: center; font-size: 11px; }
 .vut-info { flex: 1; min-width: 0; }
-.vut-name { font-family: var(--font-display); font-weight: 800; font-size: 13.5px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vut-name { display: block; font-family: var(--font-display); font-weight: 800; font-size: 14px; line-height: 1.25; margin-bottom: 5px; overflow-wrap: anywhere; }
 .vut-meta { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 3px; }
-.vut-stats { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
-.vut-price { font-size: 11.5px; font-weight: 700; color: #4ade80; margin-top: 2px; }
+.vut-stats { display: block; font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.vut-price { display: block; font-size: 11.5px; font-weight: 700; color: #4ade80; margin-top: 2px; }
 html[data-theme="light"] .vut-price { color: #15803d; }
+@media (max-width: 420px) {
+  #unitPickerModal { padding: 8px; }
+  #unitPickerBody { padding: 10px; }
+  .vut-sprite-box { width: 82px; height: 94px; flex-basis: 82px; }
+}
 
 /* Interactive 2-Minute Practice Turn Simulator */
 .practice-sim-box {
