@@ -1944,4 +1944,29 @@ test('v5.3.1 Deep-Dive Regressions: Vileling Hit debuff, 1x dmgReduction, HT Sup
   assert.equal(dcStub.innerHTML.includes('<img src=x'), false, 'renderDiceConsole must HTML-escape weaponName');
 });
 
+test('v5.3.2 Deep Invariants: Scarab Explosive Charge self-destruct & 59-unit Monte Carlo Funnel/Quantile conservation', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const immortal = byId('immortal');
+
+  // 1. All 3 Scarabs self-destruct immediately after 1 Close Combat Explosive Charge attack in runFullDuel
+  for (const scId of ['scarab', 'phasing_scarab', 'solarite_scarab']) {
+    const sc = byId(scId);
+    const d = ENGINE.runFullDuel(sc, immortal, 'melee-duel', { distance: 6, firstStrike: 'A' });
+    const meleeAttacks = d.steps.filter((s) => s.attackerSide === 'A' && s.phase === 'combat');
+    assert.equal(meleeAttacks.length, 1, `${scId} must detonate exactly once via Explosive Charge, got ${meleeAttacks.length}`);
+    assert.equal(d.finalA.modelsAlive, 0, `${scId} must be removed from the battlefield after Explosive Charge`);
+  }
+
+  // 2. Across ALL 59 units with ALL combat abilities active: funnel.avgHits <= attackDice & p10 <= median <= p90
+  for (const u of UNITS_MOD.OFFICIAL_UNITS) {
+    const upgs = (u.abilityUpgrades || []).map((a) => a.name);
+    const acts = ENGINE.getUnitCombatActiveAbilities(u, upgs).map((a) => a.name);
+    for (const mode of ['shooting', 'fighting', 'both']) {
+      const mc = ENGINE.runMonteCarlo(u, immortal, mode, { distance: 8, attackerOpts: { upgrades: upgs, activeAbilities: acts } }, 200);
+      assert.ok(mc.funnel.avgHits <= mc.funnel.attackDice + 0.05, `${u.id} (${mode}) funnel avgHits (${mc.funnel.avgHits}) exceeded attackDice (${mc.funnel.attackDice})`);
+      assert.ok(mc.p10Damage <= mc.medianDamage && mc.medianDamage <= mc.p90Damage, `${u.id} (${mode}) quantile inversion`);
+    }
+  }
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

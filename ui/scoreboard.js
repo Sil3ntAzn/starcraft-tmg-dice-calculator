@@ -132,13 +132,19 @@
     c.fillStyle = '#cbd5e1'; c.font = '700 20px system-ui, sans-serif';
     c.fillText(`${s.missionName} · ${s.deploymentName} · Round ${s.round}/${s.maxRounds}`, W / 2, 96);
 
+    const is2v2 = s.mode === '2v2';
+    const facA = is2v2 && s.p3 ? `${s.p1.faction} + ${s.p3.faction}` : s.p1.faction;
+    const facB = is2v2 && s.p4 ? `${s.p2.faction} + ${s.p4.faction}` : s.p2.faction;
+    const nameA = is2v2 && s.p3 ? `${s.p1.name || 'P1'} & ${s.p3.name || 'P3'}` : (s.p1.name || 'Player 1');
+    const nameB = is2v2 && s.p4 ? `${s.p2.name || 'P2'} & ${s.p4.name || 'P4'}` : (s.p2.name || 'Player 2');
+
     const facColor = (f) => f === 'Zerg' ? '#c084fc' : (f === 'Protoss' ? '#facc15' : '#38bdf8');
     c.fillStyle = 'rgba(15,23,42,0.88)'; c.strokeStyle = facColor(s.p1.faction); c.lineWidth = 2.5;
     c.beginPath(); c.roundRect(52, 126, 470, 178, 14); c.fill(); c.stroke();
-    c.fillStyle = facColor(s.p1.faction); c.font = '800 18px system-ui, sans-serif'; c.textAlign = 'left';
-    c.fillText(s.p1.faction.toUpperCase(), 78, 162);
-    c.fillStyle = '#f8fafc'; c.font = '800 28px system-ui, sans-serif';
-    c.fillText(String(s.p1.name || 'Player 1').slice(0, 22), 78, 200);
+    c.fillStyle = facColor(s.p1.faction); c.font = '800 17px system-ui, sans-serif'; c.textAlign = 'left';
+    c.fillText(String(facA).toUpperCase(), 78, 162, 340);
+    c.fillStyle = '#f8fafc'; c.font = '800 26px system-ui, sans-serif';
+    c.fillText(String(nameA).slice(0, 26), 78, 200, 340);
     c.fillStyle = '#38bdf8'; c.font = '900 72px monospace'; c.textAlign = 'right';
     c.fillText(String(s.p1.vp), 498, 242);
 
@@ -147,10 +153,10 @@
 
     c.fillStyle = 'rgba(15,23,42,0.88)'; c.strokeStyle = facColor(s.p2.faction); c.lineWidth = 2.5;
     c.beginPath(); c.roundRect(W - 522, 126, 470, 178, 14); c.fill(); c.stroke();
-    c.fillStyle = facColor(s.p2.faction); c.font = '800 18px system-ui, sans-serif'; c.textAlign = 'right';
-    c.fillText(s.p2.faction.toUpperCase(), W - 78, 162);
-    c.fillStyle = '#f8fafc'; c.font = '800 28px system-ui, sans-serif';
-    c.fillText(String(s.p2.name || 'Player 2').slice(0, 22), W - 78, 200);
+    c.fillStyle = facColor(s.p2.faction); c.font = '800 17px system-ui, sans-serif'; c.textAlign = 'right';
+    c.fillText(String(facB).toUpperCase(), W - 78, 162, 340);
+    c.fillStyle = '#f8fafc'; c.font = '800 26px system-ui, sans-serif';
+    c.fillText(String(nameB).slice(0, 26), W - 78, 200, 340);
     c.fillStyle = '#f43f5e'; c.font = '900 72px monospace'; c.textAlign = 'left';
     c.fillText(String(s.p2.vp), W - 498, 242);
 

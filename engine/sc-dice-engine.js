@@ -206,6 +206,7 @@
       potentBile: false,           // Ravager upgrade: Corrosive Bile applies DEBUFF Armour (1)
       ourMindsAsOne: false,        // High Templar: +1 to Psionic Storm roll at Supply 2
       stabilizerMedpacks: false,   // Medic upgrade: +1 effective model for Life Support
+      explosiveSelfDestruct: false, // Scarab / Phasing / Solarite: remove from battlefield after melee detonation
       autoPassives: [],            // Human-readable pills of always-on combat passives active in sim
       activeAbilityNames: allAbilities.map((a) => a.name),
     };
@@ -344,6 +345,12 @@
       if (/Stabilizer Medpacks/i.test(nm)) {
         traits.stabilizerMedpacks = true;
         addPassiveBadge(nm, '+1 model for Life Support');
+      }
+      if (/Explosive Charge/i.test(nm) || /remove this Unit from the battlefield/i.test(txt)) {
+        if (/Close Combat Attack/i.test(txt)) {
+          traits.explosiveSelfDestruct = true;
+          addPassiveBadge(nm || 'Explosive Charge', 'Self-destructs after Close Combat');
+        }
       }
     }
     return traits;
@@ -1846,6 +1853,14 @@
     let totalAttackDice = 0;
 
     for (const c of [...assaultCtxs, ...combatCtxs]) totalAttackDice += c.totalDice;
+    const mcDist = o.distance != null ? Number(o.distance) : 10;
+    const mcTplHits = Math.min(maxModels, Math.max(1, Number(o.templateHits) || 3));
+    for (const abS of [...assaultAbilityStrikes, ...combatAbilityStrikes]) {
+      if (abS.phase === 'assault' && abS.maxRange != null && mcDist > abS.maxRange) continue;
+      if (abS.kind === 'hits') totalAttackDice += abS.perModel ? (atkModels * abS.count) : abS.count;
+      else if (abS.kind === 'roll_dmg') totalAttackDice += (abS.baseDice || 3) + mcTplHits;
+      else if (abS.kind === 'direct_dmg') totalAttackDice += (abS.dmg || 2);
+    }
 
     const simCtxFast = (ctx, st) => {
       if (st.modelsAlive <= 0) return { dmg: 0, hits: 0, bypass: 0, postArmor: 0, postEvade: 0 };
@@ -2286,6 +2301,11 @@
           if (isA) hitDebuffB = Math.max(hitDebuffB, 1); else hitDebuffA = Math.max(hitDebuffA, 1);
         }
         if (isA) stB = nextSt; else stA = nextSt;
+        // Explosive Charge (Scarab / Phasing / Solarite): remove attacking unit from battlefield immediately after melee detonation!
+        if (phaseMode === 'combat' && atkTraitsDuel.explosiveSelfDestruct) {
+          const selfDead = { ...(isA ? stA : stB), modelsAlive: 0, remainingShield: 0, shielded: false, damageMarker: 0, supplyCurrent: 0 };
+          if (isA) stA = selfDead; else stB = selfDead;
+        }
         steps.push({
           round: roundNum,
           attackerSide: side,
@@ -2298,6 +2318,7 @@
           stateA: { ...stA },
           stateB: { ...stB },
         });
+        if (phaseMode === 'combat' && atkTraitsDuel.explosiveSelfDestruct) break;
       }
 
       // Trigger any active direct-damage / HITS X (Y) combat abilities for this phase (Psionic Storm, Corrosive Bile, Seeker Missile, Shadow Strike, Destruction Wave!)

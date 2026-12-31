@@ -182,6 +182,32 @@
     }
   }
 
+  function makeCleanUnitOpts(overrides) {
+    return {
+      size: 'small',
+      modelsAlive: null,
+      upgrades: [],
+      activeAbilities: [],
+      cardBoosts: [],
+      selectedPrimaryWeapon: '',
+      highGround: false,
+      evadeGranted: false,
+      engaged: false,
+      hidden: false,
+      burrowed: false,
+      stationary: false,
+      siegeMode: false,
+      metabolicBoost: false,
+      stimpack: false,
+      hitMod: 0,
+      armorMod: 0,
+      precision: 0,
+      tough: 0,
+      dodge: 0,
+      ...(overrides || {}),
+    };
+  }
+
   function getActiveCombatants(uA, uB, aO, bO) {
     const bAtk = appState.firstStrike === 'B';
     return {
@@ -343,7 +369,15 @@
       appState.unitAId = 'marine';
       appState.unitBId = 'zergling';
       appState.combatMode = 'duel';
+      appState.firstStrike = 'A';
       appState.distance = 10;
+      appState.aOpts = makeCleanUnitOpts();
+      appState.bOpts = makeCleanUnitOpts();
+      const sl = document.getElementById('rngCombatDist');
+      const lbl = document.getElementById('lblCombatDist');
+      if (sl) sl.value = '10';
+      if (lbl) lbl.textContent = '10"';
+      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'duel'));
       recomputeAndRender(true);
       toast('🎬 Playing Marines vs Zerglings — watch the plain-English dice narration below the arena!');
     });
@@ -834,6 +868,8 @@
       appState.aOpts.selectedPrimaryWeapon = '';
       appState.aOpts.siegeMode = false;
       appState.aOpts.metabolicBoost = false;
+      appState.aOpts.stimpack = false;
+      appState.aOpts.burrowed = false;
     } else {
       appState.unitBId = unitId;
       appState.bOpts.modelsAlive = null;
@@ -844,6 +880,8 @@
       appState.bOpts.selectedPrimaryWeapon = '';
       appState.bOpts.siegeMode = false;
       appState.bOpts.metabolicBoost = false;
+      appState.bOpts.stimpack = false;
+      appState.bOpts.burrowed = false;
     }
     if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
     recomputeAndRender(false);
@@ -1098,7 +1136,7 @@
       const sprOf = (u, o) => root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, o) : '';
       rootEl.innerHTML = `
         <div class="ff-builder-head">
-          <div class="muted" style="font-size:12px;">🔥 Pit <strong>${attackersSpec.length} attacking squads</strong> in sequence against <strong>${esc(uB.name)}</strong> (${bO.modelsAlive} models · ${ff.totalDefHpPool} total HP${bO.shieldMax ? ' + Shield' : ''}) to calculate combined wipe odds &amp; wasted overkill!</div>
+          <div class="muted" style="font-size:12px;">🔥 Pit <strong>${attackersSpec.length} attacking squads</strong> in sequence against <strong>${esc(uB.name)}</strong> (${bO.modelsAlive} models · ${ff.totalDefHpPool} total HP${(uB.stats && uB.stats.shield > 0) ? ` + ${uB.stats.shield} Shield` : ''}) to calculate combined wipe odds &amp; wasted overkill!</div>
         </div>
         <div class="ff-slots-grid">
           <div class="ff-slot-card ff-slot-primary">
@@ -2061,13 +2099,9 @@
     quickHost.querySelectorAll('[data-qd]').forEach((b) => b.addEventListener('click', () => {
       const q = QUICK_DUELS[Number(b.dataset.qd)];
       appState.unitAId = q.a; appState.unitBId = q.b; appState.combatMode = q.mode;
-      appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-      appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
-      appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
-      appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
-      appState.aOpts.siegeMode = false; appState.bOpts.siegeMode = false;
-      appState.aOpts.metabolicBoost = false; appState.bOpts.metabolicBoost = false;
-      appState.aOpts.selectedPrimaryWeapon = ''; appState.bOpts.selectedPrimaryWeapon = '';
+      appState.firstStrike = 'A';
+      appState.aOpts = makeCleanUnitOpts();
+      appState.bOpts = makeCleanUnitOpts();
       document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
       recomputeAndRender(true);
     }));
@@ -2075,9 +2109,10 @@
       const sm = (appState.savedMatchups || []).find((x) => x.id === b.dataset.smLoad);
       if (!sm) return;
       appState.unitAId = sm.a; appState.unitBId = sm.b; appState.combatMode = sm.mode || 'duel';
+      appState.firstStrike = sm.firstStrike === 'B' ? 'B' : 'A';
       appState.distance = Number(sm.distance) || 10;
-      appState.aOpts = { ...appState.aOpts, ...(sm.aOpts || {}) };
-      appState.bOpts = { ...appState.bOpts, ...(sm.bOpts || {}) };
+      appState.aOpts = makeCleanUnitOpts(sm.aOpts || {});
+      appState.bOpts = makeCleanUnitOpts(sm.bOpts || {});
       const distInp = document.getElementById('rngCombatDist');
       if (distInp) distInp.value = String(appState.distance);
       const distLbl = document.getElementById('lblCombatDist');
@@ -2096,13 +2131,9 @@
       const a = fighters[Math.floor(Math.random() * fighters.length)];
       const b = fighters[Math.floor(Math.random() * fighters.length)];
       appState.unitAId = a.id; appState.unitBId = b.id;
-      appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-      appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
-      appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
-      appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
-      appState.aOpts.siegeMode = false; appState.bOpts.siegeMode = false;
-      appState.aOpts.metabolicBoost = false; appState.bOpts.metabolicBoost = false;
-      appState.aOpts.selectedPrimaryWeapon = ''; appState.bOpts.selectedPrimaryWeapon = '';
+      appState.firstStrike = 'A';
+      appState.aOpts = makeCleanUnitOpts();
+      appState.bOpts = makeCleanUnitOpts();
       recomputeAndRender(true);
     });
     quickHost.querySelector('#btnSaveMatchup').addEventListener('click', () => {
@@ -2115,9 +2146,10 @@
         a: appState.unitAId,
         b: appState.unitBId,
         mode: appState.combatMode,
+        firstStrike: appState.firstStrike,
         distance: appState.distance,
-        aOpts: { size: appState.aOpts.size, upgrades: [...(appState.aOpts.upgrades || [])], activeAbilities: [...(appState.aOpts.activeAbilities || [])], cardBoosts: [...(appState.aOpts.cardBoosts || [])], siegeMode: Boolean(appState.aOpts.siegeMode), metabolicBoost: Boolean(appState.aOpts.metabolicBoost) },
-        bOpts: { size: appState.bOpts.size, upgrades: [...(appState.bOpts.upgrades || [])], activeAbilities: [...(appState.bOpts.activeAbilities || [])], cardBoosts: [...(appState.bOpts.cardBoosts || [])], siegeMode: Boolean(appState.bOpts.siegeMode), metabolicBoost: Boolean(appState.bOpts.metabolicBoost) },
+        aOpts: { size: appState.aOpts.size, upgrades: [...(appState.aOpts.upgrades || [])], activeAbilities: [...(appState.aOpts.activeAbilities || [])], cardBoosts: [...(appState.aOpts.cardBoosts || [])], siegeMode: Boolean(appState.aOpts.siegeMode), metabolicBoost: Boolean(appState.aOpts.metabolicBoost), stimpack: Boolean(appState.aOpts.stimpack), highGround: Boolean(appState.aOpts.highGround), hidden: Boolean(appState.aOpts.hidden), burrowed: Boolean(appState.aOpts.burrowed), evadeGranted: Boolean(appState.aOpts.evadeGranted) },
+        bOpts: { size: appState.bOpts.size, upgrades: [...(appState.bOpts.upgrades || [])], activeAbilities: [...(appState.bOpts.activeAbilities || [])], cardBoosts: [...(appState.bOpts.cardBoosts || [])], siegeMode: Boolean(appState.bOpts.siegeMode), metabolicBoost: Boolean(appState.bOpts.metabolicBoost), stimpack: Boolean(appState.bOpts.stimpack), highGround: Boolean(appState.bOpts.highGround), hidden: Boolean(appState.bOpts.hidden), burrowed: Boolean(appState.bOpts.burrowed), evadeGranted: Boolean(appState.bOpts.evadeGranted) },
       });
       if (appState.savedMatchups.length > 6) appState.savedMatchups = appState.savedMatchups.slice(0, 6);
       try { localStorage.setItem(SAVED_MATCHUPS_KEY, JSON.stringify(appState.savedMatchups)); } catch { /* ignore */ }
@@ -2157,11 +2189,10 @@
           appState.unitAId = idA || 'marine';
           appState.unitBId = idB || 'zergling';
           appState.combatMode = mode || 'duel';
+          appState.firstStrike = 'A';
           appState.distance = dist != null ? dist : 10;
-          appState.aOpts.modelsAlive = null;
-          appState.bOpts.modelsAlive = null;
-          appState.aOpts.upgrades = [];
-          appState.bOpts.upgrades = [];
+          appState.aOpts = makeCleanUnitOpts();
+          appState.bOpts = makeCleanUnitOpts();
           const distInp = document.getElementById('rngCombatDist');
           const distLbl = document.getElementById('lblCombatDist');
           if (distInp) distInp.value = String(appState.distance);
@@ -2850,7 +2881,7 @@
         `• Expected Damage: ${lastSim.avgDamage} (Median ${lastSim.medianDamage}, P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage})`,
         `• Models Slain: ${lastSim.avgKills} | Wipe Odds: ${Math.round(lastSim.wipeProb * 100)}% | Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass}`,
         lastWinRate ? `• Full Duel Win Rate: ${rawA.name} ${Math.round(lastWinRate.winRateA * 100)}% vs ${rawB.name} ${Math.round(lastWinRate.winRateB * 100)}%` : `• Mineral Efficiency: ${lastSim.mineralsEfficiency}×`,
-        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(rawA.id)}&b=${encodeURIComponent(rawB.id)}&mode=${encodeURIComponent(appState.combatMode)}`,
+        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(rawA.id)}&b=${encodeURIComponent(rawB.id)}&mode=${encodeURIComponent(appState.combatMode)}&dist=${appState.distance}${appState.firstStrike === 'B' ? '&atk=B' : ''}`,
       ].join('\n');
       if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
       toast('📋 Matchup summary copied for Discord/chat!');
@@ -3092,16 +3123,13 @@
           }
         },
         onSendToArena: (side, unitId, size, upgrades) => {
-          const target = side === 'A' ? appState.aOpts : appState.bOpts;
-          if (side === 'A') appState.unitAId = unitId; else appState.unitBId = unitId;
-          target.size = size;
-          target.modelsAlive = null;
-          target.upgrades = [...(upgrades || [])];
-          target.activeAbilities = [];
-          target.cardBoosts = [];
-          target.siegeMode = false;
-          target.metabolicBoost = false;
-          target.selectedPrimaryWeapon = '';
+          if (side === 'A') {
+            appState.unitAId = unitId;
+            appState.aOpts = makeCleanUnitOpts({ size, upgrades: [...(upgrades || [])] });
+          } else {
+            appState.unitBId = unitId;
+            appState.bOpts = makeCleanUnitOpts({ size, upgrades: [...(upgrades || [])] });
+          }
           switchView('arena');
           recomputeAndRender(true);
           toast(`⚔️ Loaded unit into Unit ${side} on Dice Arena!`);
@@ -3113,8 +3141,9 @@
         onLaunchMatchup: (idA, idB, dist, tplHits) => {
           appState.unitAId = idA;
           appState.unitBId = idB;
-          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+          appState.firstStrike = 'A';
+          appState.aOpts = makeCleanUnitOpts();
+          appState.bOpts = makeCleanUnitOpts();
           if (dist != null) {
             appState.distance = Math.max(1, Math.min(24, Number(dist) || 10));
             const sl = document.getElementById('rngCombatDist');
@@ -3139,8 +3168,14 @@
           toast(`🏆 Loaded mission "${m.name}" into Live Scoreboard!`);
         },
         onSendMeasuredToArena: ({ unitAId, unitBId, distance, templateHits, bHighGround }) => {
-          if (unitAId && getUnits().some((u) => u.id === unitAId)) appState.unitAId = unitAId;
-          if (unitBId && getUnits().some((u) => u.id === unitBId)) appState.unitBId = unitBId;
+          if (unitAId && getUnits().some((u) => u.id === unitAId) && unitAId !== appState.unitAId) {
+            appState.unitAId = unitAId;
+            appState.aOpts = makeCleanUnitOpts();
+          }
+          if (unitBId && getUnits().some((u) => u.id === unitBId) && unitBId !== appState.unitBId) {
+            appState.unitBId = unitBId;
+            appState.bOpts = makeCleanUnitOpts();
+          }
           appState.distance = Math.max(1, Math.min(24, Number(distance) || 10));
           if (templateHits != null && templateHits > 0) appState.templateHits = templateHits;
           if (typeof bHighGround === 'boolean') appState.bOpts.highGround = bHighGround;
@@ -3206,8 +3241,14 @@
       root.SCTMG_BALANCE_LAB.init({
         onToast: toast,
         onPatchApplied: (uid, defId) => {
-          if (uid) appState.unitAId = uid;
-          if (defId) appState.unitBId = defId;
+          if (uid && uid !== appState.unitAId) {
+            appState.unitAId = uid;
+            appState.aOpts = makeCleanUnitOpts();
+          }
+          if (defId && defId !== appState.unitBId) {
+            appState.unitBId = defId;
+            appState.bOpts = makeCleanUnitOpts();
+          }
           recomputeAndRender(false);
           if (root.SCTMG_ARMY_BUILDER) root.SCTMG_ARMY_BUILDER.render();
         },
@@ -3215,8 +3256,8 @@
           appState.unitAId = uid;
           if (defId) appState.unitBId = defId;
           appState.firstStrike = 'A';
-          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
+          appState.aOpts = makeCleanUnitOpts();
+          if (defId) appState.bOpts = makeCleanUnitOpts();
           switchView('arena');
           recomputeAndRender(true);
           const u = findUnit(uid);
@@ -3231,12 +3272,11 @@
         onLaunchMatchup: (idA, idB, dist, mode) => {
           appState.unitAId = idA;
           appState.unitBId = idB;
+          appState.firstStrike = 'A';
           if (dist) appState.distance = dist;
           if (mode) appState.combatMode = mode;
-          appState.aOpts.modelsAlive = null; appState.bOpts.modelsAlive = null;
-          appState.aOpts.upgrades = []; appState.bOpts.upgrades = [];
-          appState.aOpts.activeAbilities = []; appState.bOpts.activeAbilities = [];
-          appState.aOpts.cardBoosts = []; appState.bOpts.cardBoosts = [];
+          appState.aOpts = makeCleanUnitOpts();
+          appState.bOpts = makeCleanUnitOpts();
           document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
             if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
           });
@@ -3250,16 +3290,10 @@
         onSelectUnit: (side, unitId) => {
           if (side === 'B') {
             appState.unitBId = unitId;
-            appState.bOpts.modelsAlive = null;
-            appState.bOpts.upgrades = [];
-            appState.bOpts.activeAbilities = [];
-            appState.bOpts.cardBoosts = [];
+            appState.bOpts = makeCleanUnitOpts();
           } else {
             appState.unitAId = unitId;
-            appState.aOpts.modelsAlive = null;
-            appState.aOpts.upgrades = [];
-            appState.aOpts.activeAbilities = [];
-            appState.aOpts.cardBoosts = [];
+            appState.aOpts = makeCleanUnitOpts();
           }
           switchView('arena');
           recomputeAndRender(false);
@@ -3299,10 +3333,11 @@
         onLaunchPuzzleArena: (rep, title) => {
           appState.unitAId = rep.unitAId;
           appState.unitBId = rep.unitBId;
+          appState.firstStrike = 'A';
           appState.distance = rep.distance || 10;
           appState.combatMode = rep.mode || 'duel';
-          appState.aOpts = { ...appState.aOpts, modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], siegeMode: false, highGround: false, hidden: false, ...(rep.aOpts || {}) };
-          appState.bOpts = { ...appState.bOpts, modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], siegeMode: false, highGround: false, hidden: false, ...(rep.bOpts || {}) };
+          appState.aOpts = makeCleanUnitOpts(rep.aOpts || {});
+          appState.bOpts = makeCleanUnitOpts(rep.bOpts || {});
           const sl = document.getElementById('rngCombatDist');
           const lbl = document.getElementById('lblCombatDist');
           if (sl) sl.value = String(appState.distance);

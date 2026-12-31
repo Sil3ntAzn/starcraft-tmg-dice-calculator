@@ -2,7 +2,7 @@
  * StarCraft TMG — Offline-First Progressive Web App Service Worker
  * Network-First for core app & data files so real-time updates apply immediately while staying 100% offline-capable.
  */
-const CACHE_NAME = 'sctmg-arena-v531-20261230';
+const CACHE_NAME = 'sctmg-arena-v532-20261230';
 const SPRITE_CACHE_NAME = 'sctmg-sprites-v340';
 
 const CORE_ASSETS = [
