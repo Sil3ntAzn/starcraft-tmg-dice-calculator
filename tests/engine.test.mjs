@@ -2077,4 +2077,42 @@ test('Siege Tank modes use distinct cached art and the active weapon drives its 
   assert.equal(effect('Bile Bomb', 'bile_launcher').trajectory, 'bile');
 });
 
+test('Guided physical attack results match seeded weapon batches', () => {
+  const { createRandom } = require('../ui/matchup-share.js');
+  const unit = (id) => UNITS_MOD.OFFICIAL_UNITS.find((entry) => entry.id === id);
+  const cases = [
+    { attacker: 'marine', defender: 'zergling', defense: { evadeGranted: true, tough: 1, dodge: 1 }, evadeBlocksSurge: false },
+    { attacker: 'marine', defender: 'stalker', attack: { precision: 2 }, defense: { highGround: true }, evadeBlocksSurge: true },
+    { attacker: 'siege_tank', defender: 'zealot', attack: { siegeMode: true }, defense: { dmgReduction: 2, dmgReductionMin1: true } },
+    { attacker: 'infested_marine', defender: 'zealot', attack: { upgrades: ['Plagued Munitions'] } },
+  ];
+  for (const fixture of cases) {
+    const attacker = unit(fixture.attacker);
+    const defender = unit(fixture.defender);
+    const attackerOpts = fixture.attack || {};
+    const defenderOpts = fixture.defense || {};
+    const weapon = ENGINE.getEffectiveWeapons(attacker, attackerOpts.upgrades, 'assault', attackerOpts)[0];
+    const startingState = ENGINE.createInitialSquadState(defender, defenderOpts);
+    for (let seed = 1; seed <= 20; seed++) {
+      const batch = ENGINE.rollSingleWeaponBatch(attacker, weapon, defender, startingState, {
+        attackerOpts, defenderOpts, distance: 10, templateHits: 3,
+        overrides: { ...ENGINE.DEFAULT_OVERRIDES, evadeBlocksSurge: fixture.evadeBlocksSurge ?? true },
+        random: createRandom(seed),
+      });
+      assert.equal(batch.skipped, false);
+      const result = ENGINE.resolvePhysicalWeaponBatch(defender, startingState, batch.ctx, {
+        hits: batch.hits - batch.precisionSaved,
+        surge: batch.surgeRoll?.rawDie,
+        armor: batch.armorSaved,
+        evade: batch.evadeSaved,
+      });
+      assert.equal(result.armorPool, batch.armorRolls.length);
+      assert.equal(result.evadePool, batch.evadeRolls.length);
+      assert.equal(result.finalDamageDice, batch.finalDamageDice);
+      assert.equal(result.rawDamage, batch.rawDamage);
+      assert.deepEqual(result.outcome, batch.outcome);
+    }
+  }
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

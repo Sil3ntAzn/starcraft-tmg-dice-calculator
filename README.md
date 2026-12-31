@@ -24,6 +24,8 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
 - **Learn to play (`ui/how-to-play.js`)**
   - Follow a seven-step worked round from deployment through scoring, then try the Marine rifle attack in the Arena. Setup, dice, terrain, the rules quiz, and the official rulebook are available from the guide.
 - **Table View** combines the active matchup, unit search, official references, and the physical-roll helper in a compact layout for playing on a phone.
+  - In the Arena, **Roll at the table** prepares a weapon with its effective range, attack dice, and modifiers. Enter your real rolls in order and apply the result. If the defender survives, **Continue in Roll Helper** carries its remaining models and damage into the manual helper for the next volley.
+  - **Explain this result** breaks down a recorded volley and links the relevant rules. Tap a unit name in the Arena to inspect its artwork, equipped weapons, and statuses.
 - **🛡️ Command Center Army Builder, Hobby Studio & Tournament Packet (`ui/army-builder.js`)**:
   - Legal Minerals / 10% Vespene Gas / 5-Slot mustering, Official Starter Lists, **Army List Doctor**, **⚖️ Side-by-Side Army List A/B Tester**, **Smart Upgrade Optimizer**, **12-Threat Tournament Matchup Heat Matrix**, **3-Unit Side-by-Side Comparator**, **💼 Collection Value & "Pile of Shame" Hobby Portfolio + Citadel/Vallejo/Army Painter Shopping List**, **`5×2mm` Magnet Calculator**, and **🏆 1-Click Complete Tournament Player Packet** (Official Cover Sheet + QR Seed + Unit Datacards + 28 Cut-Out Tokens + 1-Page Pocket Cheat Sheet).
 - **💰 Live Model Prices, Next-Buy Roadmap, Cart Splitter & Target-Price Alerts from `thrifthammer.com` (`data/sc-prices-thrifthammer.js`)**:

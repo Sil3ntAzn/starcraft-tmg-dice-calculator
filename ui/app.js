@@ -12,6 +12,7 @@
   const WELCOME_KEY = 'sctmg_welcome_dismissed_v1';
   const SAVED_MATCHUPS_KEY = 'sctmg_saved_matchups_v1';
   const SHARE = root.SCTMG_MATCHUP_SHARE;
+  const ATTACK_WORKFLOW = root.SCTMG_ATTACK_WORKFLOW;
   const LIVE_APP_URL = 'https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/';
   const APP_VIEWS = ['arena', 'army', 'map', 'scoreboard', 'overlay', 'table'];
   const BEGINNER_COMBAT_MODES = ['duel', 'shooting', 'fighting'];
@@ -60,6 +61,7 @@
   let lastDuel = null;
   let lastWinRate = null;
   let lastBattleVersions = null;
+  let openingWeapon = '';
   let sharedMatchup = null;
   let invalidMatchupLink = false;
   let guideTrigger = null;
@@ -316,6 +318,138 @@
     });
   }
 
+  function renderOpeningAttack(attacker, defender, attackerOpts, defenderOpts) {
+    const host = document.getElementById('arenaAttackSetup');
+    const { attacks, message, action } = ATTACK_WORKFLOW.inspectOpening({
+      attacker, defender, attackerOpts, defenderOpts,
+      mode: appState.combatMode, distance: appState.distance, templateHits: appState.templateHits, overrides: appState.overrides,
+    });
+    if (!attacks.length) {
+      host.innerHTML = `<div><strong>Opening weapon unavailable</strong><p>${esc(message)}</p></div>
+        ${action ? `<button type="button" class="btn btn-sm" id="btnFixOpeningAttack">${esc(action.label)}</button>` : ''}`;
+      host.querySelector('#btnFixOpeningAttack')?.addEventListener('click', () => {
+        if (action.distance != null) appState.distance = action.distance;
+        if (action.mode) appState.combatMode = action.mode;
+        recomputeAndRender(false);
+        (host.querySelector('#btnRollOpeningAtTable') || document.getElementById('rngCombatDist')).focus({ preventScroll: true });
+      });
+      return;
+    }
+    const chosen = attacks.find((attack) => attack.ctx.weapon.name === openingWeapon) || attacks[0];
+    host.innerHTML = `
+      <div>
+        <label for="arenaOpeningWeapon">Opening weapon</label>
+        <select class="input-sm" id="arenaOpeningWeapon" ${attacks.length === 1 ? 'disabled' : ''}>
+          ${attacks.map((attack, index) => `<option value="${index}" ${attack === chosen ? 'selected' : ''}>${esc(attack.ctx.weapon.name)}</option>`).join('')}
+        </select>
+        <p id="arenaOpeningPool"></p>
+      </div>
+      <button type="button" class="btn btn-sm" id="btnRollOpeningAtTable">Roll at the table</button>`;
+    const select = host.querySelector('#arenaOpeningWeapon');
+    const summary = host.querySelector('#arenaOpeningPool');
+    const update = () => {
+      const attack = attacks[Number(select.value)];
+      openingWeapon = attack.ctx.weapon.name;
+      summary.textContent = `${attacker.name} → ${defender.name} · ${ATTACK_WORKFLOW.describePool(attack.ctx).slice(0, 2).join(' · ')}`;
+    };
+    select.addEventListener('change', update);
+    update();
+    const button = host.querySelector('#btnRollOpeningAtTable');
+    button.addEventListener('click', () => startGuidedAttack(attacks[Number(select.value)], button));
+  }
+
+  function startGuidedAttack(attack, trigger) {
+    const arena = root.SCTMG_ARENA;
+    if (arena.getPlaybackState().playing) arena.togglePlay();
+    const host = document.getElementById('tableGuidedAttack');
+    const matchup = document.getElementById('tableMatchup');
+    const tray = document.getElementById('tableRollHost');
+    const backToArena = () => {
+      switchView('arena');
+      const target = trigger.isConnected ? trigger : document.getElementById('btnRollOpeningAtTable');
+      (target || document.getElementById('btnArenaStep')).focus();
+    };
+    host.hidden = false;
+    matchup.hidden = true;
+    tray.hidden = true;
+    ATTACK_WORKFLOW.renderPhysicalAttack(host, attack, {
+      onExit: (applied) => {
+        host.hidden = true;
+        matchup.hidden = false;
+        tray.hidden = false;
+        if (applied) {
+          root.SCTMG_FAST_ROLLER.loadPhysicalDefender(applied.defender, applied.outcome.modelsAlive, {
+            ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel,
+          });
+          document.getElementById('rrHits').focus();
+        } else {
+          document.getElementById('btnTableUseDefender').focus();
+        }
+      },
+      onArena: backToArena,
+    });
+    switchView('table');
+    document.getElementById('guidedAttackHeading').focus();
+  }
+
+  function inspectArenaUnit(side) {
+    const E = root.SCTMG_ENGINE;
+    const models = root.SCTMG_MODELS;
+    const arena = root.SCTMG_ARENA;
+    if (arena.getPlaybackState().playing) arena.togglePlay();
+    const unit = findUnit(side === 'A' ? appState.unitAId : appState.unitBId);
+    const opts = side === 'A' ? appState.aOpts : appState.bOpts;
+    const playback = arena.getPlaybackState();
+    const state = side === 'A' ? playback.stateA : playback.stateB;
+    const step = playback.activeStep;
+    const meta = models.getModelMeta(unit, opts);
+    const tank = unit.id === 'siege_tank' || unit.id === 'infested_siege_tank';
+    const status = [
+      meta.variantLabel || (tank ? 'Tank Mode' : ''),
+      E.isFlyingUnit(unit) ? 'Flying' : '',
+      opts.highGround ? 'High ground' : '',
+      opts.evadeGranted ? 'Cover / Evade granted' : '',
+      opts.hidden ? 'Hidden' : '',
+      opts.burrowed ? 'Burrowed' : '',
+      opts.stationary ? 'Stationary' : '',
+      opts.engaged || step?.engaged ? 'Engaged' : '',
+      opts.stimpack ? 'Stimpack' : '',
+      state?.shieldMax ? (state.shielded ? 'Shielded' : 'Shields broken') : '',
+      state?.modelsAlive === 0 ? 'Eliminated' : '',
+    ].filter(Boolean);
+    const weapons = ['assault', 'combat'].flatMap((phase) => E.getEffectiveWeapons(unit, opts.upgrades, phase, opts));
+    const portrait = (path, alt) => path ? `<img src="${esc(path)}" alt="${esc(alt)}" />` : '<p>Artwork unavailable</p>';
+    const currentArt = models.getSpritePath(unit, opts);
+    const modes = tank ? [false, true].map((siegeMode) => {
+      const modeOpts = { ...opts, siegeMode };
+      const label = siegeMode ? 'Siege Mode' : 'Tank Mode';
+      const art = models.getBundledSpritePath(unit, modeOpts);
+      const names = E.getEffectiveWeapons(unit, opts.upgrades, 'assault', modeOpts).map((weapon) => weapon.name);
+      return `<figure ${siegeMode === Boolean(opts.siegeMode) ? 'class="inspect-current-mode"' : ''}>
+        ${portrait(art, `${unit.name} in ${label}`)}
+        <figcaption><strong>${label}</strong>${siegeMode === Boolean(opts.siegeMode) ? ' · Active' : ''}<small>${esc(names.join(', '))}</small></figcaption>
+      </figure>`;
+    }).join('') : '';
+    const activePath = models.getBundledSpritePath(unit, opts);
+    document.getElementById('unitInspectHeading').textContent = unit.name;
+    document.getElementById('unitInspectBody').innerHTML = `
+      ${tank ? `<div class="inspect-modes">${modes}</div>` : ''}
+      ${!tank || currentArt !== activePath ? `<div class="inspect-portrait">${portrait(currentArt, unit.name)}</div>` : ''}
+      <p>${esc(unit.faction)} · ${esc(meta.baseMm)} base${state ? ` · ${state.modelsAlive}/${state.modelsMax} models` : ''}</p>
+      ${status.length ? `<ul class="attack-chips" aria-label="Active statuses">${status.map((value) => `<li>${esc(value)}</li>`).join('')}</ul>` : ''}
+      ${step?.attackerSide === side && step.phase !== 'charge' ? `<p><strong>Current volley</strong> ${esc(step.weaponName)}</p>` : ''}
+      <h3>Equipped weapons</h3>
+      ${weapons.length ? `<ul class="inspect-weapons">${weapons.map((weapon) => `<li>
+        <strong>${esc(weapon.name)}</strong><span>${weapon.phase === 'combat' ? 'Close combat' : `Range ${esc(weapon.range)}`} · ${esc(weapon.roa)} attack dice per firing model · ${esc(weapon.dmg)} damage</span>
+      </li>`).join('')}</ul>` : '<p>No weapons equipped.</p>'}
+      ${renderUnitReferences(unit)}`;
+    const dialog = document.getElementById('unitInspectDialog');
+    dialog.showModal();
+    dialog.addEventListener('close', () => {
+      document.querySelector(`[data-hud-inspect="${side}"]`)?.focus({ preventScroll: true });
+    }, { once: true });
+  }
+
   function restoreRecentBattle(record) {
     appState.unitAId = record.unitA.id;
     appState.unitBId = record.unitB.id;
@@ -351,6 +485,7 @@
     const { atkUnit, defUnit, atkOpts, defOpts } = getActiveCombatants(uA, uB, aO, bO);
     syncArenaControls();
     syncAttackerRoleUi();
+    renderOpeningAttack(atkUnit, defUnit, atkOpts, defOpts);
 
     const simMode = effectiveSimMode();
     const rollSeed = appState.rollSeed;
@@ -3109,6 +3244,8 @@
     on('btnArenaReplay', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.replay());
     on('btnArenaSkip', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.skipToEnd());
     on('arenaWoundsHud', 'click', (event) => {
+      const inspect = event.target.closest('[data-hud-inspect]');
+      if (inspect) { inspectArenaUnit(inspect.dataset.hudInspect); return; }
       const pick = event.target.closest('[data-hud-unit]');
       if (pick) {
         if (root.SCTMG_ARENA?.getPlaybackState().playing) root.SCTMG_ARENA.togglePlay();
@@ -3121,6 +3258,33 @@
       opts.siegeMode = !opts.siegeMode;
       recomputeAndRender(false);
       document.querySelector(`[data-hud-siege="${side}"]`)?.focus({ preventScroll: true });
+    });
+    on('arenaDiceConsole', 'click', (event) => {
+      const arena = root.SCTMG_ARENA;
+      if (event.target.closest('.attack-explanation summary') && arena.getPlaybackState().playing) {
+        event.preventDefault();
+        arena.togglePlay();
+        const details = document.querySelector('#arenaDiceConsole .attack-explanation');
+        if (details) {
+          details.open = true;
+          details.querySelector('summary').focus({ preventScroll: true });
+        }
+        return;
+      }
+      const rule = event.target.closest('[data-attack-rule]');
+      if (rule) { openRulesModal(rule.dataset.attackRule); return; }
+      const roll = event.target.closest('[data-roll-active]');
+      if (!roll) return;
+      const step = arena.getPlaybackState().activeStep;
+      if (!step?.defenderBefore || !step.batch?.ctx?.weapon) return;
+      const unitFor = (side) => findUnit(side === 'A' ? appState.unitAId : appState.unitBId);
+      startGuidedAttack({
+        attacker: unitFor(step.attackerSide),
+        defender: unitFor(step.defenderSide),
+        ctx: step.batch.ctx,
+        defenderBefore: step.defenderBefore,
+        distance: step.distanceAfter,
+      }, roll);
     });
     const setActiveAttackerSide = (side, announce) => {
       appState.firstStrike = side === 'B' ? 'B' : 'A';
@@ -3280,6 +3444,7 @@
 
     // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals, OBS overlay, or tours; Arena hotkeys paused while overlay/modal is open)
     document.addEventListener('keydown', (e) => {
+      if (document.getElementById('unitInspectDialog').open) return;
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
         if (root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette) {
@@ -3312,7 +3477,7 @@
       if (obsOverlayActive || document.querySelector('.modal-backdrop.open')) return;
       if (e.target?.closest?.('input, textarea, select, button, a, [contenteditable]')) return;
       if (e.code === 'Space' && appState.view === 'arena') { e.preventDefault(); root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay(); }
-      else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep(); }
+      else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA?.stepOnce(); }
       else if (e.key.toLowerCase() === 'r' && appState.view === 'arena') { beginNewRoll(); }
       else if (e.key.toLowerCase() === 's' && appState.view === 'arena') { document.getElementById('btnReverseFirst').click(); }
     });
@@ -3403,7 +3568,9 @@
             shot.textContent = step ? `${pb.unitNames[step.attackerSide]} · ${step.weaponName} → ${pb.unitNames[step.defenderSide]}` : '';
           }
           root.SCTMG_ARENA.renderWoundsHud(woundsHud);
-          root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
+          const diceConsole = document.getElementById('arenaDiceConsole');
+          diceConsole.hidden = !pb.totalSteps;
+          if (pb.totalSteps) root.SCTMG_ARENA.renderDiceConsole(diceConsole);
           if (root.SCTMG_ARENA.renderBattleHistory) {
             root.SCTMG_ARENA.renderBattleHistory(document.getElementById('arenaBattleHistory'), toast);
           }

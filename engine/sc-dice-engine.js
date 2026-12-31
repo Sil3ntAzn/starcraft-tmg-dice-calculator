@@ -1111,13 +1111,13 @@
 
     const extraRoaMod = (Number(atkOpts.roaMod) || 0) + (atkAct.roaAll || 0) + (phase === 'assault' ? (atkAct.roaAssault || 0) : (atkAct.roaCombat || 0));
     const stimpackRoa = (atkOpts.stimpack && phase === 'assault') ? 1 : 0;
-    let totalDice = fireItUpFtModels > 0
+    const attackDiceBeforePenalty = fireItUpFtModels > 0
       ? Math.max(0, fireItUpFtModels * templateHits + Math.max(0, firingModels - fireItUpFtModels) * Math.max(1, roaPerModel + burstBonus + lockedInBonus + extraRoaMod + stimpackRoa))
       : Math.max(0, firingModels * Math.max(1, roaPerModel + burstBonus + lockedInBonus + extraRoaMod + stimpackRoa));
     // Guardian Shield (-1 die) / Point Defense Laser (-2 dice vs non-INSTANT ranged attacks)
-    if (phase === 'assault' && totalDice > 0 && defAct.enemyRangedDicePenalty > 0 && !(defAct.pddIgnoreInstant && kw.instant)) {
-      totalDice = Math.max(1, totalDice - defAct.enemyRangedDicePenalty);
-    }
+    const totalDice = (phase === 'assault' && attackDiceBeforePenalty > 0 && defAct.enemyRangedDicePenalty > 0 && !(defAct.pddIgnoreInstant && kw.instant))
+      ? Math.max(1, attackDiceBeforePenalty - defAct.enemyRangedDicePenalty)
+      : attackDiceBeforePenalty;
 
     // Effective Hit TN (+X modifier reduces TN; -X modifier increases TN; incl. Debilitating Saliva -1 Hit within 8")
     const defHitPenalty = (phase === 'assault' && defAct.debuffEnemyRangedHit > 0 && (distance == null || distance <= 8)) ? defAct.debuffEnemyRangedHit : 0;
@@ -1229,13 +1229,23 @@
       weapon,
       kw,
       phase,
+      distance,
+      baseRange,
+      maxRange,
+      rangeHitMod,
       firingModels,
       totalDice,
+      burstBonus,
+      lockedInBonus,
+      stimpackRoa,
+      extraRoaMod,
+      diceLost: attackDiceBeforePenalty - totalDice,
       isTemplate,
       templateHits,
       effHitTN,
       hitMod,
       surgeMatches,
+      surgeTags: effectiveSurgeTags,
       effSurgeDice,
       effPrecision,
       effCrit,
@@ -1329,8 +1339,65 @@
     };
   }
 
+  function resolveAttackPool(ctx, naturalHits, surge) {
+    const precisionSaved = Math.min(ctx.effPrecision, ctx.totalDice - naturalHits);
+    const hits = naturalHits + precisionSaved;
+    const rawBypass = surge + ctx.effCrit;
+    const dodgeBlocked = Math.min(rawBypass, ctx.effDodge);
+    const bypassCount = Math.min(hits, rawBypass - dodgeBlocked);
+    return { precisionSaved, hits, dodgeBlocked, bypassCount, armorPool: hits - bypassCount };
+  }
+
+  function resolveArmourPool(ctx, attack, armorSaved) {
+    const failed = attack.armorPool - armorSaved;
+    const toughSaved = Math.min(failed, ctx.effTough);
+    const armorFailed = failed - toughSaved;
+    const damagePoolBeforeEvade = attack.bypassCount + armorFailed;
+    const evadePool = ctx.evadeEligible && ctx.effEvadeTN != null
+      ? (ctx.overrides.evadeBlocksSurge ? damagePoolBeforeEvade : armorFailed)
+      : 0;
+    return { toughSaved, armorFailed, damagePoolBeforeEvade, evadePool };
+  }
+
+  function resolveWeaponDamage(defender, defState, ctx, finalDamageDice) {
+    const rawDamage = finalDamageDice * ctx.effDmg;
+    let outcome = applyDamageToSquad(defender, defState, rawDamage, ctx.concentratedCap);
+    if (ctx.plaguedBonus && outcome.damageDealt > 0 && outcome.modelsAlive > 0) {
+      const hp = Math.max(1, Number(defState.hpPerModel || defender.stats?.hp) || 1);
+      if (outcome.damageMarker + 1 < hp + outcome.remainingShield) {
+        outcome = { ...outcome, damageDealt: outcome.damageDealt + 1, damageMarker: outcome.damageMarker + 1 };
+      }
+    }
+    return { rawDamage, outcome };
+  }
+
+  function getPhysicalSurgeProfile(ctx) {
+    const expr = String(ctx.effSurgeDice || '-').trim();
+    if (!ctx.surgeMatches || !expr || expr === '-') return { value: 0 };
+    if (ctx.isTemplate) return { value: ctx.templateHits };
+    const dice = expr.match(/^(\d*)D(3|6)(?:\+(\d+))?$/i);
+    if (!dice) return { value: Number.parseInt(expr, 10) || 0 };
+    const count = Number(dice[1]) || 1;
+    return { min: count, max: count * Number(dice[2]), bonus: Number(dice[3]) || 0 };
+  }
+
+  function resolvePhysicalWeaponBatch(defender, defState, ctx, rolls = {}) {
+    const bounded = (value, max) => Math.max(0, Math.min(max, Math.trunc(Number(value) || 0)));
+    const surgeProfile = getPhysicalSurgeProfile(ctx);
+    const surgeValue = surgeProfile.value ?? (Math.max(surgeProfile.min, bounded(rolls.surge, surgeProfile.max)) + surgeProfile.bonus);
+    const attack = resolveAttackPool(ctx, bounded(rolls.hits, ctx.totalDice), surgeValue);
+    const armorSaved = bounded(rolls.armor, attack.armorPool);
+    const armour = resolveArmourPool(ctx, attack, armorSaved);
+    const evadeSaved = bounded(rolls.evade, armour.evadePool);
+    const finalDamageDice = armour.damagePoolBeforeEvade - evadeSaved;
+    return {
+      ...attack, ...armour, armorSaved, evadeSaved, finalDamageDice, surgeValue,
+      ...resolveWeaponDamage(defender, defState, ctx, finalDamageDice),
+    };
+  }
+
   /**
-   * Execute ONE granular Three-Pool attack batch (for live HD-2D Arena animation & Dice Console).
+   * Execute one Three-Pool weapon batch for the Arena and simulator.
    */
   function rollSingleWeaponBatch(attacker, weapon, defender, defState, opts) {
     const random = opts?.random || Math.random;
@@ -1360,27 +1427,12 @@
     // Step 1: Attack Pool
     const hitRolls = [];
     let naturalHits = 0;
-    let misses = 0;
     for (let i = 0; i < ctx.totalDice; i++) {
       const r = rollD6(random);
       const ok = r === 6 || (r !== 1 && r >= ctx.effHitTN);
       hitRolls.push({ val: r, ok, salvaged: false });
       if (ok) naturalHits++;
-      else misses++;
     }
-
-    // PRECISION (X): salvage up to X misses into Armour Pool
-    let precisionSaved = 0;
-    if (ctx.effPrecision > 0 && misses > 0) {
-      for (let i = 0; i < hitRolls.length && precisionSaved < ctx.effPrecision; i++) {
-        if (!hitRolls[i].ok) {
-          hitRolls[i].salvaged = true;
-          hitRolls[i].ok = true;
-          precisionSaved++;
-        }
-      }
-    }
-    const armourPoolInitial = naturalHits + precisionSaved;
 
     // Step 2: Resolve Surge + Critical Hit - Dodge
     let surgeRoll = null;
@@ -1395,73 +1447,57 @@
         surgeVal = ctx.surgeMatches ? sr.rolled : 0;
       }
     }
-    const rawBypass = surgeVal + ctx.effCrit;
-    const afterDodge = Math.max(0, rawBypass - ctx.effDodge);
-    const bypassCount = Math.min(armourPoolInitial, afterDodge);
-    const armourToRoll = Math.max(0, armourPoolInitial - bypassCount);
+    const { precisionSaved, hits, bypassCount, dodgeBlocked, armorPool } = resolveAttackPool(ctx, naturalHits, surgeVal);
+    let remainingPrecision = precisionSaved;
+    for (const roll of hitRolls) {
+      if (remainingPrecision === 0) break;
+      if (!roll.ok) {
+        roll.ok = true;
+        roll.salvaged = true;
+        remainingPrecision--;
+      }
+    }
 
     // Step 3: Armour Pool + TOUGH (X)
     const armorRolls = [];
     let armorSaved = 0;
-    let armorFailed = 0;
-    for (let i = 0; i < armourToRoll; i++) {
+    for (let i = 0; i < armorPool; i++) {
       const r = rollD6(random);
       const saved = r === 6 || (r !== 1 && r >= ctx.effArmorTN);
       armorRolls.push({ val: r, saved, toughSaved: false });
       if (saved) armorSaved++;
-      else armorFailed++;
     }
-    let toughSaved = 0;
-    if (ctx.effTough > 0 && armorFailed > 0) {
-      for (let i = 0; i < armorRolls.length && toughSaved < ctx.effTough; i++) {
-        if (!armorRolls[i].saved) {
-          armorRolls[i].toughSaved = true;
-          armorRolls[i].saved = true;
-          toughSaved++;
-          armorFailed--;
-        }
+    const { toughSaved, damagePoolBeforeEvade, evadePool } = resolveArmourPool(ctx, { armorPool, bypassCount }, armorSaved);
+    let remainingTough = toughSaved;
+    for (const roll of armorRolls) {
+      if (remainingTough === 0) break;
+      if (!roll.saved) {
+        roll.toughSaved = true;
+        roll.saved = true;
+        remainingTough--;
       }
     }
-
-    const damagePoolBeforeEvade = bypassCount + armorFailed;
 
     // Step 4: Conditional Evade Roll (Official FAQ: Evade can cancel Surge/Crit dice too unless overridden)
     const evadeRolls = [];
     let evadeSaved = 0;
-    let finalDamageDice = damagePoolBeforeEvade;
-    if (ctx.evadeEligible && ctx.effEvadeTN != null && damagePoolBeforeEvade > 0) {
-      const evadableCount = ctx.overrides.evadeBlocksSurge ? damagePoolBeforeEvade : armorFailed;
-      const nonEvadable = damagePoolBeforeEvade - evadableCount;
-      let evFailed = 0;
-      for (let i = 0; i < evadableCount; i++) {
-        const r = rollD6(random);
-        const saved = r === 6 || (r !== 1 && r >= ctx.effEvadeTN);
-        evadeRolls.push({ val: r, saved });
-        if (saved) evadeSaved++;
-        else evFailed++;
-      }
-      finalDamageDice = nonEvadable + evFailed;
+    for (let i = 0; i < evadePool; i++) {
+      const r = rollD6(random);
+      const saved = r === 6 || (r !== 1 && r >= ctx.effEvadeTN);
+      evadeRolls.push({ val: r, saved });
+      if (saved) evadeSaved++;
     }
-
-    // Step 5: Damage & Casualties (+ Plagued Munitions non-lethal bonus damage)
-    const rawDamage = finalDamageDice * ctx.effDmg;
-    let outcome = applyDamageToSquad(defender, defState, rawDamage, ctx.concentratedCap);
-    if (ctx.plaguedBonus && outcome.damageDealt > 0 && outcome.modelsAlive > 0) {
-      const hpM = Math.max(1, Number(defState.hpPerModel || (defender.stats && defender.stats.hp)) || 1);
-      if (outcome.damageMarker + 1 < hpM + outcome.remainingShield) {
-        outcome = { ...outcome, damageDealt: outcome.damageDealt + 1, damageMarker: outcome.damageMarker + 1 };
-      }
-    }
+    const finalDamageDice = damagePoolBeforeEvade - evadeSaved;
 
     return {
       ctx,
       skipped: false,
       hitRolls,
-      hits: armourPoolInitial,
+      hits,
       precisionSaved,
       surgeRoll,
       bypassCount,
-      dodgeBlocked: Math.min(rawBypass, ctx.effDodge),
+      dodgeBlocked,
       armorRolls,
       armorSaved,
       toughSaved,
@@ -1469,8 +1505,7 @@
       evadeRolls,
       evadeSaved,
       finalDamageDice,
-      rawDamage,
-      outcome,
+      ...resolveWeaponDamage(defender, defState, ctx, finalDamageDice),
     };
   }
 
@@ -2320,6 +2355,7 @@
           weaponName: w.name,
           engaged,
           distanceAfter: curDist,
+          defenderBefore: { ...defLive },
           batch,
           stateA: { ...stA },
           stateB: { ...stB },
@@ -3666,6 +3702,8 @@
     computeWeaponContext,
     applyDamageToSquad,
     createInitialSquadState,
+    getPhysicalSurgeProfile,
+    resolvePhysicalWeaponBatch,
     rollSingleWeaponBatch,
     rollImpactHits,
     rollAttackSequence,

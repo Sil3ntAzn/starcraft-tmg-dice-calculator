@@ -4,7 +4,7 @@
  */
 importScripts('./data/sc-unit-models.js?v=5.6.0');
 
-const CACHE_NAME = 'sctmg-arena-v561';
+const CACHE_NAME = 'sctmg-arena-v570';
 const SPRITE_CACHE_NAME = 'sctmg-sprites-v340';
 const SPRITE_ASSETS = Object.keys(self.SCTMG_MODELS.MODEL_META)
   .map((id) => self.SCTMG_MODELS.getBundledSpritePath(id));
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
   './index.html',
   './styles.css',
   './command-console.css',
+  './attack-workflow.css',
   './assets/fonts/barlow-semi-condensed-700.woff2',
   './assets/arena/frontier-refinery.webp',
   './manifest.webmanifest',
@@ -33,6 +34,7 @@ const CORE_ASSETS = [
   './ui/sfx.js',
   './ui/qr.js',
   './ui/arena.js',
+  './ui/attack-workflow.js',
   './ui/army-builder.js',
   './ui/tactical-map.js',
   './ui/skirmish-sandbox.js',

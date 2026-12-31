@@ -37,6 +37,7 @@
     // v4.0.0 Physical Tabletop Real-Roll Helper state
     rrUnitId: 'stalker',
     rrModelsAlive: 2,
+    rrHpPerModel: null,
     rrShielded: true,
     rrDamageMarker: 0,
     rrHits: 8,
@@ -77,7 +78,7 @@
     const startDmgMark = Math.max(0, Math.round(Number(inp.damageMarker) || 0));
     const supBefore = E.getCurrentSupply(defender, modelsAlive);
     const squadState = {
-      hpPerModel: Math.max(1, Number(defender.stats && defender.stats.hp) || 1),
+      hpPerModel: Math.max(1, Number(inp.hpPerModel ?? defender.stats?.hp) || 1),
       modelsMax: maxModels,
       modelsAlive,
       shieldMax,
@@ -278,6 +279,7 @@
         if (state.rrModelsAlive > maxM) state.rrModelsAlive = maxM;
         const out = def ? computePhysicalRollOutcome(def, {
           modelsAlive: state.rrModelsAlive,
+          hpPerModel: state.rrHpPerModel,
           shielded: state.rrShielded,
           damageMarker: state.rrDamageMarker,
           hits: state.rrHits,
@@ -399,6 +401,7 @@
       if (!def) return;
       const out = computePhysicalRollOutcome(def, {
         modelsAlive: state.rrModelsAlive,
+        hpPerModel: state.rrHpPerModel,
         shielded: state.rrShielded,
         damageMarker: state.rrDamageMarker,
         hits: state.rrHits,
@@ -411,6 +414,10 @@
         state.rrModelsAlive = Math.max(1, out.nextState.modelsAlive);
         state.rrShielded = Boolean(out.nextState.shielded);
         state.rrDamageMarker = out.nextState.damageMarker || 0;
+        state.rrHits = 0;
+        state.rrBypass = 0;
+        state.rrArmourSaved = 0;
+        state.rrEvadeSaved = 0;
         render();
       }
     };
@@ -422,6 +429,7 @@
       if (!def) return;
       const out = computePhysicalRollOutcome(def, {
         modelsAlive: state.rrModelsAlive,
+        hpPerModel: state.rrHpPerModel,
         shielded: state.rrShielded,
         damageMarker: state.rrDamageMarker,
         hits: state.rrHits,
@@ -479,6 +487,7 @@
       state.rrUnitId = rrSel.value;
       if (u) {
         state.rrModelsAlive = u.small ? u.small.models : 1;
+        state.rrHpPerModel = null;
         state.rrShielded = Boolean(u.stats && u.stats.shield > 0);
         state.rrDamageMarker = 0;
       }
@@ -518,12 +527,14 @@
     return firstMount;
   }
 
-  function loadPhysicalDefender(unit, modelsAlive) {
+  function loadPhysicalDefender(unit, modelsAlive, condition) {
     if (!unit) return;
     state.rrUnitId = unit.id;
     state.rrModelsAlive = modelsAlive;
-    state.rrShielded = Boolean(unit.stats?.shield > 0);
-    state.rrDamageMarker = 0;
+    state.rrHpPerModel = condition?.hpPerModel ?? null;
+    state.rrShielded = condition?.shielded ?? Boolean(unit.stats?.shield > 0);
+    // The manual helper uses a hull-only marker after shields break.
+    state.rrDamageMarker = Math.max(0, (condition?.damageMarker || 0) - (state.rrShielded ? 0 : condition?.remainingShield || 0));
     state.rrHits = 0;
     state.rrBypass = 0;
     state.rrArmourSaved = 0;

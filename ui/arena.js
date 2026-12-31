@@ -1674,8 +1674,8 @@
     const firingSide = activeStep?.attackerSide || duel.firstStrike || 'A';
     const focusButton = typeof document !== 'undefined' && containerEl.contains?.(document.activeElement)
       ? document.activeElement : null;
-    const focusSide = focusButton?.dataset.hudUnit ?? focusButton?.dataset.hudSiege;
-    const focusAttr = focusButton?.hasAttribute('data-hud-siege') ? 'data-hud-siege' : 'data-hud-unit';
+    const focusAttr = ['data-hud-unit', 'data-hud-siege', 'data-hud-inspect'].find((attr) => focusButton?.hasAttribute(attr));
+    const focusSide = focusAttr ? focusButton.getAttribute(focusAttr) : null;
 
     const renderSide = (unit, state, opts, side) => {
       const hpPer = state.hpPerModel || unit.stats?.hp || 1;
@@ -1705,7 +1705,7 @@
             </button>
             <div class="hud-console-main">
               <p class="hud-side-tag"><span>${side}</span> ${escHtml(faction)} <span class="hud-role">${role}</span></p>
-              <strong class="hud-unit-name">${safeName}</strong>
+              <button type="button" class="hud-unit-name hud-inspect-button" data-hud-inspect="${side}" aria-label="Inspect ${safeName}">${safeName}</button>
               ${variant ? `<span class="hud-variant">${escHtml(variant)}</span>` : ''}
               <div class="hud-stats-right">
                 <span class="hud-telemetry-chip">Models <strong>${state.modelsAlive}/${state.modelsMax}</strong></span>
@@ -1813,6 +1813,7 @@
             <div class="dice-strip"><strong>${ci.startDist}" → ${ci.endDist}"</strong> ${ci.succeeded ? '(In Close Combat!)' : '(Advancing...)'}</div>
           </div>
         </div>
+        ${root.SCTMG_ATTACK_WORKFLOW?.renderVolleyExplanation(activeStep) || ''}
       `;
       return;
     }
@@ -1879,6 +1880,7 @@
         <span><i class="die-dot dot-evade"></i>Evade</span>
         <span><i class="die-dot dot-fail"></i>Miss / Fail</span>
       </div>
+      ${root.SCTMG_ATTACK_WORKFLOW?.renderVolleyExplanation(activeStep) || ''}
     `;
   }
 
