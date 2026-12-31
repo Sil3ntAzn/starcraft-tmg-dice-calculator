@@ -399,3 +399,119 @@ test.describe('compact desktop layout and keyboard', () => {
     await expect(page.locator('.hud-a .hud-unit-name')).toHaveText('Marauder');
   });
 });
+
+test('resumes an offline tabletop roll and undoes the applied result after reopening', async ({ page, context }) => {
+  await openArena(page, { a: 'marine', b: 'zergling', mode: 'shooting', dist: '10' });
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.getByRole('button', { name: 'Roll at the table', exact: true }).click();
+  await page.getByLabel('Natural hits', { exact: true }).fill('4');
+  await page.getByLabel('Surge roll').fill('2');
+  await page.getByRole('button', { name: 'Next: Armour' }).click();
+  await page.getByLabel('Armour saves passed', { exact: true }).fill('1');
+
+  await context.setOffline(true);
+  await page.goto('?v=table');
+  await page.getByRole('button', { name: /Resume tabletop roll/ }).click();
+  await expect(page.getByLabel('Armour saves passed', { exact: true })).toHaveValue('1');
+  await page.getByRole('button', { name: 'Review result' }).click();
+  await page.getByRole('button', { name: 'Apply result', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue in Roll Helper' }).click();
+  await page.reload();
+  await expect(page.locator('#rrModels')).toHaveValue('9');
+  await page.locator('.table-roll-journal summary').click();
+  await expect(page.locator('.table-roll-journal')).toContainText('3 damage · 3 lost');
+  await page.getByRole('button', { name: 'Undo last tabletop roll' }).click();
+  await expect(page.locator('#guidedResultHeading')).toHaveText('Result preview');
+  await expect(page.locator('.table-roll-journal')).toContainText('Undone');
+});
+
+test('previews a Live squad roll, rejects a stale preview, and undoes the recorded attack', async ({ page }) => {
+  await page.goto('?v=scoreboard');
+  await page.locator('[data-sb-load-army="p1"]').click();
+  const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+  await marine.locator('[data-sb-deploy]').click();
+  await marine.getByRole('button', { name: 'Roll against squad' }).click();
+  await expect(page.locator('#rrModels')).toHaveValue('6');
+  await page.getByRole('textbox', { name: /^Weapon name/ }).fill('Test rifle');
+  await page.getByLabel('Hits rolled').fill('4');
+
+  const liveTab = page.locator('.app-view-tab[data-app-view="scoreboard"]');
+  const tableTab = page.getByRole('tab', { name: 'Table View' });
+  await liveTab.click();
+  await marine.locator('[data-sb-casualty$="|-1"]').click();
+  await tableTab.click();
+  await page.getByRole('button', { name: 'Apply result to Live' }).click();
+  await expect(page.locator('#rrRollNotice')).toContainText('Live squad changed');
+  await page.getByRole('button', { name: 'Refresh Live squad' }).click();
+  await expect(page.locator('#rrModels')).toHaveValue('5');
+  await expect(page.getByLabel('Hits rolled')).toHaveValue('4');
+  await page.getByRole('button', { name: 'Apply result to Live' }).click();
+  await expect(page.getByRole('button', { name: 'Apply result to Live' })).toBeHidden();
+  await liveTab.click();
+  await expect(marine).toContainText('3/6');
+  await expect(page.locator('.sb-timeline-list')).toContainText('Test rifle → Marine: 4 damage, 2 lost');
+
+  await tableTab.click();
+  await page.getByRole('textbox', { name: /^Weapon name/ }).fill('Follow-up rifle');
+  await page.getByLabel('Hits rolled').fill('2');
+  await page.getByRole('button', { name: 'Apply result to Live' }).click();
+
+  await page.goto('?v=table');
+  await page.locator('.table-roll-journal summary').click();
+  await page.getByRole('button', { name: 'Undo last tabletop roll' }).click();
+  await liveTab.click();
+  await expect(marine).toContainText('3/6');
+  await expect(page.locator('.sb-timeline-list').getByText(/Follow-up rifle → Marine/)).toHaveCount(0);
+  await tableTab.click();
+  await page.getByRole('button', { name: 'Undo last tabletop roll' }).click();
+  await liveTab.click();
+  await expect(marine).toContainText('5/6');
+  await expect(page.locator('.sb-timeline-list').getByText(/Test rifle → Marine/)).toHaveCount(0);
+});
+
+test('checks the beginner dice drills and compares odds without changing the Arena setup on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openArena(page, { a: 'marine', b: 'zergling', mode: 'shooting', dist: '10' });
+  await page.getByRole('button', { name: 'Compare odds', exact: true }).click();
+  const comparison = page.getByRole('dialog', { name: 'Compare opening attack odds' });
+  await expect(comparison.locator('#openingComparisonResult')).toContainText('Defender in cover');
+  await comparison.getByLabel('Change').selectOption('distance');
+  await comparison.getByLabel('Distance (in.)').fill('24');
+  await comparison.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(comparison.locator('#openingComparisonResult')).toContainText('Distance 24″');
+  await expect(comparison.getByRole('row', { name: /Average damage/ }).getByRole('cell').nth(1)).toHaveText('0.00');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#lblCombatDist')).toHaveText('10"');
+
+  await openArena(page, { a: 'siege_tank', b: 'stalker', mode: 'shooting', dist: '10' });
+  await page.getByRole('button', { name: 'Compare odds', exact: true }).click();
+  await comparison.getByLabel('Change').selectOption('siege');
+  await comparison.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(comparison.getByRole('columnheader', { name: /Siege Mode/ })).toBeVisible();
+  await comparison.getByRole('button', { name: /Close/ }).click();
+  await expect(page.locator('#arenaOpeningWeapon option:checked')).toHaveText('Twin Cannon');
+
+  await page.locator('#btnNewcomerTour').click();
+  await page.locator('.beginner-start [data-gd-tab="practice"]').click();
+  const drill = page.locator('.roll-drill');
+  for (const { option, damage } of [{ option: 'surge', damage: '3' }, { option: 'cover', damage: '2' }]) {
+    await drill.getByLabel('Exercise').selectOption(option);
+    await drill.getByLabel('Natural hits').fill('4');
+    await drill.getByLabel('Hits that skip Armour').fill('2');
+    await drill.getByLabel('Armour saves passed').fill('1');
+    if (option === 'cover') await drill.getByLabel('Evade saves passed').fill('1');
+    await drill.getByLabel('Damage dealt').fill(damage);
+    await drill.getByRole('button', { name: 'Check my roll' }).click();
+    await expect(drill.getByRole('status')).toContainText(`${damage} damage dealt`);
+  }
+  await drill.getByLabel('Exercise').selectOption('shields');
+  await drill.getByLabel('Natural hits').fill('4');
+  await drill.getByLabel('Armour saves passed').fill('0');
+  await drill.getByLabel('Hull damage after shields').fill('4');
+  await drill.getByRole('button', { name: 'Check my roll' }).click();
+  await expect(drill.getByRole('status')).toContainText('Check the hints');
+  await drill.getByLabel('Hull damage after shields').fill('1');
+  await drill.getByRole('button', { name: 'Check my roll' }).click();
+  await expect(drill.getByRole('status')).toContainText('4 damage dealt, with 1 reaching the hull');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

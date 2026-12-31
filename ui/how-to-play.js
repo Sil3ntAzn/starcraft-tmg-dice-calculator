@@ -29,6 +29,52 @@
   const RULEBOOK = 'https://archon-studio.com/files/manuals/sc/StarCraft-TMG_EN.pdf';
   const PRACTICE_HIT_ROLLS = [6, 5, 3, 2, 4, 1, 5, 2, 4, 1, 3, 2];
   const PRACTICE_ARMOUR_ROLLS = [6, 2, 4, 3, 5];
+  const ROLL_DRILLS = [
+    { id: 'surge', title: 'Surge against a Light squad', defender: 'zergling' },
+    { id: 'cover', title: 'Shooting into cover', defender: 'zergling', cover: true },
+    { id: 'shields', title: 'Breaking Plasma Shields', defender: 'stalker' },
+  ];
+
+  function getRollDrill(id) {
+    const drill = ROLL_DRILLS.find((option) => option.id === id);
+    const units = root.SCTMG_UNITS?.OFFICIAL_UNITS;
+    const E = root.SCTMG_ENGINE;
+    if (!drill || !units || !E || !root.SCTMG_ATTACK_WORKFLOW) return null;
+    const attacker = units.find((unit) => unit.id === 'marine');
+    const defender = units.find((unit) => unit.id === drill.defender);
+    const defenderOpts = { size: 'small', evadeGranted: Boolean(drill.cover) };
+    const { attacks } = root.SCTMG_ATTACK_WORKFLOW.inspectOpening({
+      attacker, defender, attackerOpts: { size: 'small' }, defenderOpts, mode: 'shooting',
+      distance: 10, overrides: E.DEFAULT_OVERRIDES,
+    });
+    const attack = attacks[0];
+    if (!attack) return null;
+    const { ctx, defenderBefore } = attack;
+    const attacksFaces = Array.from({ length: ctx.totalDice }, (_, i) => [6, 5, 4, 3, 2, 1][i] ?? 1);
+    const passes = (faces, tn) => faces.filter((die) => die === 6 || (die > 1 && die >= tn)).length;
+    const hits = passes(attacksFaces, ctx.effHitTN);
+    const profile = E.getPhysicalSurgeProfile(ctx);
+    const surge = profile.min != null ? Math.min(profile.max, profile.min + 1) : null;
+    const resolve = (extra) => E.resolvePhysicalWeaponBatch(defender, defenderBefore, ctx, { hits, surge, ...extra });
+    const attackResult = resolve({});
+    const faceRolls = (size, successful) => Array.from({ length: size }, (_, i) => i < successful ? 6 : (i % 2 ? 2 : 1));
+    const armourFaces = faceRolls(attackResult.armorPool, drill.id === 'shields' ? 0 : 1);
+    const armour = passes(armourFaces, ctx.effArmorTN);
+    const afterArmour = resolve({ armor: armour });
+    const evadeFaces = faceRolls(afterArmour.evadePool, 1);
+    const evade = passes(evadeFaces, ctx.effEvadeTN);
+    const { outcome } = resolve({ armor: armour, evade });
+    const hull = Math.max(0, outcome.damageMarker - outcome.remainingShield);
+    const questions = [
+      { label: 'Natural hits', value: hits, hint: `Count the Attack dice reaching ${ctx.effHitTN}+.` },
+      ...(surge == null ? [] : [{ label: 'Hits that skip Armour', value: attackResult.bypassCount, hint: 'The Surge die moves existing hits past Armour.' }]),
+      { label: 'Armour saves passed', value: armour, hint: `Count the Armour dice reaching ${ctx.effArmorTN}+.` },
+      ...(evadeFaces.length ? [{ label: 'Evade saves passed', value: evade, hint: `Cover grants Evade on ${ctx.effEvadeTN}+. Count the successful Evade dice.` }] : []),
+      (drill.id === 'shields' ? { label: 'Hull damage after shields', value: hull, hint: `The first ${defenderBefore.shieldMax} damage goes into shields.` }
+        : { label: 'Damage dealt', value: outcome.damageDealt, hint: `Subtract the successful saves and multiply each unsaved hit by ${ctx.effDmg}.` }),
+    ];
+    return { defender, ctx, attacksFaces, surge, armourFaces, evadeFaces, questions, outcome, hull };
+  }
 
   const JUDGE_QUIZ = [
     {
@@ -324,6 +370,9 @@
 
     // Interactive 7-step First Turn Practice state
     let practiceStep = 0;
+    let drillId = 'surge';
+    let drillAnswers = [];
+    let drillChecked = false;
 
     // Interactive Tab 3 Surge Mini-Sandbox state
     let diceDemo = { targetKind: 'light', hits: 7, surge: 3, armRolls: [2, 6, 4, 1], bypassed: 3, saved: 1, dmg: 6 };
@@ -389,6 +438,35 @@
       `;
 
       bindHandlers(activeTab);
+    }
+
+    function renderDrill() {
+      const drill = getRollDrill(drillId);
+      if (!drill) return '';
+      const showDice = (label, dice) => dice.length ? `<div class="pool-title">${label}</div>
+        <div class="dice-strip">${dice.map((value) => `<span class="die-pip">${value}</span>`).join('')}</div>` : '';
+      const correct = drillChecked && drill.questions.every((question, index) => drillAnswers[index] === question.value);
+      return `<section class="guide-step roll-drill" aria-labelledby="rollDrillTitle">
+        <h4 id="rollDrillTitle">Try the dice yourself</h4>
+        <label>Exercise <select id="rollDrillSelect" class="input-sm">
+          ${ROLL_DRILLS.map((item) => `<option value="${item.id}" ${item.id === drillId ? 'selected' : ''}>${item.title}</option>`).join('')}
+        </select></label>
+        <p>A Marine squad fires its ${esc(drill.ctx.weapon.name)} at ${esc(drill.defender.name)} from 10″. Enter the counts from the dice shown below.</p>
+        ${showDice(`Attack dice · ${drill.ctx.effHitTN}+ hits`, drill.attacksFaces)}
+        ${drill.surge == null ? '' : `<p>Surge die · ${drill.surge}</p>`}
+        ${showDice(`Armour dice · ${drill.ctx.effArmorTN}+ saves`, drill.armourFaces)}
+        ${showDice(`Evade dice · ${drill.ctx.effEvadeTN}+ saves`, drill.evadeFaces)}
+        <form id="rollDrillForm">
+          <div class="roll-drill-counts">
+          ${drill.questions.map((question, index) => `<label>${question.label}
+            <input class="input-sm" type="number" inputmode="numeric" min="0" step="1" required name="answer${index}" value="${drillAnswers[index] ?? ''}" />
+            ${drillChecked ? `<small>${drillAnswers[index] === question.value ? 'Correct' : esc(question.hint)}</small>` : ''}
+          </label>`).join('')}
+          </div>
+          <button type="submit" class="btn btn-sm btn-primary">Check my roll</button>
+        </form>
+        ${drillChecked ? `<p id="rollDrillFeedback" role="status" tabindex="-1">${correct ? `Correct. ${drill.outcome.damageDealt} damage dealt${drillId === 'shields' ? `, with ${drill.hull} reaching the hull` : ''}.` : 'Check the hints beside the counts and try again.'}</p>` : ''}
+      </section>`;
     }
 
     function renderChapterHtml(tab) {
@@ -500,6 +578,7 @@
                 <button type="button" class="btn btn-sm" id="btnPracRestart">Restart example</button>`}
             </div>
           </section>
+          ${renderDrill()}
         `;
       }
 
@@ -958,6 +1037,20 @@
       bodyEl.querySelector('#btnPracBack')?.addEventListener('click', () => setPracticeStep(practiceStep - 1));
       bodyEl.querySelector('#btnPracRestart')?.addEventListener('click', () => setPracticeStep(0));
       bodyEl.querySelector('#btnPracFinishArena')?.addEventListener('click', () => cb.onLaunchDuel?.('marine', 'zergling', 'shooting', 10));
+      bodyEl.querySelector('#rollDrillSelect')?.addEventListener('change', (event) => {
+        drillId = event.target.value;
+        drillAnswers = [];
+        drillChecked = false;
+        render('practice', true);
+        bodyEl.querySelector('#rollDrillSelect')?.focus();
+      });
+      bodyEl.querySelector('#rollDrillForm')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        drillAnswers = [...new FormData(event.target).values()].map(Number);
+        drillChecked = true;
+        render('practice', true);
+        bodyEl.querySelector('#rollDrillFeedback')?.focus();
+      });
 
       // Surge Sandbox buttons
       const dLight = bodyEl.querySelector('#btnDemoLight');

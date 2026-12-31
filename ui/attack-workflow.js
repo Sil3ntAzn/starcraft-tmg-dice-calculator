@@ -18,11 +18,12 @@
     const phase = meleeOnly || (mode === 'duel' && engaged) ? 'combat' : 'assault';
     const actualDistance = mode === 'fighting' && !flying ? 1 : distance;
     const startingDefender = E.createInitialSquadState(defender, defenderOpts);
+    const forPhaseOpts = (name) => ({
+      attackerOpts, defenderOpts: { ...defenderOpts, engaged: name === 'combat' || engaged || defenderOpts.engaged },
+      distance: actualDistance, templateHits, overrides, defState: startingDefender,
+    });
     const forPhase = (name) => E.getEffectiveWeapons(attacker, attackerOpts.upgrades, name, attackerOpts).map((weapon) =>
-      E.computeWeaponContext(attacker, weapon, defender, {
-        attackerOpts, defenderOpts: { ...defenderOpts, engaged: name === 'combat' || engaged || defenderOpts.engaged },
-        distance: actualDistance, templateHits, overrides, defState: startingDefender,
-      }));
+      E.computeWeaponContext(attacker, weapon, defender, forPhaseOpts(name)));
     if (meleeOnly && flying) {
       const canShoot = forPhase('assault').some((ctx) => ctx.eligible);
       return {
@@ -40,7 +41,7 @@
       if (ranged.some((ctx) => ctx.eligible)) contexts = ranged;
     }
     const attacks = contexts.filter((ctx) => ctx.eligible).map((ctx) => ({
-      attacker, defender, ctx, defenderBefore: startingDefender,
+      attacker, defender, ctx, defenderBefore: startingDefender, rollOpts: forPhaseOpts(ctx.phase),
       distance: actualDistance,
       assumesEngagement: mode === 'fighting' && distance > 1,
     }));
@@ -84,6 +85,43 @@
       message = `No model in the attacking squad is armed with ${ctx.weapon.name}.`;
     }
     return { attacks, action, message: message || 'No weapon can attack with the current settings.' };
+  }
+
+  function compareOpening(input, weaponName, change, seed, trials = 1600) {
+    const baseline = inspectOpening(input);
+    const attack = baseline.attacks.find((item) => item.ctx.weapon.name === weaponName);
+    if (!attack) return null;
+    let alternate;
+    let changeLabel;
+    if (change.kind === 'cover') {
+      const evadeGranted = !input.defenderOpts.evadeGranted;
+      alternate = { ...input, defenderOpts: { ...input.defenderOpts, evadeGranted } };
+      changeLabel = evadeGranted ? 'Defender in cover' : 'Cover switched off';
+    } else if (change.kind === 'siege') {
+      const siegeMode = !input.attackerOpts.siegeMode;
+      alternate = { ...input, attackerOpts: { ...input.attackerOpts, siegeMode } };
+      changeLabel = siegeMode ? 'Siege Mode' : 'Tank Mode';
+    } else {
+      alternate = { ...input, distance: change.distance };
+      changeLabel = `Distance ${inches(change.distance)}`;
+    }
+    const alternative = inspectOpening(alternate);
+    const other = alternative.attacks.find((item) => item.ctx.weapon.name === weaponName)
+      || (change.kind === 'siege' ? alternative.attacks[0] : null);
+    function sample(candidate) {
+      if (!candidate) return { weapon: 'Unavailable', damage: 0, wipe: 0, note: alternative.message || 'This weapon cannot open the attack in this setup.' };
+      const random = root.SCTMG_MATCHUP_SHARE.createRandom(seed);
+      const options = { ...candidate.rollOpts, random };
+      let damage = 0;
+      let wipes = 0;
+      for (let i = 0; i < trials; i++) {
+        const { outcome } = root.SCTMG_ENGINE.rollSingleWeaponBatch(candidate.attacker, candidate.ctx.weapon, candidate.defender, candidate.defenderBefore, options);
+        damage += outcome.damageDealt;
+        wipes += Number(outcome.wiped);
+      }
+      return { weapon: candidate.ctx.weapon.name, damage: damage / trials, wipe: wipes / trials };
+    }
+    return { baseline: sample(attack), alternative: sample(other), changeLabel, trials };
   }
 
   function describePool(ctx) {
@@ -170,7 +208,7 @@
     ].filter(Boolean).join(' · ');
   }
 
-  function renderPhysicalAttack(host, attack, callbacks) {
+  function renderPhysicalAttack(host, attack, callbacks, saved) {
     const E = root.SCTMG_ENGINE;
     const { attacker, defender, ctx, defenderBefore } = attack;
     const surgeProfile = E.getPhysicalSurgeProfile(ctx);
@@ -259,10 +297,15 @@
     const apply = get('btnApplyGuided');
     const edit = get('btnEditGuided');
     const carry = get('btnCarryGuided');
-    const trail = ['attack'];
-    let confirmedAttack = null;
-    let confirmedArmour = null;
-    let applied = null;
+    const trail = saved?.trail?.length ? [...saved.trail] : ['attack'];
+    let confirmedAttack = saved?.confirmedAttack ?? null;
+    let confirmedArmour = saved?.confirmedArmour ?? null;
+    let appliedId = saved?.appliedId || null;
+    [hits, surge, armour, evade].forEach((field, index) => {
+      if (field) field.value = saved?.fields?.[index] ?? '';
+    });
+    let applied = appliedId ? getRollState().result.outcome : null;
+    const snapshot = () => ({ fields: [hits.value, surge?.value, armour.value, evade.value], trail: [...trail], confirmedAttack, confirmedArmour, appliedId });
 
     function getRollState() {
       const hitsValue = read(hits);
@@ -322,7 +365,7 @@
       apply.hidden = stage !== 'result' || Boolean(applied);
       apply.disabled = apply.hidden || !ready;
       edit.hidden = !applied;
-      carry.hidden = !applied || applied.wiped;
+      carry.hidden = !applied;
       if (stage === 'result' && ready) {
         const { outcome } = result;
         const condition = describeDefenderState(outcome, defenderBefore.shieldMax);
@@ -347,10 +390,14 @@
 
     function showStage() {
       update();
+      callbacks.onDraft?.(snapshot());
       focusStage();
     }
 
-    form.addEventListener('input', update);
+    form.addEventListener('input', () => {
+      update();
+      callbacks.onDraft?.(snapshot());
+    });
     hits.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && getRollState().needsSurge) {
         event.preventDefault();
@@ -388,30 +435,35 @@
         trail.push('result');
       } else if (roll.ready) {
         applied = roll.result.outcome;
+        appliedId = callbacks.onApply?.(roll, snapshot()) || null;
       }
       showStage();
     });
     form.querySelectorAll('[data-zero-roll]').forEach((button) => button.addEventListener('click', () => {
       get(button.dataset.zeroRoll).value = '0';
       update();
+      callbacks.onDraft?.(snapshot());
     }));
     back.addEventListener('click', () => {
       trail.pop();
       showStage();
     });
     edit.addEventListener('click', () => {
+      if (appliedId) callbacks.onRetract?.(appliedId);
       applied = null;
+      appliedId = null;
       trail.length = 1;
       showStage();
     });
     carry.addEventListener('click', () => {
-      if (applied && !applied.wiped) callbacks.onExit({ defender, defenderBefore, outcome: applied });
+      if (applied) callbacks.onExit({ defender, defenderBefore, outcome: applied, weapon: ctx.weapon.name });
     });
     get('btnGuidedExit').addEventListener('click', () => callbacks.onExit());
     get('btnGuidedArena').addEventListener('click', callbacks.onArena);
     update();
+    callbacks.onDraft?.(snapshot());
     return focusStage;
   }
 
-  return { inspectOpening, describePool, renderVolleyExplanation, renderPhysicalAttack };
+  return { inspectOpening, compareOpening, describePool, renderVolleyExplanation, renderPhysicalAttack };
 }));

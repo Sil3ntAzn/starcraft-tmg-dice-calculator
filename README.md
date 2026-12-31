@@ -49,6 +49,13 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
   node tests/engine.test.mjs
   ```
 
+### Track tabletop rolls
+
+- In Arena, pick an opening weapon and select **Roll at the table**. Table View keeps your current step and dice counts on this device, including offline. Select **Resume tabletop roll** after reopening the app.
+- Expand **Tabletop roll history** for the last 50 results. **Undo last tabletop roll** restores the previous squad condition and roll inputs.
+- In Live, load an army, deploy a squad, then select **Roll against squad**. Enter the dice in the Physical Roll Helper, review casualties and Supply, then select **Apply result to Live**. Live adds the roll to the match timeline.
+- **How to play → Practice a Round** includes dice exercises for Surge, cover, and shields. **Compare odds** in Arena compares one opening attack under two settings using the same seeded sample size.
+
 <details>
 <summary>Mar Sara backdrop artwork</summary>
 

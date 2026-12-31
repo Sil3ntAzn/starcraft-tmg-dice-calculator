@@ -321,10 +321,11 @@
 
   function renderOpeningAttack(attacker, defender, attackerOpts, defenderOpts) {
     const host = document.getElementById('arenaAttackSetup');
-    const { attacks, message, action } = ATTACK_WORKFLOW.inspectOpening({
+    const input = {
       attacker, defender, attackerOpts, defenderOpts,
       mode: appState.combatMode, distance: appState.distance, templateHits: appState.templateHits, overrides: appState.overrides,
-    });
+    };
+    const { attacks, message, action } = ATTACK_WORKFLOW.inspectOpening(input);
     if (!attacks.length) {
       host.innerHTML = `<div><strong>Opening weapon unavailable</strong><p>${esc(message)}</p></div>
         ${action ? `<button type="button" class="btn btn-sm" id="btnFixOpeningAttack">${esc(action.label)}</button>` : ''}`;
@@ -345,7 +346,10 @@
         </select>
         <p id="arenaOpeningPool"></p>
       </div>
-      <button type="button" class="btn btn-sm" id="btnRollOpeningAtTable">Roll at the table</button>`;
+      <div class="inline-controls opening-attack-actions">
+        <button type="button" class="btn btn-sm" id="btnRollOpeningAtTable">Roll at the table</button>
+        <button type="button" class="btn btn-sm" id="btnCompareOpeningOdds">Compare odds</button>
+      </div>`;
     const select = host.querySelector('#arenaOpeningWeapon');
     const summary = host.querySelector('#arenaOpeningPool');
     const update = () => {
@@ -357,16 +361,93 @@
     update();
     const button = host.querySelector('#btnRollOpeningAtTable');
     button.addEventListener('click', () => startGuidedAttack(attacks[Number(select.value)], button));
+    host.querySelector('#btnCompareOpeningOdds').addEventListener('click', (event) => {
+      openOpeningComparison(input, attacks[Number(select.value)].ctx, event.currentTarget);
+    });
   }
 
-  function startGuidedAttack(attack, trigger) {
+  function openOpeningComparison(input, weaponContext, trigger) {
+    const body = document.getElementById('openingComparisonBody');
+    const canSiege = weaponContext.phase === 'assault' && ['siege_tank', 'infested_siege_tank'].includes(input.attacker.id);
+    const seed = appState.rollSeed;
+    body.innerHTML = `
+      <p class="muted">${esc(input.attacker.name)} → ${esc(input.defender.name)} at ${esc(input.distance)}″. Compare one weapon batch at a time.</p>
+      <form class="inline-controls">
+        <label>Change <select class="input-sm" id="compareOpeningChange">
+          <option value="cover">${input.defenderOpts.evadeGranted ? 'Remove cover' : 'Give defender cover'}</option>
+          ${input.mode !== 'fighting' ? '<option value="distance">Starting distance</option>' : ''}
+          ${canSiege ? `<option value="siege">${input.attackerOpts.siegeMode ? 'Return to Tank Mode' : 'Deploy Siege Mode'}</option>` : ''}
+        </select></label>
+        <label id="compareOpeningDistanceRow" hidden>Distance (in.) <input class="input-xs" id="compareOpeningDistance" type="number" inputmode="decimal" min="1" max="24" step="any" value="${input.distance}" required disabled></label>
+        <button type="submit" class="btn btn-sm btn-primary">Compare</button>
+      </form>
+      <div id="openingComparisonResult" aria-live="polite"></div>`;
+    const type = body.querySelector('#compareOpeningChange');
+    const distance = body.querySelector('#compareOpeningDistance');
+    const output = body.querySelector('#openingComparisonResult');
+    const showResult = () => {
+      const result = ATTACK_WORKFLOW.compareOpening(input, weaponContext.weapon.name, { kind: type.value, distance: distance.valueAsNumber }, seed);
+      if (!result) return;
+      const format = (n) => n.toFixed(2);
+      const pct = (n) => `${(100 * n).toFixed(1)}%`;
+      const delta = (n, digits, units = '') => `${n.toFixed(digits) > 0 ? '+' : ''}${n.toFixed(digits)}${units}`;
+      const { baseline, alternative, changeLabel, trials } = result;
+      output.innerHTML = `<div class="table-scroll" tabindex="0" role="region" aria-label="Opening attack odds"><table class="audit-table">
+        <thead><tr><th>Outcome</th><th>Current · ${esc(baseline.weapon)}</th><th>${esc(changeLabel)} · ${esc(alternative.weapon)}</th><th>Change</th></tr></thead>
+        <tbody><tr><th scope="row">Average damage</th><td>${format(baseline.damage)}</td><td>${format(alternative.damage)}</td><td>${delta(alternative.damage - baseline.damage, 2)}</td></tr>
+        <tr><th scope="row">Squad wipe</th><td>${pct(baseline.wipe)}</td><td>${pct(alternative.wipe)}</td><td>${delta(100 * (alternative.wipe - baseline.wipe), 1, ' pp')}</td></tr></tbody>
+        </table></div>
+        ${alternative.note ? `<p>${esc(alternative.note)}</p>` : ''}
+        <p class="muted">${trials.toLocaleString()} seeded rolls per setup. Estimates use the current unit sizes and rule settings. pp means percentage points.</p>`;
+    };
+    type.addEventListener('change', () => {
+      distance.disabled = type.value !== 'distance';
+      distance.closest('label').hidden = distance.disabled;
+      output.replaceChildren();
+    });
+    body.querySelector('form').addEventListener('submit', (event) => { event.preventDefault(); showResult(); });
+    openModal('openingComparisonModal', null, trigger);
+    showResult();
+  }
+
+  function renderTableRollJournal() {
+    const log = root.SCTMG_TABLE_ROLL_LOG;
+    log.render(document.getElementById('tableRollJournal'), {
+      activeGuided: () => Boolean(guidedTableRoll),
+      resume: (draft, trigger) => startGuidedAttack(draft.attack, trigger, draft),
+      undo: (entry) => {
+        if (entry.live) {
+          const result = root.SCTMG_SCOREBOARD.undoTableRoll(entry);
+          if (result.error) { toast(result.error); return; }
+        }
+        log.markUndone(entry.id, entry.manualBefore ? { manual: entry.manualBefore } : {});
+        if (entry.manualBefore) root.SCTMG_FAST_ROLLER.restoreManual(entry.manualBefore);
+        if (entry.guided) startGuidedAttack(entry.guided.attack, null, entry.guided);
+        else {
+          endGuidedAttack();
+          document.getElementById('physicalRollHelperHeading')?.focus();
+        }
+        renderTableRollJournal();
+        toast('Tabletop roll undone.');
+      },
+    });
+  }
+
+  function endGuidedAttack() {
+    guidedTableRoll = null;
+    document.getElementById('tableGuidedAttack').hidden = true;
+    document.getElementById('tableMatchup').hidden = false;
+    document.getElementById('tableRollHost').hidden = false;
+  }
+
+  function startGuidedAttack(attack, trigger, restored) {
     const arena = root.SCTMG_ARENA;
     if (arena.getPlaybackState().playing) arena.togglePlay();
     const host = document.getElementById('tableGuidedAttack');
     const matchup = document.getElementById('tableMatchup');
     const tray = document.getElementById('tableRollHost');
     const key = JSON.stringify([attack.attacker.id, attack.defender.id, attack.ctx, attack.defenderBefore, attack.distance, attack.assumesEngagement]);
-    if (guidedTableRoll?.key === key) {
+    if (!restored && guidedTableRoll?.key === key) {
       guidedTableRoll.trigger = trigger;
       switchView('table');
       guidedTableRoll.focusStage();
@@ -374,9 +455,12 @@
     }
     const guided = { key, trigger };
     guidedTableRoll = guided;
+    const log = root.SCTMG_TABLE_ROLL_LOG;
+    const saved = restored || log.read().draft;
+    const matchingDraft = saved?.key === key ? saved : null;
     const backToArena = () => {
       switchView('arena');
-      const target = guided.trigger.isConnected ? guided.trigger : document.getElementById('btnRollOpeningAtTable');
+      const target = guided.trigger?.isConnected && guided.trigger.closest('#arenaWorkspace') ? guided.trigger : document.getElementById('btnRollOpeningAtTable');
       (target || document.getElementById('btnArenaStep')).focus();
     };
     host.hidden = false;
@@ -384,23 +468,40 @@
     tray.hidden = true;
     guided.focusStage = ATTACK_WORKFLOW.renderPhysicalAttack(host, attack, {
       onExit: (applied) => {
-        guidedTableRoll = null;
-        host.hidden = true;
-        matchup.hidden = false;
-        tray.hidden = false;
+        endGuidedAttack();
         if (applied) {
+          log.save({ draft: null });
           root.SCTMG_FAST_ROLLER.loadPhysicalDefender(applied.defender, applied.outcome.modelsAlive, {
-            ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel,
+            ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel, weapon: applied.weapon,
           });
           document.getElementById('physicalRollHelperHeading')?.focus();
         } else {
           document.getElementById('btnTableUseDefender').focus();
         }
+        renderTableRollJournal();
       },
       onArena: backToArena,
-    });
+      onDraft: (draft) => log.save({ draft: { ...draft, attack, key } }),
+      onApply: (roll, draft) => {
+        const { defender, defenderBefore, attacker, ctx } = attack;
+        const { outcome, armorSaved, evadeSaved } = roll.result;
+        const guidedSnapshot = { ...draft, attack, key };
+        const entry = log.newEntry({
+          weapon: ctx.weapon.name, attacker: attacker.name, defender: defender.name,
+          counts: `${roll.hitsValue} natural hits${roll.surgeValue == null ? '' : ` · Surge die ${roll.surgeValue}`} · ${armorSaved} Armour · ${evadeSaved} Evade`,
+          before: log.squadCondition(defenderBefore), after: log.squadCondition(outcome, defenderBefore.shieldMax),
+          damage: outcome.damageDealt, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
+          guided: guidedSnapshot, manualBefore: root.SCTMG_FAST_ROLLER.getManualSnapshot(),
+        });
+        log.record(entry, { draft: { ...guidedSnapshot, appliedId: entry.id } });
+        renderTableRollJournal();
+        return entry.id;
+      },
+      onRetract: (id) => { log.markUndone(id); renderTableRollJournal(); },
+    }, matchingDraft);
     switchView('table');
-    document.getElementById('guidedAttackHeading').focus();
+    if (matchingDraft) guided.focusStage();
+    else document.getElementById('guidedAttackHeading').focus();
   }
 
   function inspectArenaUnit(side) {
@@ -2580,7 +2681,8 @@
     if (viewName === 'map' && root.SCTMG_TACTICAL_MAP) root.SCTMG_TACTICAL_MAP.render();
     if (viewName === 'table') {
       const firstRollerMount = root.SCTMG_FAST_ROLLER?.setTableHost(document.getElementById('tableRollHost'));
-      renderTableMatchup(firstRollerMount);
+      renderTableMatchup(firstRollerMount && !root.SCTMG_TABLE_ROLL_LOG.read().manual);
+      renderTableRollJournal();
     } else {
       root.SCTMG_FAST_ROLLER?.setTableHost(null);
     }
@@ -3178,6 +3280,7 @@
   }
 
   function wireGlobalEvents() {
+    document.addEventListener('table-roll-recorded', renderTableRollJournal);
     const consoleMenus = [...document.querySelectorAll('.console-menu')];
     document.addEventListener('click', (event) => {
       for (const menu of consoleMenus) {
@@ -3757,6 +3860,12 @@
 
     if (root.SCTMG_SCOREBOARD) {
       root.SCTMG_SCOREBOARD.init(document.getElementById('scoreboardRoot'), {
+        onTableTarget: (target) => {
+          endGuidedAttack();
+          root.SCTMG_FAST_ROLLER.loadLiveTarget(target);
+          switchView('table');
+          document.getElementById('physicalRollHelperHeading')?.focus();
+        },
         onToast: toast,
         onBadgeUpdate: (txt) => {
           const b = document.getElementById('scoreTabBadge');
