@@ -13,6 +13,41 @@
   let notice;
   let returnTo;
 
+  function liveDrafts(saved = log().read()) {
+    if (Array.isArray(saved.liveDrafts)) return saved.liveDrafts;
+    return saved.liveDraft ? [saved.liveDraft] : [];
+  }
+
+  function savedAttack(target) {
+    return liveDrafts().find((draft) => score().sameTableSquad(draft.target, target));
+  }
+
+  function saveAttack(draft) {
+    const saved = log().read();
+    if (saved.entries.some((entry) => entry.id === draft.id)) return;
+    const others = liveDrafts(saved).filter((row) => !score().sameTableSquad(row.target, draft.target));
+    log().save({ liveDraft: null, liveDrafts: [draft, ...others].slice(0, 24) });
+  }
+
+  function correctionDrafts() {
+    const { liveCorrections } = log().read();
+    return Array.isArray(liveCorrections) ? liveCorrections : [];
+  }
+
+  function saveCorrection(correction, patch) {
+    const { entry, version } = correction;
+    const drafts = correctionDrafts();
+    const otherVersion = drafts.some((row) => row.id === entry.id && row.version !== version);
+    if (otherVersion && score().getTableRollCorrection(entry.id).version !== version) return;
+    log().save({ liveCorrections: [{ id: entry.id, version, ...patch },
+      ...drafts.filter((row) => row.id !== entry.id)].slice(0, 16) });
+  }
+
+  function clearCorrection(correction) {
+    return { liveCorrections: correctionDrafts().filter((row) =>
+      row.id !== correction.entry.id || row.version !== correction.version) };
+  }
+
   function openShell(triggerLookup) {
     if (!dialog) {
       dialog = document.getElementById('liveAttackDialog');
@@ -82,12 +117,11 @@
       </form>` : '<p>Deploy an opposing squad in Live to choose its weapon and calculate the dice pools.</p>'}
       <button type="button" class="btn" data-live-manual>Enter hits and saves manually</button>`;
     const form = body.querySelector('form');
-    const saveSetup = (extra = {}) => log().save({ liveDraft: { ...setup, ...extra } });
     body.querySelector('[data-live-manual]').addEventListener('click', () => {
       showManual(target, setup.manual || {}, { id: setup.id, setup });
     });
     if (!form) {
-      saveSetup();
+      saveAttack(setup);
       showHeading();
       return;
     }
@@ -101,6 +135,13 @@
     let selected = setup.weapon;
     let attack;
     const attackKey = (attacker) => JSON.stringify([attacker, target, attack.ctx, attack.defenderBefore, attack.distance]);
+    const poolKey = (attacker) => {
+      const { templateHits, ...context } = attack.ctx;
+      return JSON.stringify([squadKey(attacker), attacker.instance, squadKey(target), target.instance,
+        context, attack.ctx.isTemplate ? templateHits : null]);
+    };
+    const canResume = (attacker) => Boolean(attack && setup.dice
+      && (setup.poolKey ? setup.poolKey === poolKey(attacker) : setup.key === attackKey(attacker)));
 
     function update(event) {
       if (event?.target === fields.weapon) selected = fields.weapon.value;
@@ -125,23 +166,28 @@
       body.querySelector('[data-template]').hidden = !template;
       fields.templateHits.disabled = !template;
       fields.templateHits.required = template;
-      body.querySelector('[data-weapon-preview]').textContent = attack
+      const resume = canResume(attacker);
+      const description = attack
         ? (template && fields.templateHits.value === '' ? 'Enter the number of models under the template to set the pool.'
           : root.SCTMG_ATTACK_WORKFLOW.describePool(attack.ctx).slice(0, 2).join(' · ')) + (ranged ? ' · Check line of sight at the table.' : '')
         : options.message || (attacker ? 'Enter the measured distance to check available weapons.' : 'Select the attacking squad.');
+      const draftHint = attack && setup.dice?.fields?.some((value) => value !== '' && value != null) && !resume
+        ? ' The attack setup changed. Check the new pool before entering dice.' : '';
+      body.querySelector('[data-weapon-preview]').textContent = description + draftHint;
       const begin = form.querySelector('[type="submit"]');
       begin.disabled = !attack;
-      begin.textContent = attack && setup.dice && setup.key === attackKey(attacker) ? 'Resume physical dice' : 'Enter physical dice';
-      saveSetup();
+      begin.textContent = resume ? 'Resume physical dice' : 'Enter physical dice';
+      saveAttack(setup);
     }
     form.addEventListener('input', update);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!attack) return;
       const attacker = attackers.find((row) => squadKey(row) === setup.attacker);
-      const key = attackKey(attacker);
-      const draft = key === setup.key ? setup.dice : null;
-      setup.key = key;
+      const draft = canResume(attacker) ? setup.dice : null;
+      setup.key = attackKey(attacker);
+      setup.poolKey = poolKey(attacker);
+      if (setup.manual?.open) setup.manual = { ...setup.manual, open: false };
       showGuided(attack, target, attacker, setup, draft);
     });
     update();
@@ -166,8 +212,8 @@
       status(result.error);
       return false;
     }
-    if (correction) log().replace(entry);
-    else log().record(entry, { liveDraft: null });
+    if (correction) log().replace(entry, clearCorrection(correction));
+    else log().record(entry, { liveDraft: null, liveDrafts: liveDrafts().filter((row) => row.id !== entry.id) });
     document.dispatchEvent(new Event('table-roll-recorded'));
     dialog.close();
     return true;
@@ -175,17 +221,18 @@
 
   function showGuided(attack, target, attacker, setup, saved, correction) {
     status('');
-    root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
+    const focusStage = root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
       idPrefix: 'live-',
       setupLabel: correction ? 'Cancel correction' : 'Attack setup',
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
       onExit: () => {
         if (correction) return dialog.close();
-        refreshSetup(target, log().read().liveDraft);
+        refreshSetup(target, savedAttack(target) || setup);
       },
       onDraft: (dice) => {
-        if (!correction && !log().read().entries.some((entry) => entry.id === setup.id)) log().save({ liveDraft: { ...setup, dice } });
+        if (correction) saveCorrection(correction, { dice });
+        else saveAttack({ ...setup, dice });
       },
       onApply: (roll, draft) => {
         const { outcome, armorSaved, evadeSaved } = roll.result;
@@ -203,7 +250,8 @@
       },
     }, saved);
     dialog.scrollTop = 0;
-    body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
+    if (saved?.trail?.length > 1) focusStage();
+    else body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
   }
 
   const manualCounts = [
@@ -261,7 +309,8 @@
       preview.textContent = `${outcome.totalIncomingDmg} damage · ${outcome.kills} lost · ${outcome.modelsAfter} models remain · Supply ${outcome.supplyBefore} → ${outcome.supplyAfter} · ${condition}`;
       body.querySelector('[data-manual-hint]').textContent = message;
       form.querySelector('[type="submit"]').disabled = Boolean(message) || !form.checkValidity();
-      if (!correction) log().save({ liveDraft: { ...setup, manual: { ...counts, open: true } } });
+      if (correction) saveCorrection(correction, { manual: counts });
+      else saveAttack({ ...setup, manual: { ...counts, open: true } });
     }
     form.addEventListener('input', update);
     form.querySelectorAll('[data-count]').forEach((button) => button.addEventListener('click', () => {
@@ -294,14 +343,14 @@
 
   function open(target) {
     openShell(() => Array.from(document.querySelectorAll('[data-sb-attack]')).find((el) => el.dataset.sbAttack === squadKey(target)));
-    const saved = log().read().liveDraft;
-    const existing = score().sameTableSquad(saved?.target, target) && !log().read().entries.some((entry) => entry.id === saved.id) ? saved : null;
+    const saved = savedAttack(target);
+    const existing = saved && !log().read().entries.some((entry) => entry.id === saved.id) ? saved : null;
     if (existing?.manual?.open) showManual(target, existing.manual, { id: existing.id, setup: { ...existing, target } });
     else showSetup(target, existing || {});
   }
 
   function openCorrection(id) {
-    openShell(() => document.getElementById('sb-roll-' + id));
+    openShell(() => document.getElementById('sb-roll-' + id) || document.getElementById('sbTimelineHeading'));
     const correction = score().getTableRollCorrection(id);
     if (correction.error) {
       body.innerHTML = correction.blockerId ? '<button class="btn" type="button" data-review-later>Review later attack</button>' : '';
@@ -310,28 +359,31 @@
       return;
     }
     const { entry } = correction;
+    const saved = correctionDrafts().find((row) => row.id === id);
+    const resumable = saved?.version === correction.version ? saved : null;
     body.innerHTML = `
       <p><strong>${escape(entry.weapon)} → ${escape(entry.defender)}</strong></p>
       <p>${entry.damage} damage · ${entry.kills} lost · Supply ${entry.supplyBefore} → ${entry.supplyAfter}</p>
+      ${saved && !resumable ? '<p class="muted">The recorded attack changed. Review the current dice before starting a new correction.</p>' : ''}
       <div class="inline-controls">
-        <button class="btn btn-primary" data-edit-dice>Edit recorded dice</button>
+        <button class="btn btn-primary" data-edit-dice>${resumable ? 'Resume correction' : 'Edit recorded dice'}</button>
         <button class="btn" data-remove-attack>Undo this attack</button>
       </div>`;
     body.querySelector('[data-edit-dice]').addEventListener('click', () => {
       if (entry.liveAttack) {
         const { attack, attacker, draft } = entry.liveAttack;
-        showGuided(attack, entry.live, attacker, {}, { ...draft, appliedId: null, trail: ['attack'] }, correction);
+        showGuided(attack, entry.live, attacker, {}, resumable?.dice || { ...draft, appliedId: null, trail: ['attack'] }, correction);
       } else {
         const m = entry.manualBefore;
         const fallback = m && { hits: m.rrHits, bypass: m.rrBypass, armorSaved: m.rrArmourSaved,
           evadeSaved: m.rrEvadeSaved, dmgPerHit: m.rrDmgPerHit };
-        showManual(entry.live, { weapon: entry.weapon, ...(entry.liveManual || fallback) }, { correction });
+        showManual(entry.live, { weapon: entry.weapon, ...(resumable?.manual || entry.liveManual || fallback) }, { correction });
       }
     });
     body.querySelector('[data-remove-attack]').addEventListener('click', () => {
       const result = score().retractTableRoll(entry.id, correction.version);
       if (result.error) return status(result.error);
-      log().markUndone(entry.id);
+      log().markUndone(entry.id, clearCorrection(correction));
       document.dispatchEvent(new Event('table-roll-recorded'));
       dialog.close();
     });

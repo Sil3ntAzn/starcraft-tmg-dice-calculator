@@ -615,7 +615,7 @@
   function startClockLoop() {
     if (clockTimer) clearInterval(clockTimer);
     clockTimer = setInterval(() => {
-      if (!state.activeClock || (roomRole === 'viewer' && !viewerReady)) return;
+      if (!state.activeClock || (roomRole === 'viewer' && !syncSession?.viewerIsCurrent())) return;
       const key = state.activeClock === 'P1' ? 'p1' : 'p2';
       if (state[key].clockSec > 0) {
         state[key].clockSec--;
@@ -684,9 +684,11 @@
   }
 
   function syncFeedback() {
+    const stale = roomRole === 'viewer' && !syncSession?.viewerIsCurrent();
     container?.querySelectorAll('[data-sb-sync-status]').forEach((el) => {
       const message = roomFeedback();
       if (el.textContent !== message) el.textContent = message;
+      el.toggleAttribute('data-sb-stale', stale);
     });
     const relay = container?.querySelector('[data-sb-relay]');
     if (relay) relay.textContent = syncSession?.connectionStatus() || 'local';
@@ -718,8 +720,13 @@
     roomRole = viewer ? 'viewer' : 'scorekeeper';
     if (viewer) watchBackup = state;
     const host = hosted || { code, hostId: root.SCTMG_TABLE_ROLL_LOG.newId(), revision: 0 };
+    const cached = viewer ? root.SCTMG_LIVE_ROOM.getCachedSnapshot(code) : null;
+    if (cached) {
+      restoreMatch(cached.state);
+      viewerReady = true;
+    }
     syncSession = root.SCTMG_LIVE_ROOM.connect(code, {
-      viewer, hostId: host.hostId, revision: host.revision,
+      viewer, hostId: host.hostId, revision: host.revision, cached,
       readSnapshot: publicMatchSnapshot,
       onRevision: (revision) => {
         try { sessionStorage.setItem(HOST_ROOM_KEY, JSON.stringify({ code, hostId: host.hostId, revision })); } catch { /* Keep the room usable without session storage. */ }
@@ -730,6 +737,17 @@
         viewerReady = true;
         notifyMatchChange();
         render();
+      },
+      onClockSample: (snapshot) => {
+        state.activeClock = snapshot.activeClock;
+        for (const key of ['p1', 'p2']) {
+          const seconds = snapshot[key].clockSec;
+          if (!Number.isFinite(seconds)) continue;
+          state[key].clockSec = seconds;
+          const el = container?.querySelector(`#sbClock${key.toUpperCase()}`);
+          if (el) el.textContent = formatClock(seconds);
+        }
+        notifyMatchChange();
       },
     });
     if (!viewer) saveState(false);
@@ -763,7 +781,7 @@
           `<button type="button" class="btn btn-xs ${key === activeKey ? 'btn-primary' : ''}" data-sb-active-side="${key}"
             aria-label="Set ${key.toUpperCase()} active" aria-pressed="${key === activeKey}">${key.toUpperCase()}</button>`).join('')}</div>`}
       </div>
-      ${syncSession ? `<span class="sb-sync-note" data-sb-sync-status role="status">${esc(roomFeedback())}</span>` : ''}
+      ${syncSession ? `<span class="sb-sync-note" data-sb-sync-status ${readOnly && !syncSession.viewerIsCurrent() ? 'data-sb-stale' : ''} role="status">${esc(roomFeedback())}</span>` : ''}
       ${readOnly ? '' : `<div class="inline-controls sb-now-links">
         <button type="button" class="btn btn-xs" data-sb-jump="sbRoster-${activeKey}">Squads</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbObjectives">Objectives</button>

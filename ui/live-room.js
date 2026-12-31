@@ -1,27 +1,55 @@
 (function (root) {
   'use strict';
 
+  const VIEWER_CACHE = 'sctmg_live_viewer_v1';
+  const isOffline = () => root.navigator?.onLine === false;
+
+  function cachedRooms() {
+    try {
+      const rooms = JSON.parse(root.localStorage.getItem(VIEWER_CACHE) || '[]');
+      return Array.isArray(rooms) ? rooms : [];
+    } catch { return []; }
+  }
+
+  function getCachedSnapshot(code) {
+    return cachedRooms().find((row) => row?.code === code && row.host && row.state?.p1 && row.state?.p2
+      && Number.isSafeInteger(row.revision) && row.revision > 0) || null;
+  }
+
+  function cacheSnapshot(code, msg, receivedAt) {
+    const remaining = cachedRooms().filter((row) => row?.code !== code);
+    const saved = { code, host: msg.host, revision: msg.revision, sampledAt: msg.sampledAt, state: msg.state, receivedAt };
+    try { root.localStorage.setItem(VIEWER_CACHE, JSON.stringify([saved, ...remaining].slice(0, 8))); }
+    catch { /* Viewer updates continue when device storage is unavailable. */ }
+  }
+
   function connect(code, options) {
-    const { viewer, hostId, onSnapshot, readSnapshot, onRevision, onDelivery } = options;
-    let host = viewer ? null : hostId;
-    let revision = viewer ? 0 : options.revision || 0;
+    const { viewer, hostId, onSnapshot, onClockSample, readSnapshot, onRevision, onDelivery } = options;
+    const cached = viewer ? options.cached : null;
+    let host = viewer ? cached?.host || null : hostId;
+    let revision = viewer ? cached?.revision || 0 : options.revision || 0;
     let confirmed = 0;
-    let lastReceived = null;
+    let lastReceived = cached?.receivedAt || 0;
+    let lastSample = cached?.sampledAt || 0;
+    let fresh = false;
     let status = 'connecting';
     let closed = false;
-    let snapshot = null;
 
     function sendLatest() {
       if (viewer) transport.publish({ kind: 'sb_watch' });
-      else if (snapshot) transport.publish({ kind: 'sb_public_state', host, revision, state: snapshot });
+      else if (revision) transport.publish({ kind: 'sb_public_state', host, revision, sampledAt: Date.now(), state: readSnapshot() });
+    }
+
+    function viewerIsCurrent() {
+      return fresh && !isOffline() && Date.now() - lastReceived <= 15000;
     }
 
     function statusText() {
       if (viewer) {
-        if (!lastReceived) return 'Waiting for the scorekeeper';
-        const age = Date.now() - lastReceived;
-        return age > 15000 ? `Waiting for an update · showing update ${revision}`
-          : `Received update ${revision} at ` + new Date(lastReceived).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        if (!revision) return isOffline() ? 'Offline · waiting for the scorekeeper' : 'Waiting for the scorekeeper';
+        if (isOffline()) return `Offline · showing saved update ${revision}`;
+        if (!viewerIsCurrent()) return `Waiting for the scorekeeper · showing saved update ${revision}`;
+        return `Received update ${revision} at ` + new Date(lastReceived).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       }
       if (confirmed !== revision || !lastReceived) return `Update ${revision} pending viewer confirmation${confirmed ? ` · Last confirmed: ${confirmed}` : ''}`;
       if (Date.now() - lastReceived > 15000) return `Update ${confirmed} confirmed · waiting for viewer`;
@@ -50,11 +78,19 @@
         if (msg.kind !== 'sb_public_state' || !msg.host || (host && host !== msg.host) || !msg.state?.p1 || !msg.state?.p2
           || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
         host = msg.host;
-        if (msg.revision < revision) return;
+        const sampledAt = Number.isFinite(msg.sampledAt) ? msg.sampledAt : 0;
+        if (msg.revision < revision || (msg.revision === revision && sampledAt < lastSample)) return;
         lastReceived = Date.now();
+        fresh = true;
         if (msg.revision > revision) {
           revision = msg.revision;
+          lastSample = sampledAt;
           onSnapshot(msg.state);
+          cacheSnapshot(code, msg, lastReceived);
+        } else if (sampledAt > lastSample) {
+          lastSample = sampledAt;
+          onClockSample?.(msg.state);
+          cacheSnapshot(code, msg, lastReceived);
         }
         transport.publish({ kind: 'sb_received', host, revision });
         onDelivery();
@@ -66,14 +102,28 @@
       onDelivery();
     }, 5000);
 
+    function refreshRoom() {
+      if (closed) return;
+      const offline = isOffline();
+      if (offline) fresh = false;
+      if (root.document?.visibilityState === 'hidden') return;
+      if (!offline) sendLatest();
+      onDelivery();
+    }
+
+    root.addEventListener?.('online', refreshRoom);
+    root.addEventListener?.('offline', refreshRoom);
+    root.addEventListener?.('pageshow', refreshRoom);
+    root.document?.addEventListener('visibilitychange', refreshRoom);
+
     return {
       roomCode: transport.roomCode,
       statusText,
       connectionStatus: () => status,
+      viewerIsCurrent,
       update() {
         if (!viewer) {
           revision++;
-          snapshot = readSnapshot();
           onRevision(revision);
         }
         sendLatest();
@@ -82,10 +132,14 @@
       disconnect() {
         closed = true;
         clearInterval(retry);
+        root.removeEventListener?.('online', refreshRoom);
+        root.removeEventListener?.('offline', refreshRoom);
+        root.removeEventListener?.('pageshow', refreshRoom);
+        root.document?.removeEventListener('visibilitychange', refreshRoom);
         transport.disconnect();
       },
     };
   }
 
-  root.SCTMG_LIVE_ROOM = { connect };
+  root.SCTMG_LIVE_ROOM = { connect, getCachedSnapshot };
 }(globalThis));

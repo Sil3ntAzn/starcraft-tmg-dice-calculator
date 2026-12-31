@@ -44,10 +44,10 @@
     save({ ...patch, entries: [entry, ...entries].slice(0, 50) });
   }
 
-  function replace(entry) {
+  function replace(entry, patch = {}) {
     const { entries } = read();
-    if (!entries.some((row) => row.id === entry.id)) return record(entry);
-    save({ entries: entries.map((row) => row.id === entry.id ? { ...entry, at: row.at } : row) });
+    if (!entries.some((row) => row.id === entry.id)) return record(entry, patch);
+    save({ ...patch, entries: entries.map((row) => row.id === entry.id ? { ...entry, at: row.at } : row) });
   }
 
   function markUndone(id, patch = {}) {

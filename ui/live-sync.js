@@ -205,23 +205,24 @@
     const topicInfo = deriveTopic(roomCode || generateRoomCode());
     const clientId = 'sc-' + Math.random().toString(36).slice(2, 10);
     let bc = null;
-    let ws = null;
-    let pingTimer = null;
-    let brokerIdx = 0;
     let closed = false;
-    let mqttReady = false;
-    let rxBuf = new Uint8Array(0);
-    let status = 'connecting';
-
-    const setStatus = (st, msg) => {
-      status = st;
-      if (o.onStatus) o.onStatus({ status: st, message: msg, roomCode: topicInfo.roomCode });
+    let status;
+    const relays = MQTT_BROKERS.map((url) => ({ url, socket: null, ready: false, retry: null, lastInbound: 0 }));
+    const inactive = (relay) => Date.now() - relay.lastInbound > 55000;
+    const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+    const updateStatus = () => {
+      const next = closed ? 'disconnected' : isOffline() ? 'offline'
+        : relays.some((relay) => relay.ready) ? 'connected'
+          : typeof WebSocket === 'undefined' ? 'local' : 'reconnecting';
+      if (next === status) return;
+      status = next;
+      o.onStatus?.({ status, roomCode: topicInfo.roomCode });
     };
 
     const handleInbound = (raw) => {
       try {
         const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (!msg || msg.sender === clientId) return;
+        if (closed || !msg || msg.sender === clientId) return;
         if (o.onState) o.onState(msg);
       } catch { /* ignore */ }
     };
@@ -234,22 +235,39 @@
       } catch { /* ignore */ }
     }
 
-    // Layer 1: MQTT over WSS
-    const connectMqtt = () => {
-      if (closed) return;
-      if (typeof WebSocket === 'undefined') {
-        setStatus('local', `Local tab sync (${topicInfo.roomCode})`);
-        return;
+    // Keep both relay paths available so a reconnecting viewer never ends up on a
+    // different broker from its scorekeeper. The room protocol deduplicates snapshots.
+    function retryRelay(relay) {
+      if (closed || isOffline()) return;
+      clearTimeout(relay.retry);
+      relay.retry = setTimeout(() => {
+        relay.retry = null;
+        connectRelay(relay);
+      }, 2500);
+    }
+
+    function sendControl(relay, packet) {
+      try { relay.socket.send(packet); } catch {
+        closeRelay(relay);
+        updateStatus();
+        retryRelay(relay);
       }
-      const url = MQTT_BROKERS[brokerIdx % MQTT_BROKERS.length];
+    }
+
+    function connectRelay(relay) {
+      if (closed || isOffline() || relay.socket || typeof WebSocket === 'undefined') return;
       try {
-        ws = new WebSocket(url, ['mqtt']);
-        ws.binaryType = 'arraybuffer';
-        ws.onopen = () => {
-          rxBuf = new Uint8Array(0);
-          ws.send(mqttConnectPkt(clientId));
+        const socket = new WebSocket(relay.url, ['mqtt']);
+        relay.socket = socket;
+        relay.lastInbound = Date.now();
+        let rxBuf = new Uint8Array(0);
+        socket.binaryType = 'arraybuffer';
+        socket.onopen = () => {
+          if (relay.socket === socket) sendControl(relay, mqttConnectPkt(clientId));
         };
-        ws.onmessage = (ev) => {
+        socket.onmessage = (ev) => {
+          if (closed || relay.socket !== socket) return;
+          relay.lastInbound = Date.now();
           const chunk = new Uint8Array(ev.data);
           rxBuf = concatU8([rxBuf, chunk]);
           const dec = mqttDecode(rxBuf);
@@ -257,49 +275,91 @@
           for (const pkt of dec.packets) {
             if (pkt.type === 2) {
               // CONNACK -> subscribe
-              ws.send(mqttSubPkt(1, topicInfo.mqttTopic));
+              sendControl(relay, mqttSubPkt(1, topicInfo.mqttTopic));
             } else if (pkt.type === 9) {
-              mqttReady = true;
-              setStatus('connected', `Live Room ${topicInfo.roomCode} connected via WSS`);
-              if (pingTimer) clearInterval(pingTimer);
-              pingTimer = setInterval(() => {
-                if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xc0, 0x00]));
-              }, 25000);
+              relay.ready = true;
+              updateStatus();
             } else if (pkt.type === 3) {
               handleInbound(pkt.payload);
             }
           }
         };
-        ws.onerror = () => {};
-        ws.onclose = () => {
-          mqttReady = false;
-          if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-          if (!closed) {
-            brokerIdx++;
-            setStatus('reconnecting', 'Reconnecting live relay...');
-            setTimeout(connectMqtt, 2500);
-          }
+        socket.onclose = () => {
+          if (relay.socket !== socket) return;
+          relay.socket = null;
+          relay.ready = false;
+          updateStatus();
+          retryRelay(relay);
         };
       } catch {
-        setStatus('local', `Local tab sync (${topicInfo.roomCode})`);
+        retryRelay(relay);
       }
-    };
-    connectMqtt();
+    }
+
+    function closeRelay(relay) {
+      clearTimeout(relay.retry);
+      relay.retry = null;
+      relay.ready = false;
+      const socket = relay.socket;
+      relay.socket = null;
+      try { socket?.close(); } catch { /* The relay can still be reopened. */ }
+    }
+
+    function connectionChanged() {
+      if (isOffline()) {
+        relays.forEach(closeRelay);
+      } else {
+        for (const relay of relays) {
+          if (relay.socket && inactive(relay)) closeRelay(relay);
+          connectRelay(relay);
+        }
+      }
+      updateStatus();
+    }
+
+    function resumeConnections() {
+      if (globalThis.document?.visibilityState !== 'hidden') connectionChanged();
+    }
+
+    connectionChanged();
+    globalThis.addEventListener?.('online', connectionChanged);
+    globalThis.addEventListener?.('offline', connectionChanged);
+    globalThis.addEventListener?.('pageshow', resumeConnections);
+    globalThis.document?.addEventListener('visibilitychange', resumeConnections);
+    const pingTimer = setInterval(() => {
+      for (const relay of relays) {
+        if (!relay.socket) continue;
+        if (inactive(relay)) {
+          closeRelay(relay);
+          retryRelay(relay);
+        } else if (relay.ready && relay.socket.readyState === 1) {
+          sendControl(relay, new Uint8Array([0xc0, 0x00]));
+        }
+      }
+      updateStatus();
+    }, 25000);
 
     function publish(payload) {
+      if (closed) return;
       const env = JSON.stringify({ ...payload, sender: clientId, ts: Date.now() });
       if (bc) { try { bc.postMessage(env); } catch { /* ignore */ } }
-      if (mqttReady && ws && ws.readyState === 1) {
-        try { ws.send(mqttPubPkt(topicInfo.mqttTopic, env)); } catch { /* ignore */ }
+      for (const relay of relays) {
+        if (relay.ready && relay.socket?.readyState === 1) {
+          try { relay.socket.send(mqttPubPkt(topicInfo.mqttTopic, env)); } catch { /* Retry with the next snapshot. */ }
+        }
       }
     }
 
     function disconnect() {
       closed = true;
-      if (pingTimer) clearInterval(pingTimer);
+      clearInterval(pingTimer);
       if (bc) { try { bc.close(); } catch { /* ignore */ } }
-      if (ws) { try { ws.close(); } catch { /* ignore */ } }
-      setStatus('disconnected', 'Disconnected');
+      relays.forEach(closeRelay);
+      globalThis.removeEventListener?.('online', connectionChanged);
+      globalThis.removeEventListener?.('offline', connectionChanged);
+      globalThis.removeEventListener?.('pageshow', resumeConnections);
+      globalThis.document?.removeEventListener('visibilitychange', resumeConnections);
+      updateStatus();
     }
 
     return {

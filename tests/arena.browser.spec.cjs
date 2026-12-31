@@ -526,6 +526,12 @@ for (const viewport of [{ width: 320, height: 620 }, { width: 844, height: 390 }
       await act(button('Next: Armour'));
       await act(button('Enter zero for armour saves passed'));
       await act(button('Review result'));
+      if (viewport.width === 320) {
+        await act(button('Close'));
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await act(page.getByRole('button', { name: 'Correct attack', exact: true }));
+        await act(button('Resume correction'));
+      }
       await expect(dialog.locator('.guided-outcome')).toContainText('2 damage dealt · 1 model lost');
       await act(button('Save correction'));
       await expect(defender).toContainText('5/6');
@@ -537,6 +543,51 @@ for (const viewport of [{ width: 320, height: 620 }, { width: 844, height: 390 }
     });
   });
 }
+
+test('keeps drafts for two different Live squads through an offline reload', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, baseURL });
+  try {
+    const page = await context.newPage();
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').tap();
+    const rows = page.locator('[data-sb-roster="p1"] .sb-unit-row');
+    const first = rows.nth(0);
+    const second = rows.nth(1);
+    const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+    const button = (name) => dialog.getByRole('button', { name, exact: true });
+    const hits = dialog.getByLabel('Hits rolled', { exact: true });
+    for (const [row, count] of [[first, '4'], [second, '1']]) {
+      await row.locator('[data-sb-deploy]').tap();
+      await row.getByRole('button', { name: 'Resolve attack' }).tap();
+      await button('Enter hits and saves manually').tap();
+      await hits.fill(count);
+      await button('Close').tap();
+    }
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await first.getByRole('button', { name: 'Resolve attack' }).tap();
+    await expect(hits).toHaveValue('4');
+    await button('Apply result to Live').tap();
+    await expect(dialog).toBeHidden();
+    await second.getByRole('button', { name: 'Resolve attack' }).tap();
+    await expect(hits).toHaveValue('1');
+    await button('Close').tap();
+    await page.getByRole('button', { name: 'Correct attack', exact: true }).tap();
+    await button('Edit recorded dice').tap();
+    await hits.fill('2');
+    await button('Close').tap();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Correct attack', exact: true }).tap();
+    await button('Resume correction').tap();
+    await expect(hits).toHaveValue('2');
+    await button('Save correction').tap();
+    await expect(page.locator('.sb-timeline-list')).toContainText('2 damage');
+    await expect(page.locator('.sb-timeline-list')).toContainText('Corrected');
+  } finally {
+    await context.close();
+  }
+});
 
 test('blocks a correction until a later dependent attack is resolved', async ({ page }) => {
   await page.goto('?v=scoreboard');
@@ -562,20 +613,27 @@ test('blocks a correction until a later dependent attack is resolved', async ({ 
   await expect(dialog.getByRole('button', { name: 'Edit recorded dice' })).toBeVisible();
 });
 
-test('shares a read-only match and confirms the latest update only after a viewer acknowledges it', async ({ page, browser }) => {
+test('restores a read-only match offline and reconnects through the other relay', async ({ page, browser }) => {
   const viewerContext = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
   const viewer = await viewerContext.newPage();
-  const subscribers = new Set();
+  const subscribers = new Map();
   let dropConfirmations = true;
+  let primaryUnavailable = false;
+  let earlierUpdate;
   for (const tab of [page, viewer]) {
     await tab.routeWebSocket(/^wss:\/\/broker\./, (socket) => {
+      const broker = new URL(socket.url()).hostname;
+      if (tab === viewer && primaryUnavailable && broker === 'broker.emqx.io') {
+        socket.close();
+        return;
+      }
       socket.onClose(() => subscribers.delete(socket));
       socket.onMessage((raw) => {
         const bytes = Buffer.from(raw);
         const type = bytes[0] >> 4;
         if (type === 1) socket.send(Buffer.from([0x20, 2, 0, 0]));
         if (type === 8) {
-          subscribers.add(socket);
+          subscribers.set(socket, { broker, tab });
           socket.send(Buffer.from([0x90, 3, 0, 1, 0]));
         }
         if (type !== 3) return;
@@ -584,7 +642,8 @@ test('shares a read-only match and confirms the latest update only after a viewe
         const payload = start + 2 + bytes.readUInt16BE(start);
         const message = JSON.parse(bytes.subarray(payload).toString());
         if (message.kind === 'sb_received' && dropConfirmations) return;
-        for (const peer of subscribers) if (peer !== socket) peer.send(bytes);
+        if (message.kind === 'sb_public_state' && message.state.p1.vp === 1) earlierUpdate = bytes;
+        for (const [peer, endpoint] of subscribers) if (peer !== socket && endpoint.broker === broker) peer.send(bytes);
       });
     });
   }
@@ -603,6 +662,41 @@ test('shares a read-only match and confirms the latest update only after a viewe
     dropConfirmations = false;
     await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('Viewer confirmed', { timeout: 11000 });
     await expect(viewer.getByRole('heading', { name: 'Match timeline' })).toBeVisible();
+    await page.locator('[data-sb-load-army="p1"]').click();
+    const marine = page.locator('[data-sb-roster="p1"] .sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').click();
+    await marine.getByRole('button', { name: 'Resolve attack' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+    const button = (name) => dialog.getByRole('button', { name, exact: true });
+    await button('Enter hits and saves manually').click();
+    await dialog.getByLabel('Hits rolled', { exact: true }).fill('4');
+    await button('Apply result to Live').click();
+    await expect(viewer.getByText('Marine · 4/6', { exact: true })).toBeVisible();
+    expect(await viewer.getByRole('button', { name: 'Leave viewer' }).evaluate((el) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
+    await viewer.waitForFunction(() => navigator.serviceWorker.controller);
+    await viewerContext.setOffline(true);
+    const syncStatus = viewer.locator('#sbMatchNow [data-sb-sync-status]');
+    await expect(syncStatus).toContainText('Offline · showing saved update');
+    await page.getByRole('button', { name: 'Correct attack', exact: true }).click();
+    await button('Edit recorded dice').click();
+    await dialog.getByLabel('Hits rolled', { exact: true }).fill('2');
+    await button('Save correction').click();
+    await page.getByRole('button', { name: 'Add a victory point for P1' }).click();
+    await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('pending viewer confirmation');
+    await viewer.reload({ waitUntil: 'domcontentloaded' });
+    await expect(viewer.locator('#sbMatchNow')).toContainText('1–0');
+    await expect(syncStatus).toContainText('Offline · showing saved update');
+    await expect(viewer.getByText('Marine · 4/6', { exact: true })).toBeVisible();
+    primaryUnavailable = true;
+    await viewerContext.setOffline(false);
+    await expect(viewer.locator('#sbMatchNow')).toContainText('2–0', { timeout: 12000 });
+    await expect(viewer.getByText('Marine · 5/6', { exact: true })).toBeVisible();
+    await expect(viewer.getByText(/2 damage, 1 lost.*Corrected/)).toBeVisible();
+    await expect(syncStatus).toContainText('Received update');
+    await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('Viewer confirmed', { timeout: 11000 });
+    for (const [socket, endpoint] of subscribers) if (endpoint.tab === viewer) socket.send(earlierUpdate);
+    await viewer.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(viewer.locator('#sbMatchNow')).toContainText('2–0');
     expect(await viewer.evaluate(() => JSON.parse(localStorage.getItem('sctmg_scoreboard_v1') || '{}').p1?.vp ?? 0)).toBe(0);
   } finally {
     await viewerContext.close();
