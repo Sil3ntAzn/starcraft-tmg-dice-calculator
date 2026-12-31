@@ -18,16 +18,28 @@
     return saved.liveDraft ? [saved.liveDraft] : [];
   }
 
-  function savedAttack(target) {
-    const saved = log().read();
-    return liveDrafts(saved).find((draft) => score().sameTableSquad(draft.target, target)
-      && !saved.entries.some((row) => row.id === draft.id));
+  function squadRef(row) {
+    if (!row) return null;
+    const { playerKey, uid, unitId, roomCode, instance } = row;
+    return { playerKey, uid, unitId, roomCode, instance };
+  }
+
+  function draftAttacker(draft, targets) {
+    const manual = draft.manual?.open ? draft.manual : null;
+    const ref = manual ? manual.attackerRef : draft.attackerRef;
+    const key = manual ? manual.attackerKey : draft.attacker;
+    return targets.find((row) => ref ? score().sameTableSquad(ref, row) : squadKey(row) === key);
+  }
+
+  function savedAttacks(target) {
+    return getDrafts().attacks.filter((draft) => score().sameTableSquad(draft.target, target));
   }
 
   function saveAttack(draft) {
+    if (!hasAttackProgress(draft)) return;
     const saved = log().read();
     if (saved.entries.some((entry) => entry.id === draft.id)) return;
-    const others = liveDrafts(saved).filter((row) => !score().sameTableSquad(row.target, draft.target));
+    const others = liveDrafts(saved).filter((row) => row.id !== draft.id);
     log().save({ liveDraft: null, liveDrafts: [draft, ...others].slice(0, 24) });
   }
 
@@ -37,15 +49,16 @@
   }
 
   function hasAttackProgress(draft) {
-    if (draft.dice || (draft.distance !== '' && draft.distance != null)) return true;
+    if (draft.started || draft.dice || (draft.distance !== '' && draft.distance != null)) return true;
     const manual = draft.manual;
-    return Boolean(manual && (manual.weapon || (manual.hits !== '' && manual.hits != null)
+    return Boolean(manual && (manual.open || manual.weapon || (manual.hits !== '' && manual.hits != null)
       || Number(manual.bypass) || Number(manual.armorSaved) || Number(manual.evadeSaved) || Number(manual.dmgPerHit) > 1));
   }
 
   function getDrafts() {
     const saved = log().read();
     const recorded = new Set(saved.entries.map((entry) => entry.id));
+    for (const receipt of score().getStateSnapshot().tableRollReceipts) recorded.add(receipt.id);
     return {
       attacks: liveDrafts(saved).filter((row) => !recorded.has(row.id) && hasAttackProgress(row)),
       corrections: Array.isArray(saved.liveCorrections) ? saved.liveCorrections : [],
@@ -148,7 +161,8 @@
       return;
     }
     const fields = form.elements;
-    fields.attacker.value = setup.attacker;
+    fields.attacker.value = setup.attackerRef && !attackers.some((row) => score().sameTableSquad(row, setup.attackerRef))
+      ? '' : setup.attacker;
     fields.mode.value = setup.mode;
     fields.distance.value = setup.distance;
     fields.templateHits.value = setup.templateHits;
@@ -181,7 +195,8 @@
       if (recent) {
         repeat.textContent = `Use last setup · ${recent.weapon}${ranged ? ` · ${recent.distance}″ · ${recent.cover ? 'cover' : 'open'}` : ''}`;
       }
-      Object.assign(setup, { attacker: fields.attacker.value, mode: fields.mode.value, distance: fields.distance.value,
+      if (event) setup.started = true;
+      Object.assign(setup, { attacker: fields.attacker.value, attackerRef: squadRef(attacker), mode: fields.mode.value, distance: fields.distance.value,
         cover: ranged && fields.cover.checked, siege: siege && fields.siege.checked, templateHits: fields.templateHits.value });
       const validDistance = !ranged || (fields.distance.value !== '' && fields.distance.validity.valid);
       const options = attacker && validDistance ? prepareAttack(attacker, target, setup) : { attacks: [] };
@@ -213,6 +228,7 @@
       if (!recent) return;
       const weapon = recent.weapon;
       selected = weapon;
+      setup.started = true;
       fields.distance.value = recent.distance;
       fields.cover.checked = recent.cover;
       update();
@@ -228,6 +244,7 @@
       const draft = canResume(attacker) ? setup.dice : null;
       setup.key = attackKey(attacker);
       setup.poolKey = poolKey(attacker);
+      setup.started = true;
       if (setup.manual?.open) setup.manual = { ...setup.manual, open: false };
       showGuided(attack, target, attacker, setup, draft);
     });
@@ -276,7 +293,7 @@
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
       onExit: correction ? null : () => {
-        refreshSetup(target, savedAttack(target) || setup);
+        refreshSetup(target, savedAttacks(target).find((row) => row.id === setup.id) || setup);
       },
       onDraft: (dice) => {
         if (correction) saveCorrection(correction, { dice });
@@ -311,7 +328,8 @@
   function showManual(target, saved, { id, setup, correction }) {
     status('');
     const attackers = correction ? [] : score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
-    const selected = saved.attackerKey ?? setup?.attacker;
+    const ref = saved.attackerRef || setup?.attackerRef;
+    const selected = ref && !attackers.some((row) => score().sameTableSquad(row, ref)) ? '' : saved.attackerKey ?? setup?.attacker;
     const initialCount = (key, min) => {
       // Older drafts represented cleared inputs with null.
       if (saved[key] !== undefined) return saved[key];
@@ -370,7 +388,9 @@
       form.querySelector('[type="submit"]').disabled = Boolean(message) || !form.checkValidity();
       const draft = read('value');
       if (correction) saveCorrection(correction, { manual: draft });
-      else saveAttack({ ...setup, manual: { ...draft, open: true } });
+      else saveAttack({ ...setup, started: true, manual: {
+        ...draft, open: true, attackerRef: squadRef(attackers.find((row) => squadKey(row) === draft.attackerKey)),
+      } });
     }
     form.addEventListener('input', update);
     const fields = Array.from(form.querySelectorAll('input, select'));
@@ -402,21 +422,43 @@
         nextState: outcome.nextState }, correction?.entry.id || id), correction);
     });
     body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
-      refreshSetup(target, { ...setup, manual: { ...read('value'), open: false } });
+      refreshSetup(target, { ...setup, started: true, manual: { ...read('value'), open: false } });
     });
     update();
     focusStart(correction && root.matchMedia('(pointer: fine)').matches ? form.elements.hits : undefined);
   }
 
-  function showAttack(target, resume, preferredAttacker) {
-    const existing = savedAttack(target);
-    if (existing?.manual?.open) showManual(target, existing.manual, { id: existing.id, setup: { ...existing, target } });
-    else showSetup(target, existing || (preferredAttacker ? { attacker: preferredAttacker } : {}), resume);
+  function showAttack(target, draft, resume) {
+    if (draft?.manual?.open) showManual(target, draft.manual, { id: draft.id, setup: { ...draft, target } });
+    else showSetup(target, draft, resume);
   }
 
   function open(target, resume = false) {
     openShell(() => Array.from(document.querySelectorAll('[data-sb-attack]')).find((el) => el.dataset.sbAttack === squadKey(target)));
-    showAttack(target, resume);
+    const drafts = savedAttacks(target);
+    if (drafts.length < 2) {
+      showAttack(target, drafts[0], resume);
+      return;
+    }
+    const targets = score().getTableTargets();
+    body.innerHTML = `<p>Choose a saved attack against <strong>${escape(target.label)}</strong>.</p>
+      <div class="inline-controls">${drafts.map((draft) => {
+        const attacker = draftAttacker(draft, targets);
+        const label = attacker ? `Resume attack from ${attacker.label}` : 'Resume saved attack';
+        return `<button type="button" class="btn" data-resume-attack="${escape(draft.id)}">${escape(label)}</button>`;
+      }).join('')}</div>`;
+    body.querySelectorAll('[data-resume-attack]').forEach((button) => button.addEventListener('click', () => {
+      const current = score().getTableTargets().find((row) => score().sameTableSquad(row, target));
+      const draft = current && savedAttacks(current).find((row) => row.id === button.dataset.resumeAttack);
+      if (draft) showAttack(current, draft, true);
+      else status('This draft is no longer available. Reopen the squad to see the current attacks.');
+    }));
+    focusStart();
+  }
+
+  function attackPickers() {
+    const { liveAttackPickers } = log().read();
+    return Array.isArray(liveAttackPickers) ? liveAttackPickers : [];
   }
 
   function openFrom(side, preferredAttacker) {
@@ -434,11 +476,24 @@
       const key = squadKey(row);
       return `<option value="${escape(key)}" ${key === selected ? 'selected' : ''}>${escape(row.label)}</option>`;
     }).join('');
+    const roomCode = score().getStateSnapshot().roomCode;
+    const samePicker = (row) => row.roomCode === roomCode && row.side === side;
+    const saved = attackPickers().find(samePicker);
+    const fromRoster = attackers.find((row) => squadKey(row) === preferredAttacker);
+    const pending = getDrafts().attacks.find((draft) => draftAttacker(draft, fromRoster ? [fromRoster] : attackers)
+      && defenders.some((row) => score().sameTableSquad(row, draft.target)));
+    const restoredAttacker = attackers.find((row) => score().sameTableSquad(row, saved?.attacker));
+    const initialAttacker = fromRoster || restoredAttacker || (!saved && pending && draftAttacker(pending, attackers))
+      || (!saved?.attacker && attackers.length === 1 ? attackers[0] : null);
+    const useSavedTarget = saved && (!fromRoster || fromRoster === restoredAttacker);
+    const matchTarget = useSavedTarget ? saved.defender : pending?.target;
+    const restoredDefender = defenders.find((row) => score().sameTableSquad(row, matchTarget));
+    const initialDefender = restoredDefender || (!matchTarget && defenders.length === 1 ? defenders[0] : null);
     body.innerHTML = `<form class="live-attack-setup">
       <label>Attacking squad <select name="attacker" required><option value="">Choose a squad</option>
-        ${options(attackers, preferredAttacker || (attackers.length === 1 ? squadKey(attackers[0]) : null))}</select></label>
+        ${options(attackers, initialAttacker && squadKey(initialAttacker))}</select></label>
       <label>Defending squad <select name="defender" required><option value="">Choose a target</option>
-        ${options(defenders, defenders.length === 1 ? squadKey(defenders[0]) : null)}</select></label>
+        ${options(defenders, initialDefender && squadKey(initialDefender))}</select></label>
       <p class="muted" data-existing-attack role="status" hidden></p>
       <button type="submit" class="btn btn-primary">Choose weapon</button>
     </form>`;
@@ -446,25 +501,40 @@
     const hint = form.querySelector('[data-existing-attack]');
     const next = form.querySelector('button[type="submit"]');
     const selectedTarget = () => defenders.find((row) => squadKey(row) === form.elements.defender.value);
+    const selectedAttacker = () => attackers.find((row) => squadKey(row) === form.elements.attacker.value);
+    const matchingDraft = (drafts, attacker) => attacker && drafts.find((draft) => draftAttacker(draft, [attacker]));
     function update() {
       const target = selectedTarget();
-      const draft = target && getDrafts().attacks.find((row) => score().sameTableSquad(row.target, target));
-      const savedAttacker = draft && targets.find((row) => squadKey(row) === (draft.manual?.open ? draft.manual.attackerKey : draft.attacker));
-      hint.hidden = !draft;
-      hint.textContent = savedAttacker ? `Saved attack from ${savedAttacker.name}.` : 'This defender has a saved attack.';
+      const attacker = selectedAttacker();
+      const drafts = target ? savedAttacks(target) : [];
+      const draft = matchingDraft(drafts, attacker);
+      const missingSquad = (!attacker && !fromRoster && saved?.attacker && !restoredAttacker)
+        || (!target && matchTarget && !restoredDefender);
+      hint.hidden = !drafts.length && !missingSquad;
+      hint.textContent = missingSquad ? 'A saved squad changed. Choose a deployed squad before continuing.'
+        : draft ? `Saved attack from ${attacker.name}.` : 'Another attack against this defender is saved.';
       next.textContent = draft ? 'Resume saved attack' : 'Choose weapon';
-      next.disabled = !target || !form.elements.attacker.value;
+      next.disabled = !target || !attacker;
     }
-    form.addEventListener('input', update);
+    form.addEventListener('input', () => {
+      const selection = { roomCode, side, attacker: squadRef(selectedAttacker()), defender: squadRef(selectedTarget()) };
+      log().save({ liveAttackPickers: [selection, ...attackPickers().filter((row) => !samePicker(row))].slice(0, 8) });
+      update();
+    });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const current = score().getTableTargets();
       const target = current.find((row) => score().sameTableSquad(row, selectedTarget()));
-      const attacker = current.find((row) => row.playerKey === side && squadKey(row) === form.elements.attacker.value);
+      const attacker = current.find((row) => score().sameTableSquad(row, selectedAttacker()));
       if (!target || !attacker) return status('A squad is no longer deployed. Reopen the attack to choose from the current squads.');
-      const draft = getDrafts().attacks.find((row) => score().sameTableSquad(row.target, target));
-      if (draft) showAttack(target, true);
-      else showSetup(target, { attacker: squadKey(attacker) });
+      const draft = matchingDraft(savedAttacks(target), attacker);
+      if (draft) showAttack(target, draft, true);
+      else showSetup(target, { attacker: squadKey(attacker), attackerRef: squadRef(attacker), started: true });
+      const pickers = attackPickers();
+      const remaining = pickers.filter((row) => !samePicker(row)
+        || (row.attacker && !score().sameTableSquad(row.attacker, attacker))
+        || (row.defender && !score().sameTableSquad(row.defender, target)));
+      if (remaining.length !== pickers.length) log().save({ liveAttackPickers: remaining });
     });
     update();
     focusStart();

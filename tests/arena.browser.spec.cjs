@@ -638,6 +638,77 @@ for (const [device, viewport, hasTouch] of [
   });
 }
 
+test('restores an active-squad picker and keeps separate offline rolls against the same defender', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 750 });
+  await page.goto('?v=scoreboard');
+  const squad = (side, name) => page.locator(`[data-sb-roster="${side}"] .sb-unit-row`).filter({
+    has: page.getByText(name, { exact: true }),
+  }).first();
+  for (const side of ['p1', 'p2']) {
+    await page.locator(`[data-sb-load-army="${side}"]`).click();
+    for (const name of ['Marine', 'Marauder']) await squad(side, name).locator('[data-sb-deploy]').click();
+  }
+  const defender = squad('p2', 'Marine');
+  const start = page.getByRole('button', { name: 'Start attack', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+  const button = (name) => dialog.getByRole('button', { name, exact: true });
+  const hits = dialog.getByLabel('Hits rolled', { exact: true });
+  const squadSelect = (name) => dialog.getByRole('combobox', { name, exact: true });
+  const choose = async (field, name) => {
+    const select = squadSelect(field);
+    const option = select.getByRole('option', { name: new RegExp(`\\. ${name} \\(`) });
+    const value = await option.getAttribute('value');
+    await select.selectOption(value);
+    return value;
+  };
+  await start.click();
+  const marauder = await choose('Attacking squad', 'Marauder');
+  const target = await choose('Defending squad', 'Marine');
+  await button('Close').click();
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await start.click();
+  await expect(squadSelect('Attacking squad')).toHaveValue(marauder);
+  await expect(squadSelect('Defending squad')).toHaveValue(target);
+  await button('Choose weapon').click();
+  await button('Close').click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const resume = defender.getByRole('button', { name: 'Resume attack', exact: true });
+  await resume.click();
+  await expect(squadSelect('Attacking squad')).toHaveValue(marauder);
+  await button('Enter hits and saves manually').click();
+  await hits.fill('4');
+  await button('Close').click();
+
+  await squad('p1', 'Marine').getByRole('button', { name: 'Attack from squad', exact: true }).click();
+  const marine = await choose('Attacking squad', 'Marine');
+  await choose('Defending squad', 'Marine');
+  await button('Choose weapon').click();
+  await button('Enter hits and saves manually').click();
+  await expect(hits).toHaveValue('');
+  await hits.fill('2');
+  await button('Close').click();
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.click();
+  await dialog.getByRole('button', { name: /Resume attack from .*\. Marine \(/ }).click();
+  await expect(squadSelect('Attacking squad (optional)')).toHaveValue(marine);
+  await expect(hits).toHaveValue('2');
+  await button('Apply result to Live').click();
+  await expect(defender).toContainText('5/6');
+  await page.getByRole('region', { name: 'Latest attack' }).getByRole('button', { name: 'Undo attack' }).click();
+  await expect(defender).toContainText('6/6');
+  await resume.click();
+  await expect(squadSelect('Attacking squad (optional)')).toHaveValue(marauder);
+  await expect(hits).toHaveValue('4');
+  await button('Close').click();
+  await page.locator('#btnSbReset').click();
+  await defender.locator('[data-sb-deploy]').click();
+  await expect(defender.getByRole('button', { name: 'Resolve attack', exact: true })).toBeVisible();
+  await expect(resume).toHaveCount(0);
+});
+
 test('keeps drafts for two different Live squads through an offline reload', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, baseURL });
   try {
@@ -714,6 +785,79 @@ test('blocks a correction until a later dependent attack is resolved', async ({ 
   await expect(marine).toContainText('4/6');
   await first.getByRole('button', { name: 'Correct attack' }).click();
   await expect(dialog.getByRole('button', { name: 'Edit recorded dice' })).toBeVisible();
+});
+
+test('rejects an older correction after undo and a new edit with the same damage', async ({ page, context }) => {
+  await page.goto('?v=scoreboard');
+  await page.locator('[data-sb-load-army="p1"]').click();
+  const marine = page.locator('[data-sb-roster="p1"] .sb-unit-row').filter({
+    has: page.getByText('Marine', { exact: true }),
+  }).first();
+  await marine.locator('[data-sb-deploy]').click();
+  await marine.getByRole('button', { name: 'Resolve attack', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+  const latest = page.getByRole('region', { name: 'Latest attack' });
+  const hits = dialog.getByLabel('Hits rolled', { exact: true });
+  await dialog.getByRole('button', { name: 'Enter hits and saves manually' }).click();
+  await hits.fill('4');
+  await dialog.getByRole('button', { name: 'Apply result to Live' }).click();
+  await latest.getByRole('button', { name: 'Correct roll', exact: true }).click();
+  await hits.fill('2');
+  await dialog.getByRole('button', { name: 'Save correction' }).click();
+  await expect(latest).toContainText('2 damage · 1 model lost');
+
+  const other = await context.newPage();
+  try {
+    await other.goto(page.url());
+    await other.getByRole('button', { name: 'Correct roll', exact: true }).click();
+    const oldDialog = other.getByRole('dialog', { name: 'Resolve attack in Live' });
+    await oldDialog.getByLabel('Hits rolled', { exact: true }).fill('6');
+
+    await page.locator('#btnSbUndo').click();
+    await expect(latest).toContainText('4 damage · 2 models lost');
+    await latest.getByRole('button', { name: 'Correct roll', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Edit recorded dice' }).click();
+    await hits.fill('3');
+    await dialog.getByLabel('Armour saves passed', { exact: true }).fill('1');
+    await dialog.getByRole('button', { name: 'Save correction' }).click();
+    await expect(latest).toContainText('2 damage · 1 model lost');
+
+    await oldDialog.getByRole('button', { name: 'Save correction' }).click();
+    await expect(oldDialog.locator('#liveAttackNotice')).toContainText('This attack was updated.');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(latest).toContainText('2 damage · 1 model lost');
+  } finally {
+    await other.close();
+  }
+});
+
+test('keeps the newer undo in the offline cache when a lagging viewer saves a heartbeat', async ({ page }) => {
+  await page.goto('?v=scoreboard');
+  const cached = await page.evaluate(() => {
+    const receivers = [];
+    const room = 'ABCD-12';
+    window.SCTMG_LIVE_SYNC.createSession = (roomCode, options) => {
+      receivers.push(options.onState);
+      return { roomCode, publish() {}, disconnect() {} };
+    };
+    const options = { viewer: true, onSnapshot() {}, onDelivery() {} };
+    const lagging = window.SCTMG_LIVE_ROOM.connect(room, options);
+    const current = window.SCTMG_LIVE_ROOM.connect(room, options);
+    const message = (revision, sampledAt, latestAttack) => ({
+      kind: 'sb_public_state', host: 'test-host', revision, sampledAt, state: { p1: {}, p2: {}, latestAttack },
+    });
+    try {
+      receivers[0](message(3, 10, { kills: 2 }));
+      receivers[1](message(4, 12, null));
+      receivers[0](message(3, 11, { kills: 2 }));
+      return window.SCTMG_LIVE_ROOM.getCachedSnapshot(room);
+    } finally {
+      lagging.disconnect();
+      current.disconnect();
+    }
+  });
+  expect(cached.revision).toBe(4);
+  expect(cached.state.latestAttack).toBeNull();
 });
 
 for (const [device, portrait, landscape] of [

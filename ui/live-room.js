@@ -17,7 +17,11 @@
   }
 
   function cacheSnapshot(code, msg, receivedAt) {
-    const remaining = cachedRooms().filter((row) => row?.code !== code);
+    const rooms = cachedRooms();
+    const existing = rooms.find((row) => row?.code === code && row.host === msg.host);
+    if (existing && (existing.revision > msg.revision
+      || (existing.revision === msg.revision && (existing.sampledAt || 0) > (msg.sampledAt || 0)))) return;
+    const remaining = rooms.filter((row) => row?.code !== code);
     const saved = { code, host: msg.host, revision: msg.revision, sampledAt: msg.sampledAt, state: msg.state, receivedAt };
     try { root.localStorage.setItem(VIEWER_CACHE, JSON.stringify([saved, ...remaining].slice(0, 8))); }
     catch { /* Viewer updates continue when device storage is unavailable. */ }

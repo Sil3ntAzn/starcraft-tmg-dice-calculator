@@ -424,7 +424,11 @@
     }
     const { unit, target } = findTableTarget(entry.live);
     if (recordedTargetStamp(target, entry.live) !== receipt.after) return { error: 'The squad changed after this attack. Review its current condition before correcting the record.' };
-    return { receipt, entry, unit, target, version: receipt.after };
+    return { receipt, entry, unit, target, version: correctionVersion(receipt) };
+  }
+
+  function correctionVersion(receipt) {
+    return receipt.editVersion || receipt.after;
   }
 
   function getTableRollCorrection(id) {
@@ -447,6 +451,8 @@
       receipt.previousResult = { damage: entry.damage, kills: entry.kills };
       receipt.entry = { ...replacement, at: entry.at };
       receipt.after = recordedTargetStamp(tableTarget(target.playerKey, unit), entry.live);
+      // An undo followed by a different edit can produce the same squad condition.
+      receipt.editVersion = root.SCTMG_TABLE_ROLL_LOG.newId();
       state.pinnedAttackId = id;
       const event = state.timeline.find((row) => row.rollId === id);
       if (event) event.text = tableRollText(replacement, target) + ' · Corrected';
@@ -1522,9 +1528,10 @@
     });
     container.querySelectorAll('[data-sb-correct]').forEach((button) => {
       const receipt = state.tableRollReceipts.find((row) => row.id === button.dataset.sbCorrect);
-      const resume = Boolean(receipt && corrections.some((draft) => draft.id === receipt.id && draft.version === receipt.after));
+      const resume = Boolean(receipt && corrections.some((draft) => draft.id === receipt.id && draft.version === correctionVersion(receipt)));
       button.toggleAttribute('data-sb-resume', resume);
-      button.textContent = button.hasAttribute('data-sb-quick-correct') ? 'Correct roll' : resume ? 'Resume correction' : 'Correct attack';
+      if (button.hasAttribute('data-sb-quick-correct')) button.textContent = resume ? 'Resume roll edit' : 'Correct roll';
+      else button.textContent = resume ? 'Resume correction' : 'Correct attack';
       const details = button.parentElement.querySelector('[data-sb-attack-details]');
       if (details) details.hidden = !resume;
     });
@@ -1883,6 +1890,7 @@
           ru.activatedFor = null;
           ru.tableDamageMarker = 0;
           ru.tableRevision = (ru.tableRevision || 0) + 1;
+          ru.tableInstance = root.SCTMG_TABLE_ROLL_LOG.newId();
         }
       }
       for (const c of (state.p1.cards || [])) c.exhausted = false;
