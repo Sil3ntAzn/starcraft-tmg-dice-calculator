@@ -951,6 +951,18 @@ test.describe('compact desktop layout and keyboard', () => {
     expect((await preview.boundingBox()).x).toBeGreaterThan((await hits.boundingBox()).x);
     await expect(preview).toBeInViewport({ ratio: 1 });
     await expect(save).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const journal = SCTMG_TABLE_ROLL_LOG;
+      const [draft] = journal.read().liveCorrections;
+      journal.save({ liveCorrections: [{ ...draft, manual: { ...draft.manual, armorSaved: null } }] });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await correct.press('Enter');
+    await button('Resume correction').press('Enter');
+    await expect(hits).toBeFocused();
+    await expect(armour).toHaveValue('');
+    await expect(save).toBeDisabled();
     await page.keyboard.press('Enter');
     await expect(bypass).toBeFocused();
     await page.keyboard.press('Enter');

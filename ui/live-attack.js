@@ -263,6 +263,11 @@
     status('');
     const attackers = correction ? [] : score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
     const selected = saved.attackerKey ?? setup?.attacker;
+    const initialCount = (key, min) => {
+      // Older drafts represented cleared inputs with null.
+      if (saved[key] !== undefined) return saved[key];
+      return key === 'hits' ? '' : min;
+    };
     body.innerHTML = `
       <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
       <form class="live-manual">
@@ -276,7 +281,7 @@
           <div class="live-manual-counts">${manualCounts.map(([key, label, min, max]) => `<div>
             <label for="live-count-${key}">${label}</label>
             <div class="live-dice-stepper">
-              <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" enterkeyhint="next" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
+              <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" enterkeyhint="next" min="${min}" max="${max}" step="1" value="${escape(initialCount(key, min))}" required>
               <button type="button" class="btn" data-count="${key}" data-by="-1" aria-label="Decrease ${label.toLowerCase()}">−1</button>
               <button type="button" class="btn" data-count="${key}" data-by="1" aria-label="Increase ${label.toLowerCase()}">+1</button>
               ${min === 0 ? `<button type="button" class="btn" data-count="${key}" data-by="0" aria-label="Enter zero for ${label.toLowerCase()}">0</button>` : ''}
