@@ -110,21 +110,31 @@
   let onStepChange = null;
   let onImpact = null;
   let onDistanceChange = null;
+  let onRestoreBattle = null;
+  let duelContext = null;
   let showAllHistorySteps = false;
   let historyDrawerOpen = true;
   let recentDuels = []; // Up to 8 completed battles in this session for instant re-inspection
-  let lastRecordedDuelRef = null;
   let distanceInches = 10;
   let dragSide = null;
+  let dragOffset = 0;
   let hoverSide = null;
   let lastTs = 0;
+
+  function getBattlefieldLayout(width) {
+    const scale = Math.min(1, width / 560);
+    const minHalf = width * 0.08;
+    const maxHalf = Math.max(minHalf, Math.min(width * 0.36, width / 2 - 110 * scale - 8));
+    return { scale, minHalf, maxHalf };
+  }
 
   function getSquadPositions(W) {
     // Map starting tabletop distance (0" melee .. 24" extreme) across the Koprulu Arena floor,
     // then apply live physical Charge Sprint offsets so charging squads visibly rush across into 1" Engagement!
     const startClamped = Math.max(0, Math.min(24, Number(distanceInches) || 0));
     const t = startClamped / 24;
-    const baseHalf = W * (0.08 + t * 0.28);
+    const { scale, minHalf, maxHalf } = getBattlefieldLayout(W);
+    const baseHalf = minHalf + t * (maxHalf - minHalf);
     const engagedGap = Math.max(76, Math.min(118, W * 0.13));
     const closeableSpan = Math.max(0, baseHalf * 2 - engagedGap);
 
@@ -147,13 +157,14 @@
       baseXA: Math.round(baseXA),
       baseXB: Math.round(baseXB),
       halfSpan: Math.max(38, (xB - xA) * 0.5),
-      clamped: +effectiveDist.toFixed(1),
-      engagedNow: totalAdv >= 0.92 || effectiveDist <= 1.2,
+      clamped: effectiveDist,
+      engagedNow: effectiveDist <= 1,
+      scale,
     };
   }
 
   function setDistance(d) {
-    const val = Math.max(0, Math.min(24, Math.round(Number(d) || 0)));
+    const val = Math.max(0, Math.min(24, Number(d) || 0));
     const changed = val !== distanceInches;
     distanceInches = val;
     if (stepIdx < 0 || changed) {
@@ -179,9 +190,10 @@
   function bindInteractiveDrag() {
     if (!canvas || canvas._scDragBound) return;
     canvas._scDragBound = true;
-    canvas.style.touchAction = 'none';
+    canvas.style.touchAction = 'pan-y';
 
     canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || !ev.isPrimary) return;
       const pt = getCanvasLogicalPoint(ev);
       if (!pt) return;
       const pos = getSquadPositions(pt.W);
@@ -189,20 +201,21 @@
       const distB = Math.abs(pt.x - pos.xB);
       if (pt.y > pt.H * 0.34 && Math.min(distA, distB) <= Math.max(68, pt.W * 0.14)) {
         dragSide = distA <= distB ? 'A' : 'B';
+        dragOffset = pt.x - (dragSide === 'A' ? pos.xA : pos.xB);
         try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
         canvas.style.cursor = 'grabbing';
       }
     });
 
     canvas.addEventListener('pointermove', (ev) => {
+      if (!ev.isPrimary) return;
       const pt = getCanvasLogicalPoint(ev);
       if (!pt) return;
       if (dragSide) {
-        const halfPx = Math.abs(pt.x - pt.W * 0.5);
-        const minHalf = pt.W * 0.08;
-        const maxHalf = pt.W * 0.36;
+        const halfPx = (pt.x - dragOffset - pt.W * 0.5) * (dragSide === 'A' ? -1 : 1);
+        const { minHalf, maxHalf } = getBattlefieldLayout(pt.W);
         const frac = Math.max(0, Math.min(1, (halfPx - minHalf) / Math.max(1, maxHalf - minHalf)));
-        const nextDist = Math.round(frac * 24);
+        const nextDist = Math.max(1, Math.round(frac * 24));
         if (nextDist !== distanceInches) {
           distanceInches = nextDist;
           liveDist = nextDist;
@@ -220,13 +233,14 @@
     });
 
     const endDrag = (ev) => {
-      if (!dragSide) return;
+      if (!dragSide || !ev.isPrimary) return;
       dragSide = null;
       try { if (ev && ev.pointerId != null) canvas.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
       canvas.style.cursor = hoverSide ? 'ew-resize' : 'default';
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('lostpointercapture', endDrag);
     canvas.addEventListener('pointerleave', () => { if (!dragSide) { hoverSide = null; canvas.style.cursor = 'default'; } });
   }
 
@@ -251,6 +265,7 @@
     onStepChange = callbacks && callbacks.onStepChange;
     onImpact = callbacks && callbacks.onImpact;
     onDistanceChange = callbacks && callbacks.onDistanceChange;
+    onRestoreBattle = callbacks && callbacks.onRestoreBattle;
     backdropImage = getSpriteImage(BIOMES.marsara.backdrop);
     motionPreference = root.matchMedia?.('(prefers-reduced-motion: reduce)');
     resize();
@@ -299,12 +314,13 @@
     shake = 0;
   }
 
-  function loadDuel(uA, uB, duelResult, optsA, optsB, autoPlay) {
+  function loadDuel(uA, uB, duelResult, optsA, optsB, autoPlay, context = null) {
     unitA = uA;
     unitB = uB;
     aOpts = optsA || {};
     bOpts = optsB || {};
     duel = duelResult;
+    duelContext = context;
     stepIdx = -1;
     stepTimer = 0;
     clearBattleEffects();
@@ -463,21 +479,24 @@
     return Math.max(36, Math.min(138, heightMm * 1.55 * crowdScale));
   }
 
-  function getFiringStands(unit, opts, state, groundY, dir) {
+  function getFiringStands(unit, opts, state, groundY, dir, scale) {
     const size = Math.max(1, state?.modelsMax || 1);
     const alive = Math.max(1, state?.modelsAlive || 1);
     const layout = squadLayout(size);
-    const stands = Array.from({ length: alive }, (_, i) => standOffset(Math.max(0, size - alive) + i, layout));
+    const stands = Array.from({ length: alive }, (_, i) => {
+      const { x, y } = standOffset(Math.max(0, size - alive) + i, layout);
+      return { x: x * scale, y: y * scale };
+    });
     stands.sort((a, b) => (b.x - a.x) * dir || Math.abs(a.y) - Math.abs(b.y));
     const meta = root.SCTMG_MODELS?.getModelMeta(unit, opts);
-    const height = modelDrawHeight(meta?.heightMm || 38, size);
+    const height = modelDrawHeight(meta?.heightMm || 38, size) * scale;
     const flying = meta?.flying || unit?.tags?.some((tag) => /flying/i.test(tag));
-    const base = groundY - (opts.highGround ? 22 : 0) - (flying ? 14 : 0);
+    const base = groundY - ((opts.highGround ? 22 : 0) + (flying ? 14 : 0)) * scale;
     return { stands, height, base, muzzles: meta?.muzzles };
   }
 
-  function findMuzzles(unit, opts, state, centerX, groundY, dir) {
-    const { stands, height, base, muzzles } = getFiringStands(unit, opts, state, groundY, dir);
+  function findMuzzles(unit, opts, state, centerX, groundY, dir, scale) {
+    const { stands, height, base, muzzles } = getFiringStands(unit, opts, state, groundY, dir, scale);
     const model = root.SCTMG_MODELS?.getSpritePath(unit, opts);
     const sprite = muzzles && model === root.SCTMG_MODELS?.getBundledSpritePath(unit, opts)
       ? getSpriteImage(model) : null;
@@ -487,11 +506,11 @@
       const spriteHeight = width / aspect;
       return stands.slice(0, 4).flatMap((stand) => muzzles.map(([x, y]) => ({
         x: centerX + stand.x + (x - 0.5) * width * dir,
-        y: base + stand.y + 6 - spriteHeight * (1 - y),
+        y: base + stand.y + 6 * scale - spriteHeight * (1 - y),
       })));
     }
     return stands.slice(0, 4).map(({ x, y }) => ({
-      x: centerX + x + dir * Math.min(26, height * 0.28),
+      x: centerX + x + dir * Math.min(26 * scale, height * 0.28),
       y: base + y - height * 0.52,
     }));
   }
@@ -544,9 +563,9 @@
 
     const pos = getSquadPositions(W);
     const previous = previousSquadStates();
-    const firing = findMuzzles(atkUnit, atkOpts, previous[step.attackerSide], isA ? pos.xA : pos.xB, H * 0.72, dir);
+    const firing = findMuzzles(atkUnit, atkOpts, previous[step.attackerSide], isA ? pos.xA : pos.xB, H * 0.72, dir, pos.scale);
     const origin = firing[0];
-    const defender = getFiringStands(defUnit, defOpts, previous[step.defenderSide], H * 0.72, -dir);
+    const defender = getFiringStands(defUnit, defOpts, previous[step.defenderSide], H * 0.72, -dir, pos.scale);
     const stand = defender.stands[0];
     const damage = Number(outcome.damageDealt) || 0;
     const kills = Number(outcome.kills) || 0;
@@ -672,8 +691,7 @@
 
   function recordCompletedDuel() {
     if (!duel || !duel.steps || !duel.steps.length || !unitA || !unitB) return;
-    if (duel === lastRecordedDuelRef) return;
-    lastRecordedDuelRef = duel;
+    if (recentDuels.some((record) => record.duel === duel)) return;
     const winName = duel.winner === 'A' ? unitA.name : (duel.winner === 'B' ? unitB.name : 'Draw / Unfinished');
     recentDuels.unshift({
       id: 'd-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
@@ -682,6 +700,7 @@
       unitB,
       aOpts: JSON.parse(JSON.stringify(aOpts || {})),
       bOpts: JSON.parse(JSON.stringify(bOpts || {})),
+      context: duelContext ? structuredClone(duelContext) : null,
       distance: distanceInches,
       duel,
       summary: `${unitA.name} vs ${unitB.name} (${distanceInches}" · ${duel.steps.length} steps → ${winName})`,
@@ -689,7 +708,7 @@
     if (recentDuels.length > 8) recentDuels.length = 8;
   }
 
-  function goToStep(targetIdx) {
+  function goToStep(targetIdx, notify = true) {
     if (!duel || !duel.steps || !duel.steps.length) return;
     const raw = Number(targetIdx);
     if (!Number.isFinite(raw)) return;
@@ -727,7 +746,7 @@
         liveDist = s.distanceAfter;
       }
     }
-    if (onStepChange) onStepChange(getPlaybackState());
+    if (notify && onStepChange) onStepChange(getPlaybackState());
   }
 
   function advanceStep() {
@@ -747,11 +766,17 @@
     }
   }
 
+  function stepOnce() {
+    if (!duel || stepIdx >= duel.steps.length - 1) return;
+    goToStep(stepIdx, false);
+    advanceStep();
+  }
+
   function togglePlay() {
     if (!duel || !duel.steps.length) return;
     if (stepIdx >= duel.steps.length - 1) { replay(); return; }
     playing = !playing;
-    if (playing && stepIdx < 0) advanceStep();
+    if (playing && stepIdx < 0) { advanceStep(); return; }
     if (onStepChange) onStepChange(getPlaybackState());
   }
 
@@ -1017,9 +1042,6 @@
       } else if (rp && !rp.hasMelee) {
         statusTxt = `📏 ${dist}" · ⛔ NO MELEE WEAPONS`;
         statusCol = '#ef4444';
-      } else if (dist <= 2) {
-        statusTxt = `📏 ${dist}" · 🗡️ ENGAGED / MELEE`;
-        statusCol = '#22c55e';
       } else if (rp && rp.chargeMax > 0 && dist <= rp.chargeMax) {
         statusTxt = `📏 ${dist}" · ⚡ CHARGE RANGE (MAX ${rp.chargeMax}")`;
         statusCol = '#facc15';
@@ -1030,9 +1052,6 @@
     } else if (isShootOnlyMode && rp && !rp.hasRanged) {
       statusTxt = `📏 ${dist}" · ⛔ NO RANGED WEAPONS`;
       statusCol = '#ef4444';
-    } else if (dist <= 2 && !anyFlying) {
-      statusTxt = `📏 ${dist}" · ⚔️ ENGAGED / MELEE`;
-      statusCol = '#f43f5e';
     } else if (rp) {
       if (rp.hasRanged && dist <= rp.baseRange) {
         statusTxt = `📏 ${dist}" · 🎯 OPTIMAL${rp.burstRange && dist <= rp.burstRange ? ' + BURST' : ''}${!isShootOnlyMode && rp.hasMelee && !anyFlying && dist <= rp.chargeMax ? ' · ⚡ CHARGEABLE' : ''}`;
@@ -1110,7 +1129,7 @@
     c.stroke();
     c.fillStyle = statusCol;
     c.textAlign = 'center';
-    c.fillText(statusTxt, W * 0.5, py + 12);
+    c.fillText(statusTxt, W * 0.5, py + 12, tw - 12);
 
     // Subtle interactive drag cue
     c.fillStyle = 'rgba(148, 163, 184, 0.72)';
@@ -1120,8 +1139,11 @@
     c.restore();
   }
 
-  function drawSquad(c, cx, cy, unit, state, side, opts, time) {
+  function drawSquad(c, cx, cy, unit, state, side, opts, time, scale) {
     if (!unit || !state) return;
+    c.save();
+    c.translate(cx * (1 - scale), cy * (1 - scale));
+    c.scale(scale, scale);
     const elevY = (opts && opts.highGround) ? -22 : 0;
     const squadY = cy + elevY;
 
@@ -1166,6 +1188,7 @@
       c.stroke();
       c.restore();
     }
+    c.restore();
   }
 
   function celebrateWinner(side) {
@@ -1383,8 +1406,8 @@
     const pos = getSquadPositions(W);
     const cur = getCurrentStates();
     const scene = pendingScene || cur;
-    if (unitA && scene.stateA) drawSquad(ctx, pos.xA, H * 0.72, unitA, scene.stateA, 'A', aOpts, timeSec);
-    if (unitB && scene.stateB) drawSquad(ctx, pos.xB, H * 0.72, unitB, scene.stateB, 'B', bOpts, timeSec);
+    if (unitA && scene.stateA) drawSquad(ctx, pos.xA, H * 0.72, unitA, scene.stateA, 'A', aOpts, timeSec, pos.scale);
+    if (unitB && scene.stateB) drawSquad(ctx, pos.xB, H * 0.72, unitB, scene.stateB, 'B', bOpts, timeSec, pos.scale);
 
     // Interactive Tabletop Range Tape-Measure & Bracket Overlay
     drawRangeTapeMeasure(ctx, W, H, pos, timeSec);
@@ -1649,8 +1672,10 @@
     const { stateA, stateB } = pendingScene || current;
     const { activeStep } = current;
     const firingSide = activeStep?.attackerSide || duel.firstStrike || 'A';
-    const focusSide = typeof document !== 'undefined' && containerEl.contains?.(document.activeElement)
-      ? document.activeElement.dataset.hudUnit : null;
+    const focusButton = typeof document !== 'undefined' && containerEl.contains?.(document.activeElement)
+      ? document.activeElement : null;
+    const focusSide = focusButton?.dataset.hudUnit ?? focusButton?.dataset.hudSiege;
+    const focusAttr = focusButton?.hasAttribute('data-hud-siege') ? 'data-hud-siege' : 'data-hud-unit';
 
     const renderSide = (unit, state, opts, side) => {
       const hpPer = state.hpPerModel || unit.stats?.hp || 1;
@@ -1717,7 +1742,7 @@
         <div class="hud-round-bar" aria-hidden="true"><span style="width:${total ? count / total * 100 : 0}%"></span></div>
       </div>
     ` + renderSide(unitB, stateB, bOpts, 'B');
-    if (focusSide) containerEl.querySelector(`[data-hud-unit="${focusSide}"]`)?.focus({ preventScroll: true });
+    if (focusSide) containerEl.querySelector(`[${focusAttr}="${focusSide}"]`)?.focus({ preventScroll: true });
   }
 
   function renderDiceConsole(containerEl) {
@@ -1924,6 +1949,9 @@
    */
   function renderBattleHistory(containerEl, onToast) {
     if (!containerEl || !duel || !unitA || !unitB) return;
+    const previousScroll = containerEl.querySelector('.bh-list')?.scrollTop || 0;
+    const focusButton = typeof document !== 'undefined' && containerEl.contains?.(document.activeElement)
+      ? document.activeElement : null;
     const steps = Array.isArray(duel.steps) ? duel.steps : [];
     const total = steps.length;
     const finished = stepIdx >= total - 1 && total > 0;
@@ -2058,9 +2086,20 @@
     // Bind interactive history controls
     const drawerEl = containerEl.querySelector('.bh-drawer');
     if (drawerEl) drawerEl.addEventListener('toggle', () => { historyDrawerOpen = Boolean(drawerEl.open); });
-    const activeRow = containerEl.querySelector('.bh-row-active');
-    if (activeRow && typeof activeRow.scrollIntoView === 'function') {
-      try { activeRow.scrollIntoView({ block: 'nearest' }); } catch { /* ignore */ }
+    const list = containerEl.querySelector('.bh-list');
+    if (list) {
+      list.scrollTop = previousScroll;
+      const activeRow = list.querySelector('.bh-row-active');
+      if (activeRow && drawerEl?.open) {
+        const view = list.getBoundingClientRect();
+        const row = activeRow.getBoundingClientRect();
+        list.scrollTop += row.top < view.top ? row.top - view.top : Math.max(0, row.bottom - view.bottom);
+      }
+    }
+    if (focusButton?.dataset.bhStep != null) {
+      containerEl.querySelector(`[data-bh-step="${focusButton.dataset.bhStep}"]`)?.focus({ preventScroll: true });
+    } else if (focusButton?.id === 'btnBhToggleAll') {
+      containerEl.querySelector('#btnBhToggleAll')?.focus({ preventScroll: true });
     }
     const stopProp = (fn) => (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); };
     const tgl = containerEl.querySelector('#btnBhToggleAll');
@@ -2069,12 +2108,13 @@
       renderBattleHistory(containerEl, onToast);
     }));
     const cp = containerEl.querySelector('#btnBhCopyLog');
-    if (cp) cp.addEventListener('click', stopProp(() => {
-      const txt = formatRollHistoryText(duel, unitA, unitB);
-      if (typeof navigator !== 'undefined' && navigator.clipboard && txt) {
-        navigator.clipboard.writeText(txt).catch(() => {});
+    if (cp) cp.addEventListener('click', stopProp(async () => {
+      try {
+        await navigator.clipboard.writeText(formatRollHistoryText(duel, unitA, unitB));
+        onToast?.('Battle log copied.');
+      } catch {
+        onToast?.('Could not copy the battle log. Check your browser’s clipboard permission.');
       }
-      if (onToast) onToast('📋 Copied complete step-by-step Battle & Dice Roll History!');
     }));
     containerEl.querySelectorAll('[data-bh-step]').forEach((btn) => btn.addEventListener('click', () => {
       goToStep(Number(btn.dataset.bhStep));
@@ -2082,16 +2122,20 @@
     containerEl.querySelectorAll('[data-bh-recent]').forEach((btn) => btn.addEventListener('click', () => {
       const rec = recentDuels[Number(btn.dataset.bhRecent)];
       if (!rec) return;
-      distanceInches = rec.distance;
-      loadDuel(rec.unitA, rec.unitB, rec.duel, rec.aOpts, rec.bOpts, false);
       showAllHistorySteps = true;
+      if (onRestoreBattle) {
+        onRestoreBattle(rec);
+      } else {
+        setDistance(rec.distance);
+        loadDuel(rec.unitA, rec.unitB, rec.duel, rec.aOpts, rec.bOpts, false, rec.context);
+      }
       goToStep(rec.duel.steps.length - 1);
+      containerEl.querySelector('.bh-recent-pill.active')?.focus({ preventScroll: true });
       if (onToast) onToast(`🕘 Reloaded battle log: ${rec.unitA.name} vs ${rec.unitB.name}`);
     }));
     const clr = containerEl.querySelector('#btnBhClearRecent');
     if (clr) clr.addEventListener('click', () => {
       recentDuels = [];
-      lastRecordedDuelRef = null;
       renderBattleHistory(containerEl, onToast);
     });
   }
@@ -2218,6 +2262,7 @@
     loadDuel,
     togglePlay,
     advanceStep,
+    stepOnce,
     goToStep,
     replay,
     skipToEnd,

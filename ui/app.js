@@ -14,6 +14,7 @@
   const SHARE = root.SCTMG_MATCHUP_SHARE;
   const LIVE_APP_URL = 'https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/';
   const APP_VIEWS = ['arena', 'army', 'map', 'scoreboard', 'overlay', 'table'];
+  const BEGINNER_COMBAT_MODES = ['duel', 'shooting', 'fighting'];
 
   const QUICK_DUELS = [
     { label: 'Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
@@ -58,6 +59,7 @@
   let lastSim = null;
   let lastDuel = null;
   let lastWinRate = null;
+  let lastBattleVersions = null;
   let sharedMatchup = null;
   let invalidMatchupLink = false;
   let guideTrigger = null;
@@ -166,7 +168,7 @@
       }
     } catch { /* ignore */ }
 
-    const VALID_MODES = ['duel', 'shooting', 'fighting', 'shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
+    const VALID_MODES = [...BEGINNER_COMBAT_MODES, 'shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
     const PRO_ONLY_MODES = ['shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
     const params = new URLSearchParams(window.location.search);
     if (params.has('match')) {
@@ -189,7 +191,7 @@
     const pAtk = params.get('atk');
     if (pA && getUnits().some((u) => u.id === pA)) appState.unitAId = pA;
     if (pB && getUnits().some((u) => u.id === pB)) appState.unitBId = pB;
-    if (Number.isFinite(pDist) && pDist >= 1 && pDist <= 24) appState.distance = Math.round(pDist);
+    if (Number.isFinite(pDist) && pDist >= 1 && pDist <= 24) appState.distance = pDist;
     if (pAtk === 'B' || pAtk === 'A') appState.firstStrike = pAtk;
     if (pMode && VALID_MODES.includes(pMode)) {
       appState.combatMode = pMode;
@@ -302,7 +304,40 @@
     }
   }
 
-  function recomputeAndRender(autoPlayDuel, { preserveTableInputs = false } = {}) {
+  function syncArenaControls() {
+    const slider = document.getElementById('rngCombatDist');
+    slider.step = Math.round(appState.distance * 10) / 10 === appState.distance ? '0.1' : 'any';
+    slider.value = String(appState.distance);
+    document.getElementById('lblCombatDist').textContent = `${appState.distance}"`;
+    document.querySelectorAll('#arenaPhaseSwitcher .phase-btn[data-mode]').forEach((btn) => {
+      const active = btn.dataset.mode === appState.combatMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function restoreRecentBattle(record) {
+    appState.unitAId = record.unitA.id;
+    appState.unitBId = record.unitB.id;
+    appState.aOpts = makeCleanUnitOpts(structuredClone(record.aOpts));
+    appState.bOpts = makeCleanUnitOpts(structuredClone(record.bOpts));
+    appState.combatMode = record.duel.mode;
+    appState.firstStrike = record.duel.firstStrike;
+    appState.distance = record.distance;
+    if (record.context) {
+      appState.rollSeed = record.context.seed;
+      appState.templateHits = record.context.templateHits;
+      appState.overrides = { ...record.context.overrides };
+      sharedMatchup = { sim: SHARE.SIMULATOR_VERSION, versions: record.context.versions };
+    }
+    invalidMatchupLink = false;
+    if (!BEGINNER_COMBAT_MODES.includes(appState.combatMode) && appState.uiMode === 'beginner') {
+      setUiMode('full', true);
+    }
+    recomputeAndRender(false, { recordedBattle: record });
+  }
+
+  function recomputeAndRender(autoPlayDuel, { preserveTableInputs = false, recordedBattle } = {}) {
     const E = root.SCTMG_ENGINE;
     if (!E) return;
     const uA = findUnit(appState.unitAId);
@@ -314,6 +349,7 @@
     const aO = { ...appState.aOpts, modelsAlive: aModels };
     const bO = { ...appState.bOpts, modelsAlive: bModels };
     const { atkUnit, defUnit, atkOpts, defOpts } = getActiveCombatants(uA, uB, aO, bO);
+    syncArenaControls();
     syncAttackerRoleUi();
 
     const simMode = effectiveSimMode();
@@ -327,7 +363,7 @@
       random: SHARE?.createRandom(rollSeed ^ 0x51c08a43),
     }, 8000);
 
-    lastDuel = E.runFullDuel(uA, uB, appState.combatMode, {
+    lastDuel = recordedBattle?.duel ?? E.runFullDuel(uA, uB, appState.combatMode, {
       aOpts: aO,
       bOpts: bO,
       firstStrike: appState.firstStrike,
@@ -350,14 +386,15 @@
         }, 600)
       : null;
 
+    lastBattleVersions = recordedBattle?.context?.versions ?? matchupDataVersions();
     if (root.SCTMG_ARENA) {
       root.SCTMG_ARENA.setDistance(appState.distance);
-      root.SCTMG_ARENA.loadDuel(uA, uB, lastDuel, aO, bO, autoPlayDuel);
-      root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
-      root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
-      if (root.SCTMG_ARENA.renderBattleHistory) {
-        root.SCTMG_ARENA.renderBattleHistory(document.getElementById('arenaBattleHistory'), toast);
-      }
+      root.SCTMG_ARENA.loadDuel(uA, uB, lastDuel, aO, bO, autoPlayDuel, {
+        seed: rollSeed,
+        templateHits: appState.templateHits,
+        overrides: appState.overrides,
+        versions: lastBattleVersions,
+      });
     }
     const hasSteps = Boolean(lastDuel && Array.isArray(lastDuel.steps) && lastDuel.steps.length > 0);
     ['btnArenaPlay', 'btnArenaStep', 'btnArenaReplay', 'btnArenaSkip', 'btnExportArenaVideo'].forEach((id) => {
@@ -386,9 +423,8 @@
     document.querySelectorAll('.vm-btn').forEach((x) => x.classList.toggle('active', x.dataset.uiMode === appState.uiMode));
     try { localStorage.setItem(UI_MODE_KEY, appState.uiMode); } catch { /* ignore */ }
     if (appState.uiMode === 'beginner') {
-      if (!['duel', 'shooting', 'fighting'].includes(appState.combatMode)) {
+      if (!BEGINNER_COMBAT_MODES.includes(appState.combatMode)) {
         appState.combatMode = 'duel';
-        document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'duel'));
       }
       if (!['d6', 'chart', 'focusfire', 'charge'].includes(appState.deckTab)) {
         appState.deckTab = 'd6';
@@ -431,11 +467,6 @@
       appState.distance = 10;
       appState.aOpts = makeCleanUnitOpts();
       appState.bOpts = makeCleanUnitOpts();
-      const sl = document.getElementById('rngCombatDist');
-      const lbl = document.getElementById('lblCombatDist');
-      if (sl) sl.value = '10';
-      if (lbl) lbl.textContent = '10"';
-      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'shooting'));
       beginNewRoll();
       toast('Watch the Marine rifle attack and follow the dice below the arena.');
     });
@@ -558,14 +589,9 @@
       appState.distance = Math.max(1, Math.min(24, nextDist));
       const activeAtkOpts = appState.firstStrike === 'B' ? appState.bOpts : appState.aOpts;
       if (deploySiege) activeAtkOpts.siegeMode = true;
-      const sl = document.getElementById('rngCombatDist');
-      const lbl = document.getElementById('lblCombatDist');
-      if (sl) sl.value = String(appState.distance);
-      if (lbl) lbl.textContent = `${appState.distance}"`;
       if (['shooting', 'fighting', 'both'].includes(nextMode)) {
         if (nextMode === 'both' && appState.uiMode === 'beginner') setUiMode('full', true);
         appState.combatMode = nextMode;
-        document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === nextMode));
       }
       recomputeAndRender(true);
       toast(deploySiege ? `💣 Deployed Siege Mode at ${appState.distance}"!` : `🧠 Applied recommended play (${appState.distance}" · ${appState.combatMode})!`);
@@ -1770,16 +1796,19 @@
     };
   }
 
-  function openShareModal(customTitle, customUrl, seedCode) {
-    const versions = matchupDataVersions();
+  function getMatchupShareUrl() {
     const link = new URL(window.location.protocol === 'file:' ? LIVE_APP_URL : window.location.href);
     link.search = '';
     link.hash = '';
-    if (!customUrl) {
-      link.searchParams.set('v', appState.view);
-      link.searchParams.set('match', SHARE.encode(appState, makeCleanUnitOpts(), root.SCTMG_ENGINE.DEFAULT_OVERRIDES, versions));
-    }
-    const shareUrl = customUrl || link.href;
+    link.searchParams.set('v', appState.view);
+    link.searchParams.set('match', SHARE.encode(appState, makeCleanUnitOpts(), root.SCTMG_ENGINE.DEFAULT_OVERRIDES,
+      lastBattleVersions ?? matchupDataVersions()));
+    return link.href;
+  }
+
+  function openShareModal(customTitle, customUrl, seedCode) {
+    const versions = lastBattleVersions ?? matchupDataVersions();
+    const shareUrl = customUrl || getMatchupShareUrl();
     const prof = summarizeProfileStore();
     document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Transfer';
     const qrTooLong = Boolean(root.SCTMG_QR && root.SCTMG_QR.exceedsCapacity && root.SCTMG_QR.exceedsCapacity(shareUrl));
@@ -2256,12 +2285,7 @@
       appState.firstStrike = 'A';
       appState.aOpts = makeCleanUnitOpts(q.aOpts);
       appState.bOpts = makeCleanUnitOpts();
-      if (q.distance) {
-        appState.distance = q.distance;
-        document.getElementById('rngCombatDist').value = String(q.distance);
-        document.getElementById('lblCombatDist').textContent = `${q.distance}"`;
-      }
-      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
+      if (q.distance) appState.distance = q.distance;
       recomputeAndRender(true);
     }));
     quickHost.querySelectorAll('[data-sm-load]').forEach((b) => b.addEventListener('click', () => {
@@ -2272,11 +2296,9 @@
       appState.distance = Number(sm.distance) || 10;
       appState.aOpts = makeCleanUnitOpts(sm.aOpts || {});
       appState.bOpts = makeCleanUnitOpts(sm.bOpts || {});
-      const distInp = document.getElementById('rngCombatDist');
-      if (distInp) distInp.value = String(appState.distance);
-      const distLbl = document.getElementById('lblCombatDist');
-      if (distLbl) distLbl.textContent = `${appState.distance}"`;
-      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === appState.combatMode));
+      if (!BEGINNER_COMBAT_MODES.includes(appState.combatMode) && appState.uiMode === 'beginner') {
+        setUiMode('full', true);
+      }
       recomputeAndRender(true);
       toast(`⭐ Loaded saved matchup: ${sm.label}`);
     }));
@@ -2353,14 +2375,7 @@
           appState.distance = dist != null ? dist : 10;
           appState.aOpts = makeCleanUnitOpts();
           appState.bOpts = makeCleanUnitOpts();
-          const distInp = document.getElementById('rngCombatDist');
-          const distLbl = document.getElementById('lblCombatDist');
-          if (distInp) distInp.value = String(appState.distance);
-          if (distLbl) distLbl.textContent = `${appState.distance}"`;
           switchView('arena');
-          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.mode === appState.combatMode);
-          });
           beginNewRoll();
         },
       });
@@ -2438,10 +2453,6 @@
     host.querySelector('#tableDistance').addEventListener('change', (event) => {
       const value = Number(event.currentTarget.value);
       appState.distance = value > 0 ? Math.min(24, Math.max(1, Math.round(value * 10) / 10)) : appState.distance;
-      const slider = document.getElementById('rngCombatDist');
-      const label = document.getElementById('lblCombatDist');
-      slider.value = String(appState.distance);
-      label.textContent = `${appState.distance}"`;
       event.currentTarget.value = String(appState.distance);
       recomputeAndRender(false, { preserveTableInputs: true });
     });
@@ -3052,9 +3063,8 @@
       });
     }
 
-    document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#arenaPhaseSwitcher .phase-btn[data-mode]').forEach((b) => b.addEventListener('click', () => {
       appState.combatMode = b.dataset.mode;
-      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x === b));
       recomputeAndRender(false);
     }));
 
@@ -3095,7 +3105,7 @@
       recomputeAndRender(false);
     });
     on('btnArenaPlay', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay());
-    on('btnArenaStep', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep());
+    on('btnArenaStep', 'click', () => root.SCTMG_ARENA?.stepOnce());
     on('btnArenaReplay', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.replay());
     on('btnArenaSkip', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.skipToEnd());
     on('arenaWoundsHud', 'click', (event) => {
@@ -3125,7 +3135,7 @@
     on('btnReverseFirst', 'click', () => setActiveAttackerSide(appState.firstStrike === 'A' ? 'B' : 'A', true));
     on('btnMakeUnitAAtk', 'click', () => setActiveAttackerSide('A', true));
     on('btnMakeUnitBAtk', 'click', () => setActiveAttackerSide('B', true));
-    on('btnCopySummary', 'click', () => {
+    on('btnCopySummary', 'click', async () => {
       if (!lastSim) return;
       const rawA = findUnit(appState.unitAId), rawB = findUnit(appState.unitBId);
       const c = getActiveCombatants(rawA, rawB, appState.aOpts, appState.bOpts);
@@ -3136,10 +3146,18 @@
         `• Expected Damage: ${lastSim.avgDamage} (Median ${lastSim.medianDamage}, P10–P90: ${lastSim.p10Damage}–${lastSim.p90Damage})`,
         `• Models Slain: ${lastSim.avgKills} | Wipe Odds: ${Math.round(lastSim.wipeProb * 100)}% | Surge/Crit Bypass: ${lastSim.funnel.avgSurgeBypass}`,
         lastWinRate ? `• Full Duel Win Rate: ${rawA.name} ${Math.round(lastWinRate.winRateA * 100)}% vs ${rawB.name} ${Math.round(lastWinRate.winRateB * 100)}%` : `• Mineral Efficiency: ${lastSim.mineralsEfficiency}×`,
-        `🔗 https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/?a=${encodeURIComponent(rawA.id)}&b=${encodeURIComponent(rawB.id)}&mode=${encodeURIComponent(appState.combatMode)}&dist=${appState.distance}${appState.firstStrike === 'B' ? '&atk=B' : ''}`,
+        getMatchupShareUrl(),
       ].join('\n');
-      if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
-      toast('📋 Matchup summary copied for Discord/chat!');
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('Matchup odds and repeatable link copied.');
+      } catch {
+        openShareModal();
+        const input = document.getElementById('shareUrlBox');
+        input.focus();
+        input.select();
+        toast('Clipboard unavailable. Copy the selected matchup link.');
+      }
     });
     on('btnExportMatchupCard', 'click', () => { exportMatchupCardPng(); });
     on('btnExportArenaVideo', 'click', async () => {
@@ -3204,8 +3222,7 @@
     syncVoiceButtonUi();
     on('rngArenaSfxVol', 'input', (e) => root.SCTMG_SFX && root.SCTMG_SFX.setVolume(Number(e.target.value) / 100));
     on('rngCombatDist', 'input', (e) => {
-      appState.distance = Number(e.target.value);
-      document.getElementById('lblCombatDist').textContent = `${appState.distance}"`;
+      appState.distance = Math.round(Number(e.target.value) * 10) / 10;
       recomputeAndRender(false);
     });
 
@@ -3369,6 +3386,7 @@
       const woundsHud = document.getElementById('arenaWoundsHud');
       root.SCTMG_ARENA.init(document.getElementById('arenaCanvas'), {
         onImpact: () => root.SCTMG_ARENA.renderWoundsHud(woundsHud),
+        onRestoreBattle: restoreRecentBattle,
         onStepChange: (pb) => {
           const playBtn = document.getElementById('btnArenaPlay');
           if (playBtn) playBtn.textContent = pb.playing && !pb.finished ? 'Ⅱ Pause' : '▶ Play';
@@ -3392,10 +3410,6 @@
         },
         onDistanceChange: (newDist) => {
           appState.distance = Math.max(1, Math.min(24, Number(newDist) || 1));
-          const sl = document.getElementById('rngCombatDist');
-          const lbl = document.getElementById('lblCombatDist');
-          if (sl) sl.value = String(appState.distance);
-          if (lbl) lbl.textContent = `${appState.distance}"`;
           recomputeAndRender(false);
         },
       });
@@ -3435,10 +3449,6 @@
           appState.bOpts = makeCleanUnitOpts();
           if (dist != null) {
             appState.distance = Math.max(1, Math.min(24, Number(dist) || 10));
-            const sl = document.getElementById('rngCombatDist');
-            const lbl = document.getElementById('lblCombatDist');
-            if (sl) sl.value = String(appState.distance);
-            if (lbl) lbl.textContent = `${appState.distance}"`;
           }
           if (tplHits != null && tplHits > 0) appState.templateHits = tplHits;
           switchView('arena');
@@ -3468,10 +3478,6 @@
           appState.distance = Math.max(1, Math.min(24, Number(distance) || 10));
           if (templateHits != null && templateHits > 0) appState.templateHits = templateHits;
           if (typeof bHighGround === 'boolean') appState.bOpts.highGround = bHighGround;
-          const sl = document.getElementById('rngCombatDist');
-          const lbl = document.getElementById('lblCombatDist');
-          if (sl) sl.value = String(appState.distance);
-          if (lbl) lbl.textContent = `${appState.distance}"`;
           switchView('arena');
           recomputeAndRender(true);
           toast(`📐 Sent measured tabletop shot (${appState.distance}"${templateHits ? ` · ${templateHits} template hits` : ''}${bHighGround ? ' · High Ground Evade' : ''}) to Dice Arena!`);
@@ -3566,13 +3572,6 @@
           if (mode) appState.combatMode = mode;
           appState.aOpts = makeCleanUnitOpts();
           appState.bOpts = makeCleanUnitOpts();
-          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
-            if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
-          });
-          const sl = document.getElementById('rngCombatDist');
-          const lbl = document.getElementById('lblCombatDist');
-          if (sl) sl.value = String(appState.distance);
-          if (lbl) lbl.textContent = `${appState.distance}"`;
           switchView('arena');
           recomputeAndRender(true);
         },
@@ -3627,13 +3626,6 @@
           appState.combatMode = rep.mode || 'duel';
           appState.aOpts = makeCleanUnitOpts(rep.aOpts || {});
           appState.bOpts = makeCleanUnitOpts(rep.bOpts || {});
-          const sl = document.getElementById('rngCombatDist');
-          const lbl = document.getElementById('lblCombatDist');
-          if (sl) sl.value = String(appState.distance);
-          if (lbl) lbl.textContent = `${appState.distance}"`;
-          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
-            if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
-          });
           switchView('arena');
           recomputeAndRender(true);
           toast(`🧩 Loaded Puzzle Scenario: ${title}`);
@@ -3643,9 +3635,6 @@
 
     wireGlobalEvents();
     setUiMode(appState.uiMode, true);
-    document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => {
-      if (x.dataset.mode) x.classList.toggle('active', x.dataset.mode === appState.combatMode);
-    });
     if (appState.view === 'overlay') {
       obsOverlayBg = 'transparent';
       openObsOverlay();

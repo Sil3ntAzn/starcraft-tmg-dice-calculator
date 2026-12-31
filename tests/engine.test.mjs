@@ -1876,12 +1876,20 @@ test('v5.2.0 Official Combat Abilities (Passives, Reactions & Bonus Strikes) acc
 test('v5.3.0 Battle Sequence & Dice Roll History tracks step order, weapons, dice pips, goToStep & Recent Battles', () => {
   const zealot = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'zealot');
   const marine = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'marine');
-  const duel = ENGINE.runFullDuel(marine, zealot, 'both', { distance: 10, firstStrike: 'A' });
+  const duel = ENGINE.runFullDuel(marine, zealot, 'both', { distance: 10.5, firstStrike: 'A' });
   assert.ok(duel.steps.length >= 2, 'Marine Assault+Charge+Melee should emit multiple chronological steps');
 
-  ARENA.setDistance(10);
-  ARENA.loadDuel(marine, zealot, duel, { size: 'small', modelsAlive: 6 }, { size: 'small', modelsAlive: 3 }, false);
+  const context = { seed: 1234, templateHits: 3, overrides: { ...ENGINE.DEFAULT_OVERRIDES }, versions: { units: 12 } };
+  ARENA.setDistance(10.5);
+  ARENA.loadDuel(marine, zealot, duel, { size: 'small', modelsAlive: 6 }, { size: 'small', modelsAlive: 3 }, false, context);
   ARENA.skipToEnd();
+  context.versions.units = 13;
+  const recorded = ARENA.getRecentDuels()[0];
+  assert.equal(recorded.distance, 10.5);
+  assert.equal(recorded.context.versions.units, 12);
+  assert.equal(recorded.context.seed, 1234);
+  ARENA.skipToEnd();
+  assert.equal(ARENA.getRecentDuels().filter((entry) => entry.duel === duel).length, 1);
 
   const histStub = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
   ARENA.renderBattleHistory(histStub);
@@ -1894,6 +1902,9 @@ test('v5.3.0 Battle Sequence & Dice Roll History tracks step order, weapons, dic
   // Verify goToStep jumps playback to exact earlier step & updates console
   ARENA.goToStep(0);
   assert.equal(ARENA.getPlaybackState().stepIdx, 0, 'goToStep(0) must jump back to Step 1');
+  ARENA.stepOnce();
+  assert.equal(ARENA.getPlaybackState().stepIdx, 1);
+  assert.equal(ARENA.getPlaybackState().playing, false);
   const logTxt = ARENA.formatRollHistoryText(duel, marine, zealot);
   assert.ok(logTxt.includes('1st [Rd 1') && logTxt.includes(rifleName) && logTxt.includes('Turn Sequence:'), 'Copyable roll history log must include full step order & weapons');
 });
