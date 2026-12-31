@@ -1420,6 +1420,18 @@ test('v4.0.0 Physical Tabletop Real-Roll Helper computes exact Shields Broken, C
   assert.equal(out.supplyLost, 1, 'Losing 1 of 2 Stalkers must drop Dynamic Supply from 2 -> 1');
 });
 
+test('Physical Roll Helper carries only hull damage after shields break', () => {
+  const stalker = UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === 'stalker');
+  const atThreshold = FAST_ROLLER.computePhysicalRollOutcome(stalker, { modelsAlive: 1, shielded: true, hits: 3 });
+  assert.equal(atThreshold.shieldAfter, 0);
+  assert.equal(atThreshold.nextState.shielded, true);
+  const shieldBreak = FAST_ROLLER.computePhysicalRollOutcome(stalker, { ...atThreshold.nextState, hits: 1 });
+  assert.deepEqual(shieldBreak.nextState, { modelsAlive: 1, shielded: false, damageMarker: 1 });
+  const nextVolley = FAST_ROLLER.computePhysicalRollOutcome(stalker, { ...shieldBreak.nextState, hits: 2 });
+  assert.equal(nextVolley.kills, 0);
+  assert.equal(nextVolley.damageMarkerAfter, 3);
+});
+
 test('v4.0.0 OBS Stream Overlay renders broadcast HUD & Arena WebM Replay exposes safe video capture API', () => {
   const mockHost = { className: '', innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
   SCOREBOARD.renderStreamOverlay(mockHost, 'chroma');

@@ -161,6 +161,15 @@
     </details>`;
   }
 
+  function describeDefenderState(state, shieldMax = state.shieldMax) {
+    const shield = Math.max(0, (state.remainingShield || 0) - (state.damageMarker || 0));
+    const hull = Math.max(0, (state.damageMarker || 0) - (state.remainingShield || 0));
+    return [
+      state.modelsAlive > 0 && shieldMax > 0 ? (state.shielded ? `Shields ${shield}/${shieldMax}` : 'Shields broken') : '',
+      state.modelsAlive > 0 && hull > 0 ? `${hull} hull damage on the lead model` : '',
+    ].filter(Boolean).join(' · ');
+  }
+
   function renderPhysicalAttack(host, attack, callbacks) {
     const E = root.SCTMG_ENGINE;
     const { attacker, defender, ctx, defenderBefore } = attack;
@@ -171,6 +180,16 @@
     ].filter(Boolean).join(' ');
     const read = (field) => field.value === '' ? null : Number(field.value);
     const validCount = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+    const stages = { attack: 'Attack', armour: 'Armour', evade: 'Evade', result: 'Result' };
+    const countField = (id, label, min = 0, max = '') => `<div class="guided-count">
+      <label for="${id}">${esc(label)}</label>
+      <div>
+        <input class="input-sm" type="number" step="1" inputmode="numeric" enterkeyhint="next"
+          id="${id}" min="${min}" max="${max}" aria-describedby="guidedInputHint" />
+        ${min === 0 ? `<button class="btn btn-sm" type="button" data-zero-roll="${id}" aria-label="Enter zero for ${esc(label.toLowerCase())}">0</button>` : ''}
+      </div>
+    </div>`;
+    const beforeStatus = describeDefenderState(defenderBefore);
     host.innerHTML = `
       <section class="card guided-attack" aria-labelledby="guidedAttackHeading">
         <header class="card-head">
@@ -182,35 +201,47 @@
         </header>
         <div class="card-body">
           ${attack.assumesEngagement ? '<p>Close combat assumes the units are engaged at 1″.</p>' : ''}
-          <p>${esc(defender.name)} starts with ${defenderBefore.modelsAlive} ${defenderBefore.modelsAlive === 1 ? 'model' : 'models'}${defenderBefore.shielded ? ' and active shields' : ''}${defenderBefore.damageMarker ? ` and a ${defenderBefore.damageMarker}-damage marker` : ''}.</p>
-          <ul class="attack-chips">${describePool(ctx).slice(2).map((label) => `<li>${esc(label)}</li>`).join('')}</ul>
+          <p class="guided-defender">${esc(defender.name)} · ${defenderBefore.modelsAlive} ${defenderBefore.modelsAlive === 1 ? 'model' : 'models'}${beforeStatus ? ` · ${esc(beforeStatus)}` : ''}</p>
+          <details class="guided-modifiers"><summary>Weapon and modifiers</summary>
+            <ul class="attack-chips">${describePool(ctx).slice(2).map((label) => `<li>${esc(label)}</li>`).join('')}</ul>
+          </details>
           <form id="guidedAttackForm" novalidate>
+            <ol class="guided-progress" aria-label="Roll progress">
+              ${Object.entries(stages).map(([key, label]) => `<li data-roll-progress="${key}">${label}</li>`).join('')}
+            </ol>
             <div class="guided-pools">
-              <fieldset>
-                <legend>Attack</legend>
+              <fieldset data-roll-stage="attack">
+                <legend tabindex="-1">Attack dice</legend>
                 <p>Roll <strong>${ctx.totalDice} dice on ${ctx.effHitTN}+</strong>. A natural 1 misses and a natural 6 hits.</p>
-                <label>Natural hits <input class="input-sm" type="number" step="1" inputmode="numeric" id="guidedHits" min="0" max="${ctx.totalDice}" /></label>
-                ${surgeProfile.min != null ? `<label id="guidedSurgeRow" hidden>Surge roll (${esc(ctx.effSurgeDice)})<input class="input-sm" type="number" step="1" inputmode="numeric" id="guidedSurge" min="${surgeProfile.min}" max="${surgeProfile.max}" /></label>` : ''}
+                <div class="guided-attack-counts">
+                  ${countField('guidedHits', 'Natural hits', 0, ctx.totalDice)}
+                  ${surgeProfile.min != null ? `<div id="guidedSurgeRow" hidden>${countField('guidedSurge', `Surge roll (${ctx.effSurgeDice})`, surgeProfile.min, surgeProfile.max)}</div>` : ''}
+                </div>
                 <p id="guidedSurgeHint" class="muted" hidden>${surgeHint}</p>
                 <p id="guidedAttackSummary" class="muted"></p>
               </fieldset>
-              <fieldset id="guidedArmourPool" hidden>
-                <legend>Armour</legend>
+              <fieldset data-roll-stage="armour" hidden>
+                <legend tabindex="-1">Armour saves</legend>
                 <p id="guidedArmourPrompt"></p>
-                <label id="guidedArmourInput">Armour saves passed <input class="input-sm" type="number" step="1" inputmode="numeric" id="guidedArmour" min="0" /></label>
+                ${countField('guidedArmour', 'Armour saves passed')}
               </fieldset>
-              <fieldset id="guidedEvadePool" hidden>
-                <legend>Evade</legend>
+              <fieldset data-roll-stage="evade" hidden>
+                <legend tabindex="-1">Evade saves</legend>
                 <p id="guidedEvadePrompt"></p>
-                <label id="guidedEvadeInput">Evade saves passed <input class="input-sm" type="number" step="1" inputmode="numeric" id="guidedEvade" min="0" /></label>
+                ${countField('guidedEvade', 'Evade saves passed')}
               </fieldset>
+              <section data-roll-stage="result" hidden aria-labelledby="guidedResultHeading">
+                <h4 id="guidedResultHeading" tabindex="-1">Result preview</h4>
+                <div id="guidedOutcome" aria-live="polite"></div>
+              </section>
             </div>
-            <p class="muted" id="guidedInputHint"></p>
-            <div id="guidedOutcome" aria-live="polite" hidden></div>
-            <div class="inline-controls">
-              <button type="submit" class="btn btn-primary btn-sm" id="btnApplyGuided" disabled>Apply result</button>
+            <p class="muted" id="guidedInputHint" hidden></p>
+            <div class="guided-actions">
+              <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnNextGuided">Next</button>
+              <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnApplyGuided" hidden disabled>Apply result</button>
+              <button type="button" class="btn btn-sm" id="btnBackGuided" hidden>Previous step</button>
               <button type="button" class="btn btn-sm" id="btnEditGuided" hidden>Edit rolls</button>
-              <button type="button" class="btn btn-sm" id="btnCarryGuided" hidden>Continue in Roll Helper</button>
+              <button type="button" class="btn btn-primary btn-sm guided-primary" id="btnCarryGuided" hidden>Continue in Roll Helper</button>
               <button type="button" class="btn btn-sm" id="btnGuidedArena">Back to Arena</button>
             </div>
           </form>
@@ -223,76 +254,155 @@
     const armour = get('guidedArmour');
     const evade = get('guidedEvade');
     const resultEl = get('guidedOutcome');
+    const next = get('btnNextGuided');
+    const back = get('btnBackGuided');
     const apply = get('btnApplyGuided');
     const edit = get('btnEditGuided');
     const carry = get('btnCarryGuided');
+    const trail = ['attack'];
+    let confirmedAttack = null;
+    let confirmedArmour = null;
     let applied = null;
 
-    function update() {
+    function getRollState() {
       const hitsValue = read(hits);
       const hitsReady = validCount(hitsValue, 0, ctx.totalDice);
       const needsSurge = Boolean(surge && hitsReady && hitsValue + ctx.effPrecision > 0);
-      const surgeValue = surge ? read(surge) : null;
+      const surgeValue = needsSurge ? read(surge) : null;
       const surgeReady = !needsSurge || validCount(surgeValue, surgeProfile.min, surgeProfile.max);
       const attackReady = hitsReady && surgeReady;
-      if (surge) {
-        get('guidedSurgeRow').hidden = !needsSurge;
-        get('guidedSurgeHint').hidden = !needsSurge || !surgeHint;
-      }
       const result = E.resolvePhysicalWeaponBatch(defender, defenderBefore, ctx, {
         hits: hitsValue, surge: surgeValue, armor: read(armour), evade: read(evade),
       });
-      get('guidedAttackSummary').textContent = attackReady
-        ? `${result.hits} hits${result.precisionSaved ? ` with ${result.precisionSaved} from Precision` : ''}. ${result.bypassCount} skip Armour${result.dodgeBlocked ? ` after Dodge blocks ${result.dodgeBlocked}` : ''}.` : '';
-      get('guidedArmourPool').hidden = !attackReady;
-      armour.max = result.armorPool;
-      get('guidedArmourInput').hidden = result.armorPool === 0;
-      get('guidedArmourPrompt').textContent = result.armorPool
-        ? `Roll ${result.armorPool} dice on ${ctx.effArmorTN}+. Enter saves before applying Tough.`
-        : 'No Armour dice to roll.';
       const armourReady = attackReady && (result.armorPool === 0 || validCount(read(armour), 0, result.armorPool));
-      get('guidedEvadePool').hidden = !armourReady;
-      evade.max = result.evadePool;
-      get('guidedEvadeInput').hidden = result.evadePool === 0;
-      get('guidedEvadePrompt').textContent = result.evadePool
-        ? `${result.toughSaved ? `Tough saved ${result.toughSaved} more. ` : ''}Roll ${result.evadePool} on ${ctx.effEvadeTN}+ because of ${ctx.evadeReason}.`
-        : `${result.toughSaved ? `Tough saved ${result.toughSaved} more. ` : ''}No Evade dice to roll.`;
       const ready = armourReady && (result.evadePool === 0 || validCount(read(evade), 0, result.evadePool));
-      const hint = get('guidedInputHint');
-      hint.textContent = !hitsReady ? `Enter natural hits from 0 to ${ctx.totalDice}.`
-        : (!surgeReady ? `Enter a Surge die total from ${surgeProfile.min} to ${surgeProfile.max}.`
-          : (!armourReady ? `Enter Armour saves from 0 to ${result.armorPool}.`
-            : (!ready ? `Enter Evade saves from 0 to ${result.evadePool}.` : '')));
-      resultEl.hidden = !ready;
-      if (ready) {
-        const { outcome } = result;
-        resultEl.innerHTML = `<p><strong>${applied ? 'Applied' : 'Result preview'}</strong> · ${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
-          <p>${outcome.damageDealt} damage dealt · ${outcome.kills} ${outcome.kills === 1 ? 'model lost' : 'models lost'} · ${outcome.modelsAlive}/${defenderBefore.modelsAlive} remain
-          ${outcome.shieldBroken ? ' · Shields broken' : ''}${outcome.damageMarker ? ` · ${outcome.damageMarker}-damage marker` : ''}${outcome.supplyLost ? ` · ${outcome.supplyLost} Supply lost` : ''}.</p>`;
+      return { hitsValue, surgeValue, hitsReady, needsSurge, surgeReady, attackReady, armourReady, ready, result };
+    }
+
+    function update() {
+      const stage = trail.at(-1);
+      const { hitsReady, needsSurge, surgeReady, attackReady, armourReady, ready, result } = getRollState();
+      const nextStage = stage === 'attack' && result.armorPool > 0 ? 'armour'
+        : (stage !== 'evade' && result.evadePool > 0 ? 'evade' : 'result');
+      form.querySelectorAll('[data-roll-stage]').forEach((panel) => { panel.hidden = panel.dataset.rollStage !== stage; });
+      form.querySelectorAll('[data-roll-progress]').forEach((item) => {
+        const key = item.dataset.rollProgress;
+        item.hidden = (key === 'armour' && attackReady && result.armorPool === 0)
+          || (key === 'evade' && armourReady && result.evadePool === 0);
+        if (key === stage) item.setAttribute('aria-current', 'step');
+        else item.removeAttribute('aria-current');
+      });
+      if (surge) {
+        get('guidedSurgeRow').hidden = !needsSurge;
+        get('guidedSurgeHint').hidden = !needsSurge || !surgeHint;
+        surge.setAttribute('aria-invalid', String(needsSurge && read(surge) != null && !surgeReady));
       }
-      apply.disabled = !ready || Boolean(applied);
-      return ready ? result.outcome : null;
+      hits.setAttribute('aria-invalid', String(read(hits) != null && !hitsReady));
+      get('guidedAttackSummary').textContent = attackReady
+        ? `${result.hits} hits${result.precisionSaved ? ` with ${result.precisionSaved} from Precision` : ''} · ${result.bypassCount} skip Armour${result.dodgeBlocked ? ` after Dodge blocks ${result.dodgeBlocked}` : ''}` : '';
+      armour.max = result.armorPool;
+      get('guidedArmourPrompt').textContent = `Roll ${result.armorPool} dice on ${ctx.effArmorTN}+.${ctx.effTough ? ' Enter saves before applying Tough.' : ''}`;
+      armour.setAttribute('aria-invalid', String(stage === 'armour' && read(armour) != null && !armourReady));
+      evade.max = result.evadePool;
+      get('guidedEvadePrompt').textContent = `Roll ${result.evadePool} dice on ${ctx.effEvadeTN}+ · ${ctx.evadeReason}.`;
+      evade.setAttribute('aria-invalid', String(stage === 'evade' && read(evade) != null && !ready));
+      const hint = get('guidedInputHint');
+      const hintText = {
+        attack: !hitsReady ? `Enter natural hits from 0 to ${ctx.totalDice}.`
+          : (!surgeReady ? `Enter a Surge die total from ${surgeProfile.min} to ${surgeProfile.max}.` : ''),
+        armour: !armourReady ? `Enter Armour saves from 0 to ${result.armorPool}.` : '',
+        evade: !ready ? `Enter Evade saves from 0 to ${result.evadePool}.` : '',
+      }[stage];
+      hint.hidden = !hintText;
+      hint.textContent = hintText || '';
+      next.hidden = stage === 'result';
+      next.disabled = !(stage === 'attack' ? attackReady : (stage === 'armour' ? armourReady : ready));
+      next.textContent = nextStage === 'result' ? 'Review result' : `Next: ${stages[nextStage]}`;
+      back.hidden = trail.length === 1 || Boolean(applied);
+      apply.hidden = stage !== 'result' || Boolean(applied);
+      apply.disabled = apply.hidden || !ready;
+      edit.hidden = !applied;
+      carry.hidden = !applied || applied.wiped;
+      if (stage === 'result' && ready) {
+        const { outcome } = result;
+        const condition = describeDefenderState(outcome, defenderBefore.shieldMax);
+        get('guidedResultHeading').textContent = applied ? 'Applied result' : 'Result preview';
+        const casualties = `${outcome.kills} ${outcome.kills === 1 ? 'model lost' : 'models lost'}`;
+        const supply = outcome.supplyLost ? ` · ${outcome.supplyLost} Supply lost` : '';
+        resultEl.innerHTML = `<p>${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
+          <p>${outcome.damageDealt} damage dealt · ${casualties} · ${outcome.modelsAlive}/${defenderBefore.modelsAlive} remain${supply}.</p>
+          ${condition ? `<p>${esc(condition)}</p>` : ''}`;
+      }
+    }
+
+    function focusStage() {
+      const heading = form.querySelector(`[data-roll-stage="${trail.at(-1)}"] [tabindex="-1"]`);
+      heading.focus({ preventScroll: true });
+      const rect = heading.getBoundingClientRect();
+      const viewport = root.visualViewport;
+      const top = viewport?.offsetTop || 0;
+      const height = viewport?.height || root.innerHeight;
+      if (rect.top < top || rect.bottom > top + height * 0.65) heading.scrollIntoView({ block: 'start' });
+    }
+
+    function showStage() {
+      update();
+      focusStage();
     }
 
     form.addEventListener('input', update);
+    hits.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && getRollState().needsSurge) {
+        event.preventDefault();
+        surge.focus();
+      }
+    });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (applied) return;
-      applied = update();
-      if (!applied) return;
-      form.querySelectorAll('fieldset').forEach((field) => { field.disabled = true; });
-      edit.hidden = false;
-      carry.hidden = applied.wiped;
+      const stage = trail.at(-1);
+      let roll = getRollState();
+      if (stage === 'attack') {
+        if (!roll.attackReady) {
+          (roll.hitsReady ? surge : hits).focus();
+          return;
+        }
+        const signature = `${roll.hitsValue}:${roll.surgeValue ?? ''}`;
+        if (signature !== confirmedAttack) {
+          armour.value = '';
+          evade.value = '';
+          confirmedArmour = null;
+          confirmedAttack = signature;
+          roll = getRollState();
+        }
+        trail.push(roll.result.armorPool > 0 ? 'armour' : (roll.result.evadePool > 0 ? 'evade' : 'result'));
+      } else if (stage === 'armour') {
+        if (!roll.armourReady) { armour.focus(); return; }
+        if (read(armour) !== confirmedArmour) {
+          confirmedArmour = read(armour);
+          evade.value = '';
+        }
+        trail.push(roll.result.evadePool > 0 ? 'evade' : 'result');
+      } else if (stage === 'evade') {
+        if (!roll.ready) { evade.focus(); return; }
+        trail.push('result');
+      } else if (roll.ready) {
+        applied = roll.result.outcome;
+      }
+      showStage();
+    });
+    form.querySelectorAll('[data-zero-roll]').forEach((button) => button.addEventListener('click', () => {
+      get(button.dataset.zeroRoll).value = '0';
       update();
-      edit.focus();
+    }));
+    back.addEventListener('click', () => {
+      trail.pop();
+      showStage();
     });
     edit.addEventListener('click', () => {
       applied = null;
-      form.querySelectorAll('fieldset').forEach((field) => { field.disabled = false; });
-      edit.hidden = true;
-      carry.hidden = true;
-      update();
-      hits.focus();
+      trail.length = 1;
+      showStage();
     });
     carry.addEventListener('click', () => {
       if (applied && !applied.wiped) callbacks.onExit({ defender, defenderBefore, outcome: applied });
@@ -300,6 +410,7 @@
     get('btnGuidedExit').addEventListener('click', () => callbacks.onExit());
     get('btnGuidedArena').addEventListener('click', callbacks.onArena);
     update();
+    return focusStage;
   }
 
   return { inspectOpening, describePool, renderVolleyExplanation, renderPhysicalAttack };

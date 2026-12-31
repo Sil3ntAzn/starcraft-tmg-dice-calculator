@@ -62,6 +62,7 @@
   let lastWinRate = null;
   let lastBattleVersions = null;
   let openingWeapon = '';
+  let guidedTableRoll = null;
   let sharedMatchup = null;
   let invalidMatchupLink = false;
   let guideTrigger = null;
@@ -364,16 +365,26 @@
     const host = document.getElementById('tableGuidedAttack');
     const matchup = document.getElementById('tableMatchup');
     const tray = document.getElementById('tableRollHost');
+    const key = JSON.stringify([attack.attacker.id, attack.defender.id, attack.ctx, attack.defenderBefore, attack.distance, attack.assumesEngagement]);
+    if (guidedTableRoll?.key === key) {
+      guidedTableRoll.trigger = trigger;
+      switchView('table');
+      guidedTableRoll.focusStage();
+      return;
+    }
+    const guided = { key, trigger };
+    guidedTableRoll = guided;
     const backToArena = () => {
       switchView('arena');
-      const target = trigger.isConnected ? trigger : document.getElementById('btnRollOpeningAtTable');
+      const target = guided.trigger.isConnected ? guided.trigger : document.getElementById('btnRollOpeningAtTable');
       (target || document.getElementById('btnArenaStep')).focus();
     };
     host.hidden = false;
     matchup.hidden = true;
     tray.hidden = true;
-    ATTACK_WORKFLOW.renderPhysicalAttack(host, attack, {
+    guided.focusStage = ATTACK_WORKFLOW.renderPhysicalAttack(host, attack, {
       onExit: (applied) => {
+        guidedTableRoll = null;
         host.hidden = true;
         matchup.hidden = false;
         tray.hidden = false;
@@ -381,7 +392,7 @@
           root.SCTMG_FAST_ROLLER.loadPhysicalDefender(applied.defender, applied.outcome.modelsAlive, {
             ...applied.outcome, hpPerModel: applied.defenderBefore.hpPerModel,
           });
-          document.getElementById('rrHits').focus();
+          document.getElementById('physicalRollHelperHeading')?.focus();
         } else {
           document.getElementById('btnTableUseDefender').focus();
         }

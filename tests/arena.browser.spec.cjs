@@ -17,22 +17,27 @@ test('explains an unavailable attack and carries a physical roll into Table View
   await page.getByRole('button', { name: 'Roll at the table' }).click();
   await expect(page.locator('#guidedAttackHeading')).toHaveText('Roll C-14 rifle');
   await expect(page.locator('#guidedAttackForm')).toContainText('12 dice on 3+');
-  await expect(page.locator('#btnApplyGuided')).toBeDisabled();
-  await page.getByLabel('Natural hits').fill('4');
+  await expect(page.locator('#btnNextGuided')).toBeDisabled();
+  await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('4');
+  await page.getByRole('spinbutton', { name: 'Natural hits' }).press('Enter');
+  await expect(page.getByLabel('Surge roll')).toBeFocused();
   await page.getByLabel('Surge roll').fill('2');
+  await page.getByRole('button', { name: 'Next: Armour' }).click();
   await expect(page.locator('#guidedArmourPrompt')).toContainText('Roll 2 dice on 6+');
-  const armour = page.locator('#guidedAttackForm').getByLabel('Armour saves passed');
+  const armour = page.getByRole('spinbutton', { name: 'Armour saves passed' });
   await armour.fill('3');
-  await expect(page.locator('#btnApplyGuided')).toBeDisabled();
+  await expect(page.locator('#btnNextGuided')).toBeDisabled();
   await armour.fill('1');
-  await expect(page.locator('#guidedEvadePrompt')).toContainText('No Evade dice');
+  await page.getByRole('button', { name: 'Review result' }).click();
+  await expect(page.locator('[data-roll-progress="evade"]')).toBeHidden();
   await page.getByRole('button', { name: 'Apply result' }).click();
   await expect(page.locator('#guidedOutcome')).toContainText('3 damage dealt · 3 models lost · 9/12 remain');
-  await expect(page.locator('#guidedOutcome')).toContainText('Applied');
+  await expect(page.locator('#guidedResultHeading')).toHaveText('Applied result');
   await page.getByRole('button', { name: 'Continue in Roll Helper' }).click();
   await expect(page.locator('#rrUnitSel')).toHaveValue('zergling');
   await expect(page.locator('#rrModels')).toHaveValue('9');
   await expect(page.locator('#rrHits')).toHaveValue('0');
+  await expect(page.locator('#physicalRollHelperHeading')).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -77,7 +82,7 @@ test('reopens a shared matchup with the same roll and fractional distance', asyn
 });
 
 test.describe('mobile and offline', () => {
-  test.use({ viewport: { width: 320, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  test.use({ viewport: { width: 320, height: 620 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
   test('opens guided tabletop play offline without horizontal overflow', async ({ page, context }) => {
     await openArena(page, { a: 'raven', b: 'zergling', mode: 'shooting', dist: '12' });
@@ -88,10 +93,87 @@ test.describe('mobile and offline', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('.hud-a .hud-unit-name')).toHaveText('Raven');
     await image.evaluate((img) => img.decode());
-    await page.getByRole('button', { name: 'Roll at the table' }).click();
+    await page.getByRole('button', { name: 'Roll at the table' }).tap();
     await expect(page.locator('#guidedAttackHeading')).toHaveText('Roll Railguns');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    await page.getByLabel('Natural hits').fill('0');
+    await expect(page.getByRole('spinbutton', { name: 'Natural hits' })).toHaveCSS('font-size', '16px');
+    await expect(page.locator('#btnNextGuided')).toHaveCSS('min-height', '44px');
+    await page.getByRole('button', { name: 'Enter zero for natural hits' }).tap();
+    await page.getByRole('button', { name: 'Review result' }).tap();
     await expect(page.locator('#guidedOutcome')).toContainText('0 damage dealt');
+  });
+
+  test('clears saves when the dice pool changes and resumes a roll from Arena', async ({ page }) => {
+    await openArena(page, { a: 'marine', b: 'zergling', mode: 'shooting', dist: '10' });
+    const cover = page.locator('[data-side-bool="B|evadeGranted"]');
+    await page.locator('.beginner-mods-drawer', { has: cover }).locator('summary').tap();
+    await cover.tap();
+    await page.getByRole('button', { name: 'Roll at the table' }).tap();
+
+    const armour = page.getByRole('spinbutton', { name: 'Armour saves passed' });
+    const evade = page.getByRole('spinbutton', { name: 'Evade saves passed' });
+    const nextArmour = page.getByRole('button', { name: 'Next: Armour' });
+    const nextEvade = page.getByRole('button', { name: 'Next: Evade' });
+    const previous = page.getByRole('button', { name: 'Previous step' });
+    await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('4');
+    await page.getByLabel('Surge roll').fill('2');
+    await nextArmour.tap();
+    await expect(armour).toHaveAttribute('max', '2');
+    await armour.fill('1');
+    await nextEvade.tap();
+    await expect(evade).toHaveAttribute('max', '3');
+    await evade.fill('2');
+
+    await previous.tap();
+    await armour.fill('0');
+    await nextEvade.tap();
+    await expect(evade).toHaveAttribute('max', '4');
+    await expect(evade).toHaveValue('');
+    await evade.fill('1');
+    await previous.tap();
+    await previous.tap();
+    await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('5');
+    await nextArmour.tap();
+    await expect(armour).toHaveAttribute('max', '3');
+    await expect(armour).toHaveValue('');
+    await armour.fill('1');
+    await page.getByRole('button', { name: 'Back to Arena' }).tap();
+    await page.getByRole('button', { name: 'Roll at the table' }).tap();
+    await expect(page.locator('[aria-current="step"]')).toHaveText('Armour');
+    await expect(armour).toHaveValue('1');
+    await nextEvade.tap();
+    await expect(evade).toHaveValue('');
+    await evade.fill('2');
+    await page.getByRole('button', { name: 'Review result' }).tap();
+    await expect(page.locator('#guidedOutcome')).toContainText('2 damage dealt');
+  });
+
+  test('carries shield damage correctly and applies a manual roll on the first tap', async ({ page }) => {
+    await openArena(page, { a: 'marine', b: 'stalker', mode: 'shooting', dist: '10' });
+    await page.getByRole('button', { name: 'Roll at the table' }).tap();
+    await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('4');
+    await page.getByRole('button', { name: 'Next: Armour' }).tap();
+    await page.getByRole('button', { name: 'Enter zero for armour saves passed' }).tap();
+    await page.getByRole('button', { name: 'Review result' }).tap();
+    await expect(page.locator('#guidedOutcome')).toContainText('Shields broken · 1 hull damage');
+    await page.getByRole('button', { name: 'Apply result', exact: true }).tap();
+    await page.getByRole('button', { name: 'Continue in Roll Helper' }).tap();
+    await expect(page.locator('#rrPrevDmg')).toHaveValue('1');
+    await expect(page.locator('#rrShielded')).not.toBeChecked();
+
+    await page.locator('#btnTableUseDefender').tap();
+    await expect(page.locator('#rrShielded')).toBeChecked();
+    const hits = page.getByLabel('Hits rolled');
+    const apply = page.getByRole('button', { name: 'Apply result to squad' });
+    await hits.fill('4');
+    await expect(hits).toBeFocused();
+    await apply.tap();
+    await expect(page.locator('#rrPrevDmg')).toHaveValue('1');
+    await expect(page.locator('#rrShielded')).not.toBeChecked();
+    await expect(hits).toHaveValue('0');
+    await expect(apply).toBeHidden();
+    await hits.fill('2');
+    await expect(page.locator('#rrLiveOutcome')).toContainText('0 Slain');
+    await expect(page.locator('#rrLiveOutcome')).toContainText('3 Dmg marker');
   });
 });

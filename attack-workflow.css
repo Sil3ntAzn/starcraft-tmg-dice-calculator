@@ -13,7 +13,7 @@
 .arena-attack-setup select:disabled { opacity: 1; }
 .arena-attack-setup p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 .arena-attack-setup > div { min-width: 0; }
-.arena-dice-console[hidden], .guided-attack [hidden], #tableRollHost[hidden], #tableMatchup[hidden] { display: none; }
+.arena-dice-console[hidden], .guided-attack [hidden], #tableRollHost[hidden], #tableMatchup[hidden], .manual-roll-actions button[hidden] { display: none; }
 
 .attack-explanation { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 5px; }
 .attack-explanation summary { color: var(--primary); cursor: pointer; font-weight: 700; }
@@ -33,7 +33,21 @@
 
 .guided-attack.card { border: 0; box-shadow: none; margin: 0; }
 .guided-attack .card-head p { margin: 4px 0 0; }
-.guided-attack .card-body > p { margin-top: 0; }
+.guided-attack .card-body { max-width: 650px; }
+.guided-attack .card-body > p { margin: 0 0 6px; }
+.guided-defender { color: var(--muted); }
+.guided-modifiers { margin-bottom: 10px; }
+.guided-modifiers summary { color: var(--primary); cursor: pointer; }
+.guided-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 9px;
+  padding: 0;
+  list-style: none;
+}
+.guided-progress li { font-size: 12px; color: var(--muted); border-bottom: 2px solid var(--border); padding: 2px 5px; }
+.guided-progress li[aria-current="step"] { color: var(--primary); border-color: var(--primary); font-weight: 700; }
 .attack-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 12px; padding: 0; list-style: none; }
 .attack-chips li {
   padding: 3px 7px;
@@ -43,14 +57,20 @@
   color: var(--muted);
   font-size: 12px;
 }
-.guided-pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
-.guided-pools fieldset { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-panel); }
-.guided-pools legend { padding: 0 4px; font-weight: 700; }
+.guided-pools fieldset, .guided-pools [data-roll-stage="result"] { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-panel); }
+.guided-pools legend, .guided-pools h4 { margin: 0; padding: 0 4px; font-weight: 700; scroll-margin-block: 12px 96px; }
 .guided-pools p { margin: 0 0 7px; }
-.guided-pools label { display: grid; gap: 5px; margin-bottom: 7px; }
-.guided-pools input { width: min(100%, 7em); min-height: 34px; }
-#guidedOutcome { margin: 10px 0; padding: 9px 12px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
+.guided-count { margin: 0 0 9px; }
+.guided-count label { display: block; margin-bottom: 4px; }
+.guided-count > div { display: flex; align-items: stretch; gap: 6px; }
+.guided-count input { width: min(100%, 106px); min-width: 0; min-height: 38px; }
+.guided-count input[aria-invalid="true"] { border-color: var(--danger); }
+.guided-count button { min-width: 38px; justify-content: center; }
+.guided-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+#guidedInputHint { margin: 6px 0 0; font-size: 13px; }
+#guidedOutcome { margin: 7px 0 0; padding: 7px 9px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
 #guidedOutcome p { margin: 3px 0; }
+.manual-roll-actions button { margin-top: 10px; }
 
 .unit-inspect-dialog {
   width: min(620px, calc(100% - 24px));
@@ -82,6 +102,18 @@
 @media (max-width: 600px) {
   .arena-attack-setup { padding: 8px; }
   .arena-attack-setup select { width: 100%; }
-  .guided-pools { grid-template-columns: 1fr; }
+  .guided-attack .card-head { align-items: flex-start; gap: 7px; }
+  .guided-attack-counts { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .guided-attack-counts > * { flex: 0 1 119px; min-width: 0; }
+  .guided-count input { font-size: 16px; min-height: 44px; }
+  .guided-count button { min-width: 44px; }
+  .guided-attack .btn { min-height: 44px; }
+  .guided-primary { width: 100%; }
+  .guided-modifiers summary { min-height: 36px; padding-top: 6px; }
+  #tableRollHost .fr-controls-grid input[type="number"], #tableRollHost .fr-controls-grid select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .manual-roll-actions button { width: 100%; min-height: 44px; }
   .inspect-portrait img, .inspect-modes img { height: 135px; }
 }
