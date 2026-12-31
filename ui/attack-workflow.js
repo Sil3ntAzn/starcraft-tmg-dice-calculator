@@ -224,7 +224,9 @@
       <div>
         <input class="input-sm" type="number" step="1" inputmode="numeric" enterkeyhint="next"
           id="${id}" min="${min}" max="${max}" aria-describedby="guidedInputHint" />
-        ${min === 0 ? `<button class="btn btn-sm" type="button" data-zero-roll="${id}" aria-label="Enter zero for ${esc(label.toLowerCase())}">0</button>` : ''}
+        <button class="btn btn-sm" type="button" data-roll-field="${id}" data-roll-step="-1" aria-label="Decrease ${esc(label.toLowerCase())}">−1</button>
+        <button class="btn btn-sm" type="button" data-roll-field="${id}" data-roll-step="1" aria-label="Increase ${esc(label.toLowerCase())}">+1</button>
+        ${min === 0 ? `<button class="btn btn-sm" type="button" data-roll-field="${id}" data-zero-roll aria-label="Enter zero for ${esc(label.toLowerCase())}">0</button>` : ''}
       </div>
     </div>`;
     const beforeStatus = describeDefenderState(defenderBefore);
@@ -235,7 +237,7 @@
             <h3 id="guidedAttackHeading" class="card-title" tabindex="-1">Roll ${esc(ctx.weapon.name)}</h3>
             <p class="muted">${esc(attacker.name)} → ${esc(defender.name)} · ${esc(inches(attack.distance))}</p>
           </div>
-          <button type="button" class="btn btn-sm" id="btnGuidedExit">Table setup</button>
+          <button type="button" class="btn btn-sm" id="btnGuidedExit">${callbacks.setupLabel || 'Table setup'}</button>
         </header>
         <div class="card-body">
           ${attack.assumesEngagement ? '<p>Close combat assumes the units are engaged at 1″.</p>' : ''}
@@ -270,22 +272,28 @@
               </fieldset>
               <section data-roll-stage="result" hidden aria-labelledby="guidedResultHeading">
                 <h4 id="guidedResultHeading" tabindex="-1">Result preview</h4>
-                <div id="guidedOutcome" aria-live="polite"></div>
+                <div id="guidedOutcome" class="guided-outcome" aria-live="polite"></div>
               </section>
             </div>
-            <p class="muted" id="guidedInputHint" hidden></p>
+            <p class="muted guided-input-hint" id="guidedInputHint" hidden></p>
             <div class="guided-actions">
               <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnNextGuided">Next</button>
-              <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnApplyGuided" hidden disabled>Apply result</button>
+              <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnApplyGuided" hidden disabled>${callbacks.applyLabel || 'Apply result'}</button>
               <button type="button" class="btn btn-sm" id="btnBackGuided" hidden>Previous step</button>
               <button type="button" class="btn btn-sm" id="btnEditGuided" hidden>Edit rolls</button>
               <button type="button" class="btn btn-primary btn-sm guided-primary" id="btnCarryGuided" hidden>Continue in Roll Helper</button>
-              <button type="button" class="btn btn-sm" id="btnGuidedArena">Back to Arena</button>
+              ${callbacks.onArena ? '<button type="button" class="btn btn-sm" id="btnGuidedArena">Back to Arena</button>' : ''}
             </div>
           </form>
         </div>
       </section>`;
-    const get = (id) => host.querySelector(`#${id}`);
+    const prefix = callbacks.idPrefix || '';
+    if (prefix) {
+      for (const attr of ['id', 'for', 'aria-labelledby', 'aria-describedby']) {
+        for (const el of host.querySelectorAll(`[${attr}]`)) el.setAttribute(attr, prefix + el.getAttribute(attr));
+      }
+    }
+    const get = (id) => host.querySelector(`#${prefix}${id}`);
     const form = get('guidedAttackForm');
     const hits = get('guidedHits');
     const surge = get('guidedSurge');
@@ -372,7 +380,8 @@
         get('guidedResultHeading').textContent = applied ? 'Applied result' : 'Result preview';
         const casualties = `${outcome.kills} ${outcome.kills === 1 ? 'model lost' : 'models lost'}`;
         const supply = outcome.supplyLost ? ` · ${outcome.supplyLost} Supply lost` : '';
-        resultEl.innerHTML = `<p>${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
+        resultEl.innerHTML = `${callbacks.originalResult ? `<p class="muted">${esc(callbacks.originalResult)}</p>` : ''}
+          <p>${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
           <p>${outcome.damageDealt} damage dealt · ${casualties} · ${outcome.modelsAlive}/${defenderBefore.modelsAlive} remain${supply}.</p>
           ${condition ? `<p>${esc(condition)}</p>` : ''}`;
       }
@@ -440,10 +449,14 @@
       }
       showStage();
     });
-    form.querySelectorAll('[data-zero-roll]').forEach((button) => button.addEventListener('click', () => {
-      get(button.dataset.zeroRoll).value = '0';
-      update();
-      callbacks.onDraft?.(snapshot());
+    form.querySelectorAll('[data-roll-field]').forEach((button) => button.addEventListener('click', () => {
+      const field = get(button.dataset.rollField);
+      const step = Number(button.dataset.rollStep);
+      const min = Number(field.min);
+      const max = Number(field.max);
+      const current = read(field) ?? 0;
+      field.value = Number.isNaN(step) ? '0' : String(Math.max(min, Math.min(max, current + step)));
+      field.dispatchEvent(new Event('input', { bubbles: true }));
     }));
     back.addEventListener('click', () => {
       trail.pop();
@@ -460,7 +473,7 @@
       if (applied) callbacks.onExit({ defender, defenderBefore, outcome: applied, weapon: ctx.weapon.name, rollId: appliedId });
     });
     get('btnGuidedExit').addEventListener('click', () => callbacks.onExit());
-    get('btnGuidedArena').addEventListener('click', callbacks.onArena);
+    get('btnGuidedArena')?.addEventListener('click', callbacks.onArena);
     update();
     callbacks.onDraft?.(snapshot());
     return focusStage;

@@ -20,8 +20,8 @@ test('explains an unavailable attack and carries a physical roll into Table View
   await expect(page.locator('#btnNextGuided')).toBeDisabled();
   await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('4');
   await page.getByRole('spinbutton', { name: 'Natural hits' }).press('Enter');
-  await expect(page.getByLabel('Surge roll')).toBeFocused();
-  await page.getByLabel('Surge roll').fill('2');
+  await expect(page.getByRole('spinbutton', { name: /^Surge roll/ })).toBeFocused();
+  await page.getByRole('spinbutton', { name: /^Surge roll/ }).fill('2');
   await page.getByRole('button', { name: 'Next: Armour' }).click();
   await expect(page.locator('#guidedArmourPrompt')).toContainText('Roll 2 dice on 6+');
   const armour = page.getByRole('spinbutton', { name: 'Armour saves passed' });
@@ -116,7 +116,7 @@ test.describe('mobile and offline', () => {
     const nextEvade = page.getByRole('button', { name: 'Next: Evade' });
     const previous = page.getByRole('button', { name: 'Previous step' });
     await page.getByRole('spinbutton', { name: 'Natural hits' }).fill('4');
-    await page.getByLabel('Surge roll').fill('2');
+    await page.getByRole('spinbutton', { name: /^Surge roll/ }).fill('2');
     await nextArmour.tap();
     await expect(armour).toHaveAttribute('max', '2');
     await armour.fill('1');
@@ -477,6 +477,138 @@ test.describe('tablet and landscape touch layouts', () => {
   });
 });
 
+for (const viewport of [{ width: 320, height: 620 }, { width: 844, height: 390 }, { width: 768, height: 1024 }, { width: 1024, height: 600 }]) {
+  test.describe(`in-match rolls at ${viewport.width}px`, () => {
+    const hasTouch = viewport.width < 900;
+    test.use({ viewport, isMobile: hasTouch, hasTouch });
+
+    test('resolves a weapon attack in Live, previews losses, and keeps the match score when correcting it', async ({ page, context }) => {
+      const act = (locator) => hasTouch ? locator.tap() : locator.click();
+      await page.goto('?v=scoreboard');
+      for (const player of ['p1', 'p2']) {
+        await act(page.locator(`[data-sb-load-army="${player}"]`));
+        const row = page.locator(`[data-sb-roster="${player}"] .sb-unit-row`).filter({ has: page.getByText('Marine', { exact: true }) }).first();
+        await act(row.locator('[data-sb-deploy]'));
+      }
+      const defender = page.locator('[data-sb-roster="p2"] .sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+      await act(defender.getByRole('button', { name: 'Resolve attack' }));
+      const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+      const button = (name) => dialog.getByRole('button', { name, exact: true });
+      await dialog.getByLabel('Measured distance (in.)').fill('10');
+      await act(button('Enter physical dice'));
+      await expect(dialog.getByText('Roll 12 dice on 3+.')).toBeVisible();
+      for (let i = 0; i < 5; i++) await act(button('Increase natural hits'));
+      await act(button('Decrease natural hits'));
+      await act(button('Increase surge roll (d3)'));
+      await act(button('Next: Armour'));
+      await act(button('Enter zero for armour saves passed'));
+      await act(button('Review result'));
+      if (viewport.width === 320) {
+        await page.waitForFunction(() => navigator.serviceWorker.controller);
+        await act(button('Close'));
+        await context.setOffline(true);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await act(defender.getByRole('button', { name: 'Resolve attack' }));
+        await act(button('Resume physical dice'));
+      }
+      await expect(dialog.locator('.guided-outcome')).toContainText('4 damage dealt · 2 models lost');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
+      await expect(button('Apply result to Live')).toBeInViewport({ ratio: 1 });
+      await act(button('Apply result to Live'));
+      await expect(dialog).toBeHidden();
+      await expect(defender).toContainText('4/6');
+      await act(page.getByRole('button', { name: 'Add a victory point for P1' }));
+      await act(page.getByRole('button', { name: 'Correct attack', exact: true }));
+      await act(button('Edit recorded dice'));
+      await expect(dialog.getByLabel('Natural hits', { exact: true })).toHaveValue('4');
+      await act(button('Decrease natural hits'));
+      await act(button('Decrease natural hits'));
+      await act(button('Next: Armour'));
+      await act(button('Enter zero for armour saves passed'));
+      await act(button('Review result'));
+      await expect(dialog.locator('.guided-outcome')).toContainText('2 damage dealt · 1 model lost');
+      await act(button('Save correction'));
+      await expect(defender).toContainText('5/6');
+      await expect(page.locator('#sbMatchNow')).toContainText('1–0');
+      await expect(page.locator('.sb-timeline-list')).toContainText('Corrected');
+      await act(page.getByRole('button', { name: 'Set P2 active' }));
+      await act(defender.getByRole('button', { name: 'Toggle activation for Marine' }));
+      await expect(page.locator('#sbMatchNow')).toContainText('P2 · 1/1 activated');
+    });
+  });
+}
+
+test('blocks a correction until a later dependent attack is resolved', async ({ page }) => {
+  await page.goto('?v=scoreboard');
+  await page.locator('[data-sb-load-army="p1"]').click();
+  const marine = page.locator('[data-sb-roster="p1"] .sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+  await marine.locator('[data-sb-deploy]').click();
+  const dialog = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+  for (const { weapon, hits } of [{ weapon: 'First volley', hits: 4 }, { weapon: 'Follow-up volley', hits: 2 }]) {
+    await marine.getByRole('button', { name: 'Resolve attack' }).click();
+    await dialog.getByRole('button', { name: 'Enter hits and saves manually' }).click();
+    await dialog.getByLabel('Weapon name').fill(weapon);
+    await dialog.getByLabel('Hits rolled', { exact: true }).fill(String(hits));
+    await dialog.getByRole('button', { name: 'Apply result to Live' }).click();
+  }
+  await expect(marine).toContainText('3/6');
+  const first = page.locator('.sb-tl-row').filter({ hasText: 'First volley → Marine' });
+  await first.getByRole('button', { name: 'Correct attack' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Resolve the later Follow-up volley attack');
+  await dialog.getByRole('button', { name: 'Review later attack' }).click();
+  await dialog.getByRole('button', { name: 'Undo this attack' }).click();
+  await expect(marine).toContainText('4/6');
+  await first.getByRole('button', { name: 'Correct attack' }).click();
+  await expect(dialog.getByRole('button', { name: 'Edit recorded dice' })).toBeVisible();
+});
+
+test('shares a read-only match and confirms the latest update only after a viewer acknowledges it', async ({ page, browser }) => {
+  const viewerContext = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+  const viewer = await viewerContext.newPage();
+  const subscribers = new Set();
+  let dropConfirmations = true;
+  for (const tab of [page, viewer]) {
+    await tab.routeWebSocket(/^wss:\/\/broker\./, (socket) => {
+      socket.onClose(() => subscribers.delete(socket));
+      socket.onMessage((raw) => {
+        const bytes = Buffer.from(raw);
+        const type = bytes[0] >> 4;
+        if (type === 1) socket.send(Buffer.from([0x20, 2, 0, 0]));
+        if (type === 8) {
+          subscribers.add(socket);
+          socket.send(Buffer.from([0x90, 3, 0, 1, 0]));
+        }
+        if (type !== 3) return;
+        let start = 1;
+        while (bytes[start++] & 0x80) { /* Read the MQTT packet length. */ }
+        const payload = start + 2 + bytes.readUInt16BE(start);
+        const message = JSON.parse(bytes.subarray(payload).toString());
+        if (message.kind === 'sb_received' && dropConfirmations) return;
+        for (const peer of subscribers) if (peer !== socket) peer.send(bytes);
+      });
+    });
+  }
+  try {
+    await page.goto('?v=scoreboard');
+    await page.getByRole('button', { name: /Host Live Room/ }).click();
+    const link = await page.getByRole('textbox', { name: 'Read-only viewer link' }).inputValue();
+    await viewer.goto(link);
+    await expect(viewer.getByRole('heading', { name: /Read-only Live match/ })).toBeVisible();
+    await expect(viewer.locator('#sbMatchNow')).toContainText('0–0');
+    await expect(viewer.getByRole('button', { name: 'Add a victory point for P1' })).toHaveCount(0);
+    await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('pending viewer confirmation');
+    await page.getByRole('button', { name: 'Add a victory point for P1' }).click();
+    await expect(viewer.locator('#sbMatchNow')).toContainText('1–0');
+    await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('pending viewer confirmation');
+    dropConfirmations = false;
+    await expect(page.locator('#sbMatchNow [data-sb-sync-status]')).toContainText('Viewer confirmed', { timeout: 11000 });
+    await expect(viewer.getByRole('heading', { name: 'Match timeline' })).toBeVisible();
+    expect(await viewer.evaluate(() => JSON.parse(localStorage.getItem('sctmg_scoreboard_v1') || '{}').p1?.vp ?? 0)).toBe(0);
+  } finally {
+    await viewerContext.close();
+  }
+});
+
 test.describe('compact desktop layout and keyboard', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -619,7 +751,7 @@ test('resumes an offline tabletop roll and undoes the applied result after reope
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await page.getByRole('button', { name: 'Roll at the table', exact: true }).click();
   await page.getByLabel('Natural hits', { exact: true }).fill('4');
-  await page.getByLabel('Surge roll').fill('2');
+  await page.getByRole('spinbutton', { name: /^Surge roll/ }).fill('2');
   await page.getByRole('button', { name: 'Next: Armour' }).click();
   await page.getByLabel('Armour saves passed', { exact: true }).fill('1');
 

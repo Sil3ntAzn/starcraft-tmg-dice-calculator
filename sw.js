@@ -4,7 +4,7 @@
  */
 importScripts('./data/sc-unit-models.js?v=5.6.0');
 
-const CACHE_NAME = 'sctmg-arena-v583';
+const CACHE_NAME = 'sctmg-arena-v590';
 const SPRITE_CACHE_NAME = 'sctmg-sprites-v340';
 const SPRITE_ASSETS = Object.keys(self.SCTMG_MODELS.MODEL_META)
   .map((id) => self.SCTMG_MODELS.getBundledSpritePath(id));
@@ -41,8 +41,10 @@ const CORE_ASSETS = [
   './ui/skirmish-sandbox.js',
   './ui/fast-roller.js',
   './ui/live-sync.js',
+  './ui/live-room.js',
   './ui/tournament.js',
   './ui/scoreboard.js',
+  './ui/live-attack.js',
   './ui/how-to-play.js',
   './ui/balance-lab.js',
   './ui/command-hub.js',

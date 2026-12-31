@@ -63,13 +63,13 @@
 .guided-count { margin: 0 0 9px; }
 .guided-count label { display: block; margin-bottom: 4px; }
 .guided-count > div { display: flex; align-items: stretch; gap: 6px; }
-.guided-count input { width: min(100%, 106px); min-width: 0; min-height: 38px; }
+.guided-count input { width: min(100%, 88px); min-width: 0; min-height: 38px; }
 .guided-count input[aria-invalid="true"] { border-color: var(--danger); }
 .guided-count button { min-width: 38px; justify-content: center; }
 .guided-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
-#guidedInputHint { margin: 6px 0 0; font-size: 13px; }
-#guidedOutcome { margin: 7px 0 0; padding: 7px 9px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
-#guidedOutcome p { margin: 3px 0; }
+.guided-input-hint { margin: 6px 0 0; font-size: 13px; }
+.guided-outcome, .live-match-preview { margin: 7px 0 0; padding: 7px 9px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
+.guided-outcome p { margin: 3px 0; }
 .physical-roll-card { margin-top: 14px; }
 .manual-roll-result { margin-top: 10px; }
 #rrLiveOutcome .physical-roll-kpis { margin: 0 0 8px; }
@@ -120,6 +120,52 @@
   border-radius: var(--radius);
 }
 .unit-inspect-dialog::backdrop { background: rgb(2 6 13 / 78%); }
+.live-attack-dialog[open] { width: min(680px, calc(100% - 20px)); max-height: min(92dvh, 800px); }
+.live-attack-dialog button, .live-attack-dialog :is(input:not([type="checkbox"]), select) { min-height: 44px; }
+.live-attack-dialog > .card-head { position: sticky; top: 0; background: var(--bg-panel); z-index: 2; }
+.live-attack-dialog .card-body .card-body { padding: 8px 0 0; }
+.live-attack-dialog .guided-count button, .live-dice-stepper button { min-width: 44px; justify-content: center; }
+.live-attack-dialog label { font-size: 14px; }
+.live-attack-dialog :is(input, select) { font-size: 16px; min-width: 0; }
+.live-attack-dialog :is(button, input, select, [tabindex="-1"]) { scroll-margin-block: 62px 12px; }
+.live-attack-dialog [hidden] { display: none; }
+.live-attack-dialog .guided-attack-counts { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.live-attack-dialog .guided-attack-counts > * { flex: 0 1 245px; min-width: 0; }
+.live-attack-dialog .guided-count > div { gap: 5px; }
+.live-attack-dialog .guided-modifiers summary { min-height: 36px; align-content: center; }
+.live-attack-target { margin: 0 0 12px; }
+.live-attack-setup, .live-manual-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.live-attack-setup label:not(.chk-inline), .live-manual label { display: grid; gap: 4px; }
+.live-attack-setup > p { grid-column: 1 / -1; margin: 0; }
+.live-dice-stepper { display: flex; gap: 5px; }
+.live-dice-stepper input { width: 68px; }
+.live-manual-counts { margin-block: 10px; }
+#liveAttackNotice { margin: 8px 14px 0; }
+.sb-match-now {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  padding: 7px 10px;
+  background: var(--bg-panel);
+}
+.sb-now-status, .sb-now-activation { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.sb-now-status > span, .sb-now-activation > span { font-size: 13px; }
+.sb-now-links { margin-inline-start: auto; }
+.sb-sync-note { color: var(--muted); font-size: 12px; }
+.sb-roll-feedback { flex-basis: 100%; margin: 0; color: var(--text); font-size: 12px; }
+.sb-viewer-squads, .sb-viewer-markers { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-inline-start: 0; list-style: none; }
+:is(#sbPlayers, #sbObjectives, [id^="sbRoster-"], [id^="sbSupply-"]) { scroll-margin-block-start: 140px; }
+@media (max-width: 680px) {
+  .sb-now-status { flex-basis: 100%; }
+  .sb-now-links { margin-inline-start: 0; }
+}
+@media (max-width: 520px) {
+  .live-attack-setup, .live-manual-counts { grid-template-columns: minmax(0, 1fr); }
+}
 .unit-inspect-dialog h3 { margin: 12px 0 6px; font-size: 15px; }
 .inspect-portrait, .inspect-modes figure {
   margin: 0;
@@ -141,7 +187,7 @@
   .arena-attack-setup select { width: 100%; }
   .guided-attack .card-head { align-items: flex-start; gap: 7px; }
   .guided-attack-counts { display: flex; flex-wrap: wrap; gap: 0 12px; }
-  .guided-attack-counts > * { flex: 0 1 119px; min-width: 0; }
+  .guided-attack-counts > * { flex: 0 1 238px; min-width: 0; }
   .guided-count input { font-size: 16px; min-height: 44px; }
   .guided-count button { min-width: 44px; }
   .guided-attack .btn { min-height: 44px; }

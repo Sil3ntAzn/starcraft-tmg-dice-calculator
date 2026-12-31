@@ -53,7 +53,9 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
 
 - In Arena, pick an opening weapon and select **Roll at the table**. Table View keeps your current step and dice counts on this device, including offline. Select **Resume tabletop roll** after reopening the app.
 - Expand **Tabletop roll history** for the last 50 results. **Undo last tabletop roll** restores the previous squad condition and roll inputs.
-- In Live, load an army, deploy a squad, then select **Roll against squad**. Enter the dice in the Physical Roll Helper, review casualties and Supply, then select **Apply result to Live**. Live adds the roll to the match timeline.
+- In Live, choose **Resolve attack** on a deployed defender. Pick the attacking squad and weapon, confirm the measured distance and cover, then enter physical dice with the count buttons or numeric fields. Review casualties, damage, and Supply before applying. **Enter hits and saves manually** also works for attacks without a weapon profile.
+- **Correct attack** in the match timeline opens the original dice for review. Corrections preserve the score and objectives. Handle any later attack that used the affected squad before correcting an earlier one.
+- Use **Game Night Mode** and the match bar to track the active side, mark each squad’s activation, and jump to objectives or Supply. **Host Live Room** makes this device the scorekeeper. Share its QR code or viewer link for read-only scoring and check the delivery status for a viewer confirmation.
 - **How to play → Practice a Round** includes dice exercises for Surge, cover, and shields. **Compare odds** in Arena compares one opening attack under two settings using the same seeded sample size.
 
 <details>

@@ -209,6 +209,7 @@
     let pingTimer = null;
     let brokerIdx = 0;
     let closed = false;
+    let mqttReady = false;
     let rxBuf = new Uint8Array(0);
     let status = 'connecting';
 
@@ -235,7 +236,11 @@
 
     // Layer 1: MQTT over WSS
     const connectMqtt = () => {
-      if (closed || typeof WebSocket === 'undefined') return;
+      if (closed) return;
+      if (typeof WebSocket === 'undefined') {
+        setStatus('local', `Local tab sync (${topicInfo.roomCode})`);
+        return;
+      }
       const url = MQTT_BROKERS[brokerIdx % MQTT_BROKERS.length];
       try {
         ws = new WebSocket(url, ['mqtt']);
@@ -253,6 +258,8 @@
             if (pkt.type === 2) {
               // CONNACK -> subscribe
               ws.send(mqttSubPkt(1, topicInfo.mqttTopic));
+            } else if (pkt.type === 9) {
+              mqttReady = true;
               setStatus('connected', `Live Room ${topicInfo.roomCode} connected via WSS`);
               if (pingTimer) clearInterval(pingTimer);
               pingTimer = setInterval(() => {
@@ -265,6 +272,7 @@
         };
         ws.onerror = () => {};
         ws.onclose = () => {
+          mqttReady = false;
           if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
           if (!closed) {
             brokerIdx++;
@@ -281,7 +289,7 @@
     function publish(payload) {
       const env = JSON.stringify({ ...payload, sender: clientId, ts: Date.now() });
       if (bc) { try { bc.postMessage(env); } catch { /* ignore */ } }
-      if (ws && ws.readyState === 1) {
+      if (mqttReady && ws && ws.readyState === 1) {
         try { ws.send(mqttPubPkt(topicInfo.mqttTopic, env)); } catch { /* ignore */ }
       }
     }

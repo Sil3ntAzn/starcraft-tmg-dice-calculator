@@ -1,0 +1,342 @@
+(function (root) {
+  'use strict';
+
+  const score = () => root.SCTMG_SCOREBOARD;
+  const engine = () => root.SCTMG_ENGINE;
+  const log = () => root.SCTMG_TABLE_ROLL_LOG;
+  const unit = (id) => root.SCTMG_UNITS.OFFICIAL_UNITS.find((entry) => entry.id === id);
+  const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const squadKey = (row) => row.playerKey + '|' + row.uid;
+  let dialog;
+  let body;
+  let notice;
+  let returnTo;
+
+  function openShell(triggerLookup) {
+    if (!dialog) {
+      dialog = document.getElementById('liveAttackDialog');
+      body = dialog.querySelector('#liveAttackBody');
+      notice = dialog.querySelector('#liveAttackNotice');
+      dialog.querySelector('[data-close-live-attack]').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        body.replaceChildren();
+        status('');
+        (returnTo?.() || document.getElementById('sbMatchNow'))?.focus({ preventScroll: true });
+      });
+    }
+    returnTo = triggerLookup;
+    status('');
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function status(message) {
+    notice.hidden = !message;
+    notice.textContent = message;
+    if (message) {
+      notice.focus({ preventScroll: true });
+      notice.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function showHeading() {
+    dialog.scrollTop = 0;
+    document.getElementById('liveAttackTitle').focus({ preventScroll: true });
+  }
+
+  function defenderOptions(row) {
+    return { ...row.statuses, size: row.size, upgrades: row.upgrades, modelsAlive: row.modelsAlive,
+      damageMarker: row.damageMarker, shieldBroken: !row.shielded };
+  }
+
+  function prepareAttack(attacker, target, setup) {
+    return root.SCTMG_ATTACK_WORKFLOW.inspectOpening({
+      attacker: unit(attacker.unitId), defender: unit(target.unitId),
+      attackerOpts: { ...attacker.statuses, size: attacker.size, upgrades: attacker.upgrades,
+        modelsAlive: attacker.modelsAlive, siegeMode: setup.siege },
+      defenderOpts: { ...defenderOptions(target), evadeGranted: setup.cover },
+      mode: setup.mode, distance: setup.mode === 'fighting' ? 1 : Number(setup.distance),
+      templateHits: Number(setup.templateHits), overrides: engine().DEFAULT_OVERRIDES,
+    });
+  }
+
+  function showSetup(target, saved = {}) {
+    const attackers = score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
+    const setup = { id: log().newId(), attacker: attackers.length === 1 ? squadKey(attackers[0]) : '',
+      mode: score().getStateSnapshot().phaseIdx === 2 ? 'fighting' : 'shooting',
+      distance: '', templateHits: '', cover: false, siege: false, ...saved, target };
+    body.innerHTML = `
+      <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
+      ${attackers.length ? `<form class="live-attack-setup">
+        <label>Attacking squad <select name="attacker" required><option value="">Choose a squad</option>${attackers.map((row) =>
+          `<option value="${escape(squadKey(row))}">${escape(row.label)}</option>`).join('')}</select></label>
+        <label>Attack type <select name="mode"><option value="shooting">Ranged</option><option value="fighting">Close combat</option></select></label>
+        <label data-ranged>Measured distance (in.) <input name="distance" type="number" inputmode="decimal" step="any" min="0" max="120" required></label>
+        <label>Weapon <select name="weapon" required></select></label>
+        <label class="chk-inline" data-ranged><input name="cover" type="checkbox"> Defender in cover</label>
+        <label class="chk-inline" data-siege hidden><input name="siege" type="checkbox"> Siege Mode</label>
+        <label data-template hidden>Models under template <input name="templateHits" type="number" inputmode="numeric" min="1" max="${target.modelsAlive}"></label>
+        <p class="muted" data-weapon-preview aria-live="polite"></p>
+        <button class="btn btn-primary" type="submit">Enter physical dice</button>
+      </form>` : '<p>Deploy an opposing squad in Live to choose its weapon and calculate the dice pools.</p>'}
+      <button type="button" class="btn" data-live-manual>Enter hits and saves manually</button>`;
+    const form = body.querySelector('form');
+    const saveSetup = (extra = {}) => log().save({ liveDraft: { ...setup, ...extra } });
+    body.querySelector('[data-live-manual]').addEventListener('click', () => {
+      showManual(target, setup.manual || {}, { id: setup.id, setup });
+    });
+    if (!form) {
+      saveSetup();
+      showHeading();
+      return;
+    }
+    const fields = form.elements;
+    fields.attacker.value = setup.attacker;
+    fields.mode.value = setup.mode;
+    fields.distance.value = setup.distance;
+    fields.templateHits.value = setup.templateHits;
+    fields.cover.checked = setup.cover;
+    fields.siege.checked = setup.siege;
+    let selected = setup.weapon;
+    let attack;
+    const attackKey = (attacker) => JSON.stringify([attacker, target, attack.ctx, attack.defenderBefore, attack.distance]);
+
+    function update(event) {
+      if (event?.target === fields.weapon) selected = fields.weapon.value;
+      const attacker = attackers.find((row) => squadKey(row) === fields.attacker.value);
+      const ranged = fields.mode.value === 'shooting';
+      const siege = ranged && ['siege_tank', 'infested_siege_tank'].includes(attacker?.unitId);
+      body.querySelectorAll('[data-ranged]').forEach((row) => { row.hidden = !ranged; });
+      body.querySelector('[data-siege]').hidden = !siege;
+      fields.distance.disabled = !ranged;
+      Object.assign(setup, { attacker: fields.attacker.value, mode: fields.mode.value, distance: fields.distance.value,
+        cover: ranged && fields.cover.checked, siege: siege && fields.siege.checked, templateHits: fields.templateHits.value });
+      const validDistance = !ranged || (fields.distance.value !== '' && fields.distance.validity.valid);
+      const options = attacker && validDistance ? prepareAttack(attacker, target, setup) : { attacks: [] };
+      const attacks = options.attacks;
+      attack = attacks.find((item) => item.ctx.weapon.name === selected) || attacks[0];
+      fields.weapon.innerHTML = attacks.length
+        ? attacks.map(({ ctx }) => `<option>${escape(ctx.weapon.name)}</option>`).join('')
+        : '<option value="">No weapon available</option>';
+      if (attack) fields.weapon.value = selected = attack.ctx.weapon.name;
+      setup.weapon = selected;
+      const template = Boolean(attack?.ctx.isTemplate);
+      body.querySelector('[data-template]').hidden = !template;
+      fields.templateHits.disabled = !template;
+      fields.templateHits.required = template;
+      body.querySelector('[data-weapon-preview]').textContent = attack
+        ? (template && fields.templateHits.value === '' ? 'Enter the number of models under the template to set the pool.'
+          : root.SCTMG_ATTACK_WORKFLOW.describePool(attack.ctx).slice(0, 2).join(' · ')) + (ranged ? ' · Check line of sight at the table.' : '')
+        : options.message || (attacker ? 'Enter the measured distance to check available weapons.' : 'Select the attacking squad.');
+      const begin = form.querySelector('[type="submit"]');
+      begin.disabled = !attack;
+      begin.textContent = attack && setup.dice && setup.key === attackKey(attacker) ? 'Resume physical dice' : 'Enter physical dice';
+      saveSetup();
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!attack) return;
+      const attacker = attackers.find((row) => squadKey(row) === setup.attacker);
+      const key = attackKey(attacker);
+      const draft = key === setup.key ? setup.dice : null;
+      setup.key = key;
+      showGuided(attack, target, attacker, setup, draft);
+    });
+    update();
+    showHeading();
+  }
+
+  function conditionText(row) {
+    const wound = row.damageMarker || 0;
+    if (row.shielded) return `Shields ${Math.max(0, row.shieldMax - wound)}/${row.shieldMax}`;
+    return [row.shieldMax && 'Shields down', wound && `${wound} hull damage`].filter(Boolean).join(' · ') || 'No damage marked';
+  }
+
+  function refreshSetup(target, saved) {
+    const current = score().getTableTargets().find((row) => score().sameTableSquad(row, target));
+    if (current) showSetup(current, saved);
+    else status('The defender is no longer deployed. Close this panel and choose a squad in Live.');
+  }
+
+  function finish(entry, correction) {
+    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry);
+    if (result.error) {
+      status(result.error);
+      return false;
+    }
+    if (correction) log().replace(entry);
+    else log().record(entry, { liveDraft: null });
+    document.dispatchEvent(new Event('table-roll-recorded'));
+    dialog.close();
+    return true;
+  }
+
+  function showGuided(attack, target, attacker, setup, saved, correction) {
+    status('');
+    root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
+      idPrefix: 'live-',
+      setupLabel: correction ? 'Cancel correction' : 'Attack setup',
+      applyLabel: correction ? 'Save correction' : 'Apply result to Live',
+      originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
+      onExit: () => {
+        if (correction) return dialog.close();
+        refreshSetup(target, log().read().liveDraft);
+      },
+      onDraft: (dice) => {
+        if (!correction && !log().read().entries.some((entry) => entry.id === setup.id)) log().save({ liveDraft: { ...setup, dice } });
+      },
+      onApply: (roll, draft) => {
+        const { outcome, armorSaved, evadeSaved } = roll.result;
+        const before = attack.defenderBefore;
+        const snapshot = { attack, attacker, draft };
+        const entry = log().newEntry({
+          weapon: attack.ctx.weapon.name, attacker: attack.attacker.name, defender: target.name, live: target, liveAttack: snapshot,
+          before: log().squadCondition(before), after: log().squadCondition(outcome, before.shieldMax),
+          damage: outcome.damageDealt, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
+          counts: `${roll.hitsValue} hits${roll.surgeValue == null ? '' : ` · Surge ${roll.surgeValue}`} · ${armorSaved} Armour · ${evadeSaved} Evade`,
+          nextState: { modelsAlive: outcome.modelsAlive, shielded: outcome.shielded,
+            damageMarker: Math.max(0, outcome.damageMarker - (outcome.shielded ? 0 : outcome.remainingShield)) },
+        }, correction?.entry.id || setup.id);
+        finish(entry, correction);
+      },
+    }, saved);
+    dialog.scrollTop = 0;
+    body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
+  }
+
+  const manualCounts = [
+    ['hits', 'Hits rolled', 0, 120], ['bypass', 'Hits that skip Armour', 0, 120],
+    ['armorSaved', 'Armour saves passed', 0, 120], ['evadeSaved', 'Evade saves passed', 0, 120],
+    ['dmgPerHit', 'Damage per unsaved hit', 1, 12],
+  ];
+
+  function showManual(target, saved, { id, setup, correction }) {
+    status('');
+    const attackers = correction ? [] : score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
+    const selected = saved.attackerKey ?? setup?.attacker;
+    body.innerHTML = `
+      <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
+      <form class="live-manual">
+        <div class="live-manual-counts">
+          <label>Weapon name <input name="weapon" maxlength="80" value="${escape(saved.weapon || '')}"></label>
+          ${attackers.length ? `<label>Attacking squad (optional) <select name="attackerKey"><option value="">No squad selected</option>
+            ${attackers.map((row) => `<option value="${escape(squadKey(row))}" ${squadKey(row) === selected ? 'selected' : ''}>${escape(row.label)}</option>`).join('')}
+          </select></label>` : ''}
+        </div>
+        <div class="live-manual-counts">${manualCounts.map(([key, label, min, max]) => `<div>
+          <label for="live-count-${key}">${label}</label>
+          <div class="live-dice-stepper">
+            <input id="live-count-${key}" name="${key}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escape(saved[key] ?? (key === 'hits' ? '' : min))}" required>
+            <button type="button" class="btn" data-count="${key}" data-by="-1" aria-label="Decrease ${label.toLowerCase()}">−1</button>
+            <button type="button" class="btn" data-count="${key}" data-by="1" aria-label="Increase ${label.toLowerCase()}">+1</button>
+            ${min === 0 ? `<button type="button" class="btn" data-count="${key}" data-by="0" aria-label="Enter zero for ${label.toLowerCase()}">0</button>` : ''}
+          </div>
+        </div>`).join('')}</div>
+        ${correction ? `<p class="muted">Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}</p>` : ''}
+        <p class="live-match-preview" aria-live="polite"></p>
+        <p class="muted" data-manual-hint></p>
+        <div class="inline-controls">
+          <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
+          ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
+        </div>
+      </form>`;
+    const form = body.querySelector('form');
+    const read = () => ({
+      weapon: form.elements.weapon.value.trim(),
+      attackerKey: form.elements.attackerKey?.value || '',
+      ...Object.fromEntries(manualCounts.map(([key]) => [key, form.elements[key].valueAsNumber])),
+    });
+    const preview = body.querySelector('.live-match-preview');
+    let outcome;
+    let message;
+    function update() {
+      const counts = read();
+      outcome = root.SCTMG_FAST_ROLLER.computePhysicalRollOutcome(unit(target.unitId), { ...target, ...counts });
+      message = counts.bypass > outcome.hits ? 'Hits that skip Armour cannot exceed total hits.'
+        : counts.armorSaved > outcome.armorPool ? `At most ${outcome.armorPool} Armour saves can pass.`
+          : counts.evadeSaved > outcome.bypass + outcome.armorFailed ? 'Evade saves cannot exceed the hits remaining after Armour.' : '';
+      const condition = outcome.modelsAfter ? conditionText({ ...outcome.nextState, shieldMax: target.shieldMax }) : 'Squad destroyed';
+      preview.textContent = `${outcome.totalIncomingDmg} damage · ${outcome.kills} lost · ${outcome.modelsAfter} models remain · Supply ${outcome.supplyBefore} → ${outcome.supplyAfter} · ${condition}`;
+      body.querySelector('[data-manual-hint]').textContent = message;
+      form.querySelector('[type="submit"]').disabled = Boolean(message) || !form.checkValidity();
+      if (!correction) log().save({ liveDraft: { ...setup, manual: { ...counts, open: true } } });
+    }
+    form.addEventListener('input', update);
+    form.querySelectorAll('[data-count]').forEach((button) => button.addEventListener('click', () => {
+      const control = form.elements[button.dataset.count];
+      const change = Number(button.dataset.by);
+      const old = Number(control.value) || 0;
+      control.value = change ? Math.max(Number(control.min), Math.min(Number(control.max), old + change)) : 0;
+      update();
+    }));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (message) return;
+      const counts = read();
+      const before = { ...target, remainingShield: target.shielded ? target.shieldMax : 0 };
+      const after = { ...outcome.nextState, remainingShield: outcome.nextState.shielded ? target.shieldMax : 0 };
+      const attacker = correction?.entry.liveAttacker || attackers.find((row) => squadKey(row) === counts.attackerKey);
+      finish(log().newEntry({ weapon: counts.weapon || 'Manual roll', defender: target.name, live: target,
+        liveManual: counts, liveAttacker: attacker, attacker: attacker?.name,
+        before: log().squadCondition(before), after: log().squadCondition(after, target.shieldMax),
+        damage: outcome.totalIncomingDmg, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
+        counts: `${counts.hits} hits · ${counts.bypass} bypass · ${counts.armorSaved} Armour · ${counts.evadeSaved} Evade`,
+        nextState: outcome.nextState }, correction?.entry.id || id), correction);
+    });
+    body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
+      refreshSetup(target, { ...setup, manual: { ...read(), open: false } });
+    });
+    update();
+    showHeading();
+  }
+
+  function open(target) {
+    openShell(() => Array.from(document.querySelectorAll('[data-sb-attack]')).find((el) => el.dataset.sbAttack === squadKey(target)));
+    const saved = log().read().liveDraft;
+    const existing = score().sameTableSquad(saved?.target, target) && !log().read().entries.some((entry) => entry.id === saved.id) ? saved : null;
+    if (existing?.manual?.open) showManual(target, existing.manual, { id: existing.id, setup: { ...existing, target } });
+    else showSetup(target, existing || {});
+  }
+
+  function openCorrection(id) {
+    openShell(() => document.getElementById('sb-roll-' + id));
+    const correction = score().getTableRollCorrection(id);
+    if (correction.error) {
+      body.innerHTML = correction.blockerId ? '<button class="btn" type="button" data-review-later>Review later attack</button>' : '';
+      body.querySelector('[data-review-later]')?.addEventListener('click', () => openCorrection(correction.blockerId));
+      status(correction.error);
+      return;
+    }
+    const { entry } = correction;
+    body.innerHTML = `
+      <p><strong>${escape(entry.weapon)} → ${escape(entry.defender)}</strong></p>
+      <p>${entry.damage} damage · ${entry.kills} lost · Supply ${entry.supplyBefore} → ${entry.supplyAfter}</p>
+      <div class="inline-controls">
+        <button class="btn btn-primary" data-edit-dice>Edit recorded dice</button>
+        <button class="btn" data-remove-attack>Undo this attack</button>
+      </div>`;
+    body.querySelector('[data-edit-dice]').addEventListener('click', () => {
+      if (entry.liveAttack) {
+        const { attack, attacker, draft } = entry.liveAttack;
+        showGuided(attack, entry.live, attacker, {}, { ...draft, appliedId: null, trail: ['attack'] }, correction);
+      } else {
+        const m = entry.manualBefore;
+        const fallback = m && { hits: m.rrHits, bypass: m.rrBypass, armorSaved: m.rrArmourSaved,
+          evadeSaved: m.rrEvadeSaved, dmgPerHit: m.rrDmgPerHit };
+        showManual(entry.live, { weapon: entry.weapon, ...(entry.liveManual || fallback) }, { correction });
+      }
+    });
+    body.querySelector('[data-remove-attack]').addEventListener('click', () => {
+      const result = score().retractTableRoll(entry.id, correction.version);
+      if (result.error) return status(result.error);
+      log().markUndone(entry.id);
+      document.dispatchEvent(new Event('table-roll-recorded'));
+      dialog.close();
+    });
+    showHeading();
+  }
+
+  root.SCTMG_LIVE_ATTACK = { open, openCorrection };
+}(globalThis));

@@ -44,6 +44,12 @@
     save({ ...patch, entries: [entry, ...entries].slice(0, 50) });
   }
 
+  function replace(entry) {
+    const { entries } = read();
+    if (!entries.some((row) => row.id === entry.id)) return record(entry);
+    save({ entries: entries.map((row) => row.id === entry.id ? { ...entry, at: row.at } : row) });
+  }
+
   function markUndone(id, patch = {}) {
     const { draft, entries } = read();
     save({
@@ -129,5 +135,5 @@
     }
   }
 
-  return { storageKey, read, save, newId, newEntry, record, markUndone, squadCondition, render };
+  return { storageKey, read, save, newId, newEntry, record, replace, markUndone, squadCondition, render };
 }));

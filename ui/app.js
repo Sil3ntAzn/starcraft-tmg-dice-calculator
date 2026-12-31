@@ -3684,7 +3684,7 @@
 
     // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals, OBS overlay, or tours; Arena hotkeys paused while overlay/modal is open)
     document.addEventListener('keydown', (e) => {
-      if (e.defaultPrevented || document.getElementById('unitInspectDialog').open) return;
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
       const openDialogs = [...document.querySelectorAll('.modal-backdrop.open')];
       const activeDialog = openDialogs.find((modal) => modal.contains(document.activeElement)) || openDialogs.at(-1);
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
