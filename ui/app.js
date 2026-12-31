@@ -993,16 +993,16 @@
             ${!st.eligible ? `<div class="alert-danger-box">${esc(st.reasons.join(' · '))}</div>` : `
             <div class="d6-rows-grid">
               <div>
-                <div class="d6-row-lbl">1. Hit (${st.effHitTN}+ · ${Math.round(st.hitProb * 100)}%)${st.effPrecision ? ` + Precision (${st.effPrecision})` : ''}</div>
-                <div class="face-strip">${st.hitFaces.map((f) => `<span class="face-box face-${f.kind}">${f.face}</span>`).join('')}</div>
+                <div class="d6-row-lbl">${st.autoHitsLabel ? `1. ${esc(st.autoHitsLabel)}` : `1. Hit (${st.effHitTN}+ · ${Math.round(st.hitProb * 100)}%)${st.effPrecision ? ` + Precision (${st.effPrecision})` : ''}`}</div>
+                <div class="face-strip">${st.hitFaces.length ? st.hitFaces.map((f) => `<span class="face-box face-${f.kind}">${f.face}</span>`).join('') : `<span class="surge-pill surge-active">${esc(st.autoHitsLabel || 'Auto-Hits')}</span>`}</div>
               </div>
               <div>
                 <div class="d6-row-lbl">2. Surge (${esc(st.effSurgeDice)}) ${st.surgeMatches ? `⚡ Avg ${st.expectedSurge.toFixed(1)} Bypass` : '— Mismatch'}${st.effCrit ? ` + Crit(${st.effCrit})` : ''}${st.effDodge ? ` − Dodge(${st.effDodge})` : ''}</div>
                 <div class="face-strip">${st.surgeDist.length ? st.surgeDist.map((d) => `<span class="face-box face-surge" title="${Math.round(d.prob * 100)}%">+${d.val}</span>`).join('') : '<span class="muted">No Surge bypass</span>'}</div>
               </div>
               <div>
-                <div class="d6-row-lbl">3. Armour (${st.effArmorTN}+ · ${Math.round(st.armorSaveProb * 100)}% save)${st.effTough ? ` + Tough(${st.effTough})` : ''}</div>
-                <div class="face-strip">${st.armorFaces.map((f) => `<span class="face-box face-${f.kind}">${f.face}</span>`).join('')}</div>
+                <div class="d6-row-lbl">${st.armorFaces.length ? `3. Armour (${st.effArmorTN}+ · ${Math.round(st.armorSaveProb * 100)}% save)${st.effTough ? ` + Tough(${st.effTough})` : ''}` : '3. Armour (Bypassed / Direct)'}</div>
+                <div class="face-strip">${st.armorFaces.length ? st.armorFaces.map((f) => `<span class="face-box face-${f.kind}">${f.face}</span>`).join('') : '<span class="muted">Skips Armour</span>'}</div>
               </div>
               <div>
                 <div class="d6-row-lbl">4. Evade (${st.evadeEligible && st.effEvadeTN ? `${st.effEvadeTN}+ · ${esc(st.evadeReason)}` : esc(st.evadeReason)})</div>

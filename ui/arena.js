@@ -665,8 +665,8 @@
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       unitA,
       unitB,
-      aOpts: { ...aOpts },
-      bOpts: { ...bOpts },
+      aOpts: JSON.parse(JSON.stringify(aOpts || {})),
+      bOpts: JSON.parse(JSON.stringify(bOpts || {})),
       distance: distanceInches,
       duel,
       summary: `${unitA.name} vs ${unitB.name} (${distanceInches}" · ${duel.steps.length} steps → ${winName})`,
@@ -676,7 +676,9 @@
 
   function goToStep(targetIdx) {
     if (!duel || !duel.steps || !duel.steps.length) return;
-    const idx = Math.max(-1, Math.min(duel.steps.length - 1, Math.floor(Number(targetIdx))));
+    const raw = Number(targetIdx);
+    if (!Number.isFinite(raw)) return;
+    const idx = Math.max(-1, Math.min(duel.steps.length - 1, Math.floor(raw)));
     playing = false;
     stepIdx = idx;
     chargeAnim = null;
@@ -754,19 +756,14 @@
   function skipToEnd() {
     if (!duel) return;
     playing = false;
-    stepIdx = duel.steps.length - 1;
-    chargeAnim = null;
     recordCompletedDuel();
-    if (stepIdx >= 0) {
-      const lastSt = duel.steps[stepIdx];
-      if (lastSt && lastSt.engaged) {
-        liveDist = 1;
-        if (lastSt.attackerSide === 'B') { chargeProgressA = 0; chargeProgressB = 1; }
-        else { chargeProgressA = 1; chargeProgressB = 0; }
-      }
-      triggerStepVfx(lastSt);
+    if (duel.steps && duel.steps.length > 0) {
+      goToStep(duel.steps.length - 1);
+      triggerStepVfx(duel.steps[duel.steps.length - 1]);
+    } else {
+      stepIdx = -1;
+      if (onStepChange) onStepChange(getPlaybackState());
     }
-    if (onStepChange) onStepChange(getPlaybackState());
   }
 
   function drawUnitModel(c, x, y, unit, side, isFirstModel, shielded, opts, time, squadCount) {
@@ -1729,11 +1726,12 @@
     const dmgPhrase = b.outcome.damageDealt > 0
       ? ` → <strong>${b.outcome.damageDealt} damage</strong>${b.outcome.kills > 0 ? ` knocks out <strong>${b.outcome.kills} ${b.outcome.kills === 1 ? 'model' : 'models'}</strong>!` : (b.outcome.shieldBroken ? ` shatters ${defName}'s Plasma Shields!` : ' marks damage on the squad.')}`
       : ` → <strong>0 damage</strong> gets through!`;
-    const plainNarration = `💬 <strong>${atkName}</strong> ${actionVerb} <em>${activeStep.weaponName}</em> (${rollCountSummary}).${surgePhrase}${defPhrase}${dmgPhrase}`;
+    const safeWep = escHtml(activeStep.weaponName);
+    const plainNarration = `💬 <strong>${atkName}</strong> ${actionVerb} <em>${safeWep}</em> (${rollCountSummary}).${surgePhrase}${defPhrase}${dmgPhrase}`;
 
     containerEl.innerHTML = `
       <div class="dice-console-head">
-        <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${activeStep.weaponName}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
+        <span><strong>Step ${stepIdx + 1}/${duel.steps.length}</strong> · Rd ${activeStep.round} · <strong>${atkName}</strong> → <em>${safeWep}</em> <span class="tag-pill">${vfx.label}</span> → <strong>${defName}</strong></span>
         <span class="console-outcome-pill">${b.outcome.damageDealt} DMG · ${b.outcome.kills} Slain${b.outcome.supplyLost > 0 ? ` · -${b.outcome.supplyLost} Supply` : ''}</span>
       </div>
       <div class="dice-plain-narration"><span class="adjutant-tag">📡 TACTICAL FEED</span> <span>${plainNarration}</span></div>

@@ -1887,4 +1887,61 @@ test('v5.3.0 Battle Sequence & Dice Roll History tracks step order, weapons, dic
   assert.ok(logTxt.includes('1st [Rd 1') && logTxt.includes(rifleName) && logTxt.includes('Turn Sequence:'), 'Copyable roll history log must include full step order & weapons');
 });
 
+test('v5.3.1 Deep-Dive Regressions: Vileling Hit debuff, 1x dmgReduction, HT Supply-2 Storm, Firebat FT, D6 Ability Strips & XSS/Deep-Clone', () => {
+  const byId = (id) => UNITS_MOD.OFFICIAL_UNITS.find((u) => u.id === id);
+  const vileling = byId('vileling__zergling_');
+  const marine = byId('marine');
+  const goliath = byId('goliath');
+  const zealot = byId('zealot');
+  const ht = byId('high_templar');
+  const firebat = byId('firebat');
+
+  // 1. Vileling Debilitating Claws applies -1 Hit debuff to opponent in Full Duel after dealing damage
+  let observedDebuff = false;
+  for (let i = 0; i < 12 && !observedDebuff; i++) {
+    const vd = ENGINE.runFullDuel(vileling, marine, 'melee-duel', { distance: 1, firstStrike: 'A' });
+    const aHit = vd.steps.find((s) => s.attackerSide === 'A' && s.batch && s.batch.outcome && s.batch.outcome.damageDealt > 0);
+    const bAfter = aHit ? vd.steps.find((s, idx) => idx > vd.steps.indexOf(aHit) && s.attackerSide === 'B' && s.batch && s.batch.ctx) : null;
+    if (bAfter && bAfter.batch.ctx.effHitTN > marine.weapons.find((w) => w.phase === 'combat').hit) observedDebuff = true;
+  }
+  assert.equal(observedDebuff, true, 'Vileling Debilitating Claws must worsen enemy Hit TN after dealing damage');
+
+  // 2. Zealous Round (-2 DMG Reaction) consumes its 2-DMG reduction ONCE across multi-weapon activations (never -4 or -6!)
+  for (let t = 0; t < 20; t++) {
+    const seq = ENGINE.rollAttackSequence(goliath, zealot, 'assault', {
+      distance: 8, defenderOpts: { upgrades: ['Zealous Round'], activeAbilities: ['Zealous Round'] },
+    });
+    const rawSum = seq.batches.reduce((s, b) => s + (b.rawDamage || 0), 0);
+    const dealtSum = seq.batches.reduce((s, b) => s + ((b.outcome && b.outcome.damageDealt) || 0), 0);
+    assert.ok((rawSum - dealtSum) <= 2, `Zealous Round must reduce at most 2 DMG per activation, got ${rawSum - dealtSum}`);
+  }
+
+  // 3. High Templar Psionic Storm uses 4+ at Supply 2 (Large 3-4 models) and 5+ at Supply 1 (Small 2 models) AND appears in computeD6ProbStrips
+  const stripsLarge = ENGINE.computeD6ProbStrips(ht, marine, 'shooting', { distance: 8, attackerOpts: { size: 'large', modelsAlive: 4, upgrades: ['Psionic Storm'], activeAbilities: ['Psionic Storm'] } });
+  const stripsSmall = ENGINE.computeD6ProbStrips(ht, marine, 'shooting', { distance: 8, attackerOpts: { size: 'small', modelsAlive: 2, upgrades: ['Psionic Storm'], activeAbilities: ['Psionic Storm'] } });
+  const ps2 = stripsLarge.find((s) => /Psionic Storm/i.test(s.weaponName));
+  const ps1 = stripsSmall.find((s) => /Psionic Storm/i.test(s.weaponName));
+  assert.ok(ps2 && ps2.effHitTN === 4, 'High Templar at Supply 2 (3-4 models) must roll Psionic Storm on 4+ via Our Minds as One');
+  assert.ok(ps1 && ps1.effHitTN === 5, 'High Templar at Supply 1 (2 models) must roll Psionic Storm on 5+');
+
+  // 4. Firebat Fire it Up replaces ONLY 1 model (Supply 1) with FT (templateHits=3) + 2 regular models (2*2=4) = 7 dice (not 9!)
+  const flamerW = firebat.weapons.find((w) => /perdition/i.test(w.name));
+  const fbCtx = ENGINE.computeWeaponContext(firebat, flamerW, marine, { distance: 6, templateHits: 3, attackerOpts: { modelsAlive: 3, activeAbilities: ['Fire it Up'] } });
+  assert.equal(fbCtx.totalDice, 7, `Firebat Fire it Up (3m, Sup 1, tplHits=3) must roll 1*3 + 2*2 = 7 dice, got ${fbCtx.totalDice}`);
+
+  // 5. Arena recentDuels deep-clones opts & renderDiceConsole escapes HTML in weaponName
+  const mOpts = { size: 'small', modelsAlive: 6, upgrades: ['Slugthrower'] };
+  const d = ENGINE.runFullDuel(marine, zealot, 'shooting', { distance: 10, aOpts: mOpts });
+  ARENA.loadDuel(marine, zealot, d, mOpts, { size: 'small', modelsAlive: 3 }, false);
+  ARENA.skipToEnd();
+  mOpts.upgrades.push('SHOULD_NOT_MUTATE');
+  assert.equal(ARENA.getRecentDuels()[0].aOpts.upgrades.includes('SHOULD_NOT_MUTATE'), false, 'recentDuels must deep-clone opts');
+  const xssDuel = { ...d, steps: [{ ...d.steps[0], weaponName: '<img src=x onerror=1>' }] };
+  ARENA.loadDuel(marine, zealot, xssDuel, {}, {}, false);
+  ARENA.goToStep(0);
+  const dcStub = { innerHTML: '' };
+  ARENA.renderDiceConsole(dcStub);
+  assert.equal(dcStub.innerHTML.includes('<img src=x'), false, 'renderDiceConsole must HTML-escape weaponName');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);
