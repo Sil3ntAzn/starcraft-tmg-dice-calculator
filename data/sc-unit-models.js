@@ -111,10 +111,22 @@
   }
 
   const SPRITE_VERSION = '7';
+  let customPortraits = new Map();
 
-  function getSpritePath(unitOrId, opts) {
+  function getBundledSpritePath(unitOrId, opts) {
     const p = getModelMeta(unitOrId, opts).sprite;
     return p ? `${p}?v=${SPRITE_VERSION}` : p;
+  }
+
+  function getSpritePath(unitOrId, opts) {
+    const id = typeof unitOrId === 'string' ? unitOrId : unitOrId?.id;
+    return customPortraits.get(id) || getBundledSpritePath(unitOrId, opts);
+  }
+
+  function setCustomPortraits(photos) {
+    customPortraits = new Map(Object.entries(photos || {}).filter(([, src]) =>
+      typeof src === 'string' && src.length <= 1024 * 1024
+        && /^data:image\/(?:webp|png|jpeg);base64,[a-z0-9+/]+=*$/i.test(src)));
   }
 
   function getBaseSize(unitOrId, opts) {
@@ -126,7 +138,9 @@
     SPRITE_VERSION,
     TOTAL_SPRITES: Object.keys(MODEL_META).length,
     getModelMeta,
+    getBundledSpritePath,
     getSpritePath,
+    setCustomPortraits,
     getBaseSize,
   };
 }));

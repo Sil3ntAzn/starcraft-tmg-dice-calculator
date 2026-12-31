@@ -496,14 +496,15 @@
   function getSpriteImg(unitId, siegeMode) {
     if (typeof Image === 'undefined') return null;
     const key = `${unitId}:${siegeMode ? 'siege' : 'base'}`;
-    if (spriteCache.has(key)) return spriteCache.get(key);
     const def = findUnit(unitId);
     const src = (def && root.SCTMG_MODELS) ? root.SCTMG_MODELS.getSpritePath(def, { siegeMode: Boolean(siegeMode) }) : '';
     if (!src) return null;
+    const entry = spriteCache.get(key);
+    if (entry?.src === src) return entry.img;
     const img = new Image();
     img.onload = () => drawCanvas();
     img.src = src;
-    spriteCache.set(key, img);
+    spriteCache.set(key, { src, img });
     return img;
   }
 

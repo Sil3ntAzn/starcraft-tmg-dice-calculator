@@ -1762,9 +1762,10 @@ test('v5.1.0 Beginner Mechanics Guides cover Charge+IMPACT, SURGE vs PIERCE, Ele
   const HTP = require('../ui/how-to-play.js');
   const stub = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
   HTP.renderInto(stub, 'overview', {});
-  assert.ok(stub.innerHTML.includes('Quick Tour of This App'), 'Overview must explain the 4 app workspaces');
+  assert.ok(['Dice Arena', 'Table View', 'Army Builder', 'Tools of War', 'Practice a round'].every((label) => stub.innerHTML.includes(label)),
+    'Overview must explain the workspaces and offer the worked round');
   HTP.renderInto(stub, 'phases', {});
-  assert.ok(stub.innerHTML.includes('How Charging, IMPACT &amp; Melee Work') && stub.innerHTML.includes('2D6 keep highest'), 'Phases must include Charge & IMPACT deep-dive');
+  assert.ok(stub.innerHTML.includes('How Charging, IMPACT &amp; Melee Work') && stub.innerHTML.includes('keep the higher result'), 'Phases must include Charge & IMPACT deep-dive');
   HTP.renderInto(stub, 'combat', {});
   assert.ok(stub.innerHTML.includes('SURGE vs PIERCE vs CRITICAL HIT vs PRECISION'), 'Combat chapter must include SURGE vs PIERCE comparison table');
   HTP.renderInto(stub, 'terrain', {});
@@ -1972,6 +1973,74 @@ test('v5.3.2 Deep Invariants: Scarab Explosive Charge self-destruct & 59-unit Mo
       assert.ok(mc.funnel.avgHits <= mc.funnel.attackDice + 0.05, `${u.id} (${mode}) funnel avgHits (${mc.funnel.avgHits}) exceeded attackDice (${mc.funnel.attackDice})`);
       assert.ok(mc.p10Damage <= mc.medianDamage && mc.medianDamage <= mc.p90Damage, `${u.id} (${mode}) quantile inversion`);
     }
+  }
+});
+
+test('Shared matchup inputs round-trip and seed every Arena dice path', () => {
+  const SHARE = require('../ui/matchup-share.js');
+  const { OFFICIAL_UNITS: units } = UNITS_MOD;
+  const defaults = { size: 'small', modelsAlive: null, upgrades: [], activeAbilities: [], cardBoosts: [], highGround: false, dodge: 0 };
+  const start = {
+    rollSeed: 0,
+    unitAId: 'marine',
+    unitBId: 'high_templar',
+    combatMode: 'duel',
+    firstStrike: 'B',
+    distance: 7.5,
+    templateHits: 4,
+    aOpts: { ...defaults, size: 'large', modelsAlive: 8, highGround: true, dodge: 1, upgrades: ['Combat Shield'] },
+    bOpts: { ...defaults, modelsAlive: 2, activeAbilities: ['Psionic Storm'] },
+    overrides: { ...ENGINE.DEFAULT_OVERRIDES, evadeBlocksSurge: false },
+    customPhotos: { marine: 'private art must stay out of the link' },
+  };
+  const versions = { units: 100, cards: 88, rules: 50 };
+  const code = SHARE.encode(start, defaults, ENGINE.DEFAULT_OVERRIDES, versions);
+  const recovered = SHARE.decode(code, units, defaults, ENGINE.DEFAULT_OVERRIDES);
+  const { versions: actualVersions, sim, ...actualInputs } = recovered;
+  const { customPhotos, ...expectedInputs } = start;
+  assert.deepEqual(actualInputs, expectedInputs);
+  assert.deepEqual(actualVersions, versions);
+  assert.equal(sim, SHARE.SIMULATOR_VERSION);
+  assert.equal(SHARE.decode('malformed', units, defaults, ENGINE.DEFAULT_OVERRIDES), null);
+
+  const unitA = units.find((u) => u.id === start.unitAId);
+  const unitB = units.find((u) => u.id === start.unitBId);
+  const nativeRandom = Math.random;
+  try {
+    Math.random = () => { throw new Error('Seeded simulation touched global randomness'); };
+    const duel = () => ENGINE.runFullDuel(unitA, unitB, recovered.combatMode, {
+      ...recovered, random: SHARE.createRandom(recovered.rollSeed),
+    });
+    assert.ok(duel().steps.length);
+    assert.deepEqual(duel(), duel());
+    const mc = () => ENGINE.runMonteCarlo(unitB, unitA, 'both', {
+      attackerOpts: recovered.bOpts, defenderOpts: recovered.aOpts, distance: recovered.distance,
+      random: SHARE.createRandom(recovered.rollSeed),
+    }, 300);
+    assert.deepEqual(mc(), mc());
+    const winRate = () => ENGINE.runDuelWinRate(unitA, unitB, recovered.combatMode, {
+      ...recovered, random: SHARE.createRandom(recovered.rollSeed),
+    }, 100);
+    assert.deepEqual(winRate(), winRate());
+  } finally {
+    Math.random = nativeRandom;
+  }
+});
+
+test('Shared portraits retain bundled offline URLs and every roster unit has an official card reference', () => {
+  const REFS = require('../data/sc-unit-references.js');
+  for (const unit of UNITS_MOD.OFFICIAL_UNITS) {
+    const refs = REFS.getUnitReferences(unit);
+    assert.ok(refs.length && refs.every(({ url }) => url.startsWith('https://')), unit.id);
+  }
+  const picture = 'data:image/png;base64,AA==';
+  try {
+    MODELS_MOD.setCustomPortraits({ siege_tank: picture, marine: 'https://example.com/external.png' });
+    assert.equal(MODELS_MOD.getSpritePath('siege_tank', { siegeMode: true }), picture);
+    assert.match(MODELS_MOD.getBundledSpritePath('siege_tank', { siegeMode: true }), /siege_tank_siege_mode\.png/);
+    assert.match(MODELS_MOD.getSpritePath('marine'), /marine\.png/);
+  } finally {
+    MODELS_MOD.setCustomPortraits({});
   }
 });
 

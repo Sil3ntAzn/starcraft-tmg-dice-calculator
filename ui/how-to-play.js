@@ -15,16 +15,20 @@
   'use strict';
 
   const TABS = [
-    { id: 'overview', label: '🗺️ Big Picture', short: 'Start Here' },
-    { id: 'practice', label: '🎮 Play 1st Turn', short: 'Interactive' },
-    { id: 'setup', label: '1️⃣ Setup & Supply', short: 'Reserves' },
-    { id: 'phases', label: '2️⃣ 4 Round Phases', short: 'Turn Order' },
-    { id: 'combat', label: '3️⃣ Dice & Surge', short: '3-Pool Math' },
-    { id: 'terrain', label: '4️⃣ Terrain & LoS', short: '2D Cover' },
-    { id: 'mistakes', label: '5️⃣ Keywords & Tips', short: 'Rookie Guide' },
-    { id: 'races', label: '6️⃣ Pick a Race', short: 'Starter Plan' },
-    { id: 'quiz', label: '🎓 Judge Quiz', short: '10 Rules Qs' },
+    { id: 'overview', label: 'Start Here' },
+    { id: 'practice', label: 'Practice a Round' },
+    { id: 'setup', label: 'Set Up' },
+    { id: 'phases', label: 'Round Order' },
+    { id: 'combat', label: 'Roll Dice' },
+    { id: 'terrain', label: 'Terrain & Cover' },
+    { id: 'mistakes', label: 'Rules Tips' },
+    { id: 'races', label: 'Pick a Faction' },
+    { id: 'quiz', label: 'Rules Quiz' },
   ];
+
+  const RULEBOOK = 'https://archon-studio.com/files/manuals/sc/StarCraft-TMG_EN.pdf';
+  const PRACTICE_HIT_ROLLS = [6, 5, 3, 2, 4, 1, 5, 2, 4, 1, 3, 2];
+  const PRACTICE_ARMOUR_ROLLS = [6, 2, 4, 3, 5];
 
   const JUDGE_QUIZ = [
     {
@@ -171,7 +175,7 @@
   ];
 
   const ROOKIE_MISTAKES = [
-    { wrong: 'Setting up your whole army on the table before Round 1', right: 'Every unit starts OFF the board in Reserves! You deploy waves onto your Entry Edge using Available Supply (Round 1 starts at 6 Supply).' },
+    { wrong: 'Setting up your whole army on the table before Round 1', right: 'Start units in reserves unless a rule says otherwise. Deploy to your Entry Edge within the Supply limit printed on the mission.' },
     { wrong: 'Rolling Evade Saves on every single attack', right: 'Evade is CONDITIONAL! Only roll EVA when standing on High Ground (Size 3+), Engaged vs Ranged, Hidden, Burrowed, Indirect Fire (no LoS), or explicitly granted by an Ability/Card.' },
     { wrong: 'Measuring from gun barrels or diagonally up hills', right: 'Always measure horizontally (top-down 2D) from base edge to base edge — ignore overhanging rifles, scythes, wings, and vertical cliff height! Pre-measuring is always legal.' },
     { wrong: 'Flipping a Mission Marker on a Supply tie', right: 'Objectives are STICKY! If you controlled Marker #5 last round and tie in Supply this round, YOU KEEP IT. An enemy must strictly have MORE Supply within 3" to steal it.' },
@@ -319,19 +323,7 @@
     const visited = new Set([initialTab || 'overview']);
 
     // Interactive 7-step First Turn Practice state
-    let pState = {
-      step: 0,
-      supplyAvail: 6,
-      tookHighGround: false,
-      hitRolls: [],
-      hits: 0,
-      surgeRoll: 0,
-      armRolls: [],
-      kills: 0,
-      chargeDie: 0,
-      impactHits: 0,
-      claimed: false,
-    };
+    let practiceStep = 0;
 
     // Interactive Tab 3 Surge Mini-Sandbox state
     let diceDemo = { targetKind: 'light', hits: 7, surge: 3, armRolls: [2, 6, 4, 1], bypassed: 3, saved: 1, dmg: 6 };
@@ -341,7 +333,7 @@
 
     function runSurgeDemo(targetKind) {
       const rolls = Array.from({ length: 12 }, () => Math.floor(Math.random() * 6) + 1);
-      const hits = Math.max(4, rolls.filter((r) => r >= 3).length);
+      const hits = rolls.filter((r) => r >= 3).length;
       const surge = Math.floor(Math.random() * 3) + 1;
       const matches = targetKind === 'light';
       const bypassed = matches ? Math.min(hits, surge) : 0;
@@ -357,37 +349,28 @@
     function render(tab, keepScroll) {
       const activeTab = TABS.some((t) => t.id === tab) ? tab : 'overview';
       visited.add(activeTab);
-      const pct = Math.round((visited.size / TABS.length) * 100);
       if (!keepScroll && typeof bodyEl.scrollTop === 'number') bodyEl.scrollTop = 0;
 
       bodyEl.innerHTML = `
-        <div class="guide-banner-top htp-hero">
-          <div>
-            <div class="inline-controls" style="gap:8px;">
-              <span class="adjutant-tag">📡 ADJUTANT ACADEMY</span>
-              <strong>StarCraft: Tabletop Miniatures Game — Complete Beginner’s Guide</strong>
-            </div>
-            <div class="muted" style="font-size:12px;margin-top:3px;">
-              Plain-English visual walkthrough verified against Archon Studio’s official 15-Part Rulebook · Progress: <strong>${visited.size}/${TABS.length} Chapters (${pct}%)</strong>
-            </div>
-          </div>
-          <div class="inline-controls">
-            <button type="button" id="btnHtpOpenBases" class="btn btn-sm">⭕ Base Sizes</button>
-            <button type="button" id="btnHtpOpenGlossary" class="btn btn-sm">📖 76 Keywords</button>
-            <button type="button" id="btnStartLiveTour" class="btn btn-sm btn-primary">🎯 60s App Tour</button>
-          </div>
+        <div class="guide-resources">
+          <a class="btn btn-sm" href="${RULEBOOK}" target="_blank" rel="noopener noreferrer">Official rulebook</a>
+          <button type="button" id="btnStartLiveTour" class="btn btn-sm">App tour</button>
         </div>
 
-        <div class="htp-tab-bar" role="tablist">
+        <label class="guide-chapter-select">Chapter
+          <select id="guideChapterSelect" class="input-sm">${TABS.map((t) =>
+            `<option value="${t.id}" ${activeTab === t.id ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
+        </label>
+
+        <div class="htp-tab-bar" role="tablist" aria-label="Guide chapters">
           ${TABS.map((t) => `
-            <button type="button" class="htp-tab-btn ${activeTab === t.id ? 'active' : ''} ${visited.has(t.id) ? 'visited' : ''}" data-gd-tab="${t.id}" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}">
+            <button type="button" class="htp-tab-btn ${activeTab === t.id ? 'active' : ''} ${visited.has(t.id) ? 'visited' : ''}" data-gd-tab="${t.id}" role="tab" aria-selected="${activeTab === t.id}" aria-controls="guideChapter" tabindex="${activeTab === t.id ? '0' : '-1'}">
               <span>${t.label}</span>
-              <small>${t.short}</small>
             </button>
           `).join('')}
         </div>
 
-        <div class="htp-content">
+        <div class="htp-content" role="tabpanel" aria-label="${TABS.find((t) => t.id === activeTab).label}" id="guideChapter" tabindex="-1">
           ${renderChapterHtml(activeTab)}
         </div>
 
@@ -411,151 +394,112 @@
     function renderChapterHtml(tab) {
       if (tab === 'overview') {
         return `
-          <div class="guide-step">
-            <h4>🌟 What Is StarCraft: TMG in 60 Seconds?</h4>
-            <p style="font-size:13.5px;line-height:1.55;">
-              Imagine playing a match of <strong>StarCraft II</strong> on a tabletop with real painted miniatures. Instead of waiting 20 minutes for your opponent to move their whole army, you and your opponent <strong>take turns moving ONE squad at a time</strong>. Even cooler: <strong>the table starts completely empty!</strong> Every round your <strong>Supply Pool</strong> grows so you can warp in Terran drops, Zerg swarms, or Protoss reinforcements while fighting to control <strong>5 Mission Markers</strong>!
-            </p>
-            <div class="htp-pillars-grid">
-              <div class="htp-pillar"><strong>1. Empty Table Start</strong><span>All squads begin in Reserves and deploy onto your Entry Edge using Supply.</span></div>
-              <div class="htp-pillar"><strong>2. Alternating Turns</strong><span>Activate 1 unit, then your opponent activates 1 unit — zero downtime!</span></div>
-              <div class="htp-pillar"><strong>3. Fast 3-Pool Dice</strong><span>No separate wound roll! Roll Hit + Surge Die → Armour Save → Conditional Evade.</span></div>
-              <div class="htp-pillar"><strong>4. Win by VP</strong><span>Hold more Supply within 3" of the 5 Mission Markers over 4–5 Rounds to win!</span></div>
+          <section class="guide-step beginner-start">
+            <h4>Play your first round</h4>
+            <p>You lead an army of miniatures. During the round, you and your opponent activate one unit at a time. The mission tells you how to score victory points and win.</p>
+            <div class="inline-controls">
+              <button type="button" class="btn btn-sm btn-primary" data-gd-tab="practice">Practice a round</button>
+              <button type="button" class="btn btn-sm" data-gd-tab="setup">Set up a tabletop game</button>
+              <a href="${RULEBOOK}#page=7" class="btn btn-sm" target="_blank" rel="noopener noreferrer">Read the official worked example</a>
             </div>
-          </div>
+          </section>
 
-          <div class="guide-step">
-            <h4>🃏 How to Read Any Unit Card (Annotated Marine Example)</h4>
-            <p class="muted" style="margin-top:0;font-size:12.5px;">Never feel overwhelmed by stats again — here is what every single number on a StarCraft TMG Unit Card means:</p>
-            <div class="htp-anatomy-card">
-              <div class="htp-anatomy-left">
-                <img src="${esc(sprPath('marine'))}" alt="Terran Marine HD-2D" class="htp-anatomy-spr" />
-                <div class="htp-anatomy-title"><strong>Marine</strong> <span class="faction-pill faction-terran">Terran</span> <span class="base-size-pill">⭕ 32mm</span></div>
-                <div class="stat-strip-6" style="margin-top:6px;">
-                  <span>SHLD <b>-</b></span><span>SPD <b>4/7</b></span><span>EVA <b>5+</b></span><span>ARM <b>5+</b></span><span>HP <b>2</b></span><span>SIZ <b>2</b></span>
-                </div>
-                <div class="muted" style="font-size:11px;margin-top:6px;">C-14 Rifle · 12" · RoA 2 · Hit 3+ · Surge Light (D3) · DMG 1</div>
-                <div class="muted" style="font-size:11px;margin-top:2px;">Supply Profile: 9m = 2 Sup · 6m = 1 Sup · 3m = 0 Sup</div>
-              </div>
-              <div class="htp-anatomy-callouts">
-                <div><span class="htp-num">①</span> <strong>SHLD (Shield):</strong> Protoss-only extra HP cushion on the 1st model until broken (<code>-</code> means none).</div>
-                <div><span class="htp-num">②</span> <strong>SPD 4/7 (Speed):</strong> Moves <strong>4"</strong> as a squad — or <strong>7"</strong> if only 1 lone survivor is left!</div>
-                <div><span class="htp-num">③</span> <strong>ARM 5+ (Armour):</strong> Roll 5 or 6 on a D6 to block an incoming hit (<em>lower = tougher!</em>).</div>
-                <div><span class="htp-num">④</span> <strong>EVA 5+ (Evade):</strong> Bonus 2nd save rolled ONLY in Cover / High Ground / Hidden / Ability.</div>
-                <div><span class="htp-num">⑤</span> <strong>HP 2 &amp; SIZ 2:</strong> Takes 2 damage to kill 1 Marine; Size 2 determines what walls block Line of Sight.</div>
-                <div><span class="htp-num">⑥</span> <strong>RoA 2 · Hit 3+ · Surge Light (D3):</strong> Each Marine rolls 2 dice hitting on 3+, PLUS 1 colored D3 Surge Die that skips Armour against <em>Light</em> targets!</div>
-                <div><span class="htp-num">⑦</span> <strong>Dynamic Supply:</strong> Starts at 1–2 Supply, then shrinks automatically as Marines die!</div>
-              </div>
-            </div>
-          </div>
+          <section class="guide-step">
+            <h4>What happens in a round</h4>
+            <ol class="guide-list beginner-round-list">
+              <li><strong>Movement.</strong> Deploy units from reserves or move units you already have on the table.</li>
+              <li><strong>Assault.</strong> Choose a ranged attack, charge, run, or hold for each eligible unit.</li>
+              <li><strong>Combat.</strong> Resolve close combat between engaged units.</li>
+              <li><strong>Scoring and cleanup.</strong> Check who controls each marker, score according to the mission, and refresh for the next round.</li>
+            </ol>
+            <p>In Movement and Assault, the first player to pass goes first in the next phase. Passing means giving up any activations you have left in that phase.</p>
+          </section>
 
-          <div class="guide-step htp-40k-box">
-            <h4>🔄 Coming from Warhammer 40k or Kill Team? 6 Key Differences!</h4>
-            <div class="htp-diff-grid">
-              <div><strong>Alternating Activations:</strong> You move 1 squad, opponent moves 1 squad — no getting wiped Turn 1 before you act!</div>
-              <div><strong>No Wound Roll:</strong> Instead of Hit → Wound → Save, StarCraft uses <em>Hit + Surge → Armour → Conditional Evade</em>.</div>
-              <div><strong>Reserves-First Deployment:</strong> Nobody starts on the table! Supply Pool gates how fast you reinforce.</div>
-              <div><strong>Strict 2D Top-Down LoS:</strong> Never crouch to eye-level! Compare <em>Model Size + Terrain Size</em> from above.</div>
-              <div><strong>Sticky Objectives:</strong> Ties NEVER flip control — you must strictly beat enemy Supply within 3".</div>
-              <div><strong>First-to-Pass Wins Initiative:</strong> First player to finish activating in Phase 1/2 takes First Player next Phase!</div>
-            </div>
-          </div>
+          <section class="guide-step">
+            <h4>Two terms to learn first</h4>
+            <p><strong>Supply</strong> limits what you can deploy and helps determine who controls a marker. Use the unit’s current model count to look up its current Supply on the card.</p>
+            <p><strong>Rate of Attack</strong> tells you how many dice each eligible model contributes. Six Marines in range with a rate of 2 roll 12 dice. A target of 3+ means a 3, 4, 5, or 6 is a hit.</p>
+            <button type="button" class="btn btn-sm" data-gd-tab="combat">Walk through the dice</button>
+          </section>
 
-          <div class="guide-step">
-            <h4>🧭 Quick Tour of This App (4 Main Workspaces)</h4>
-            <div class="htp-pillars-grid">
-              <div class="htp-pillar"><strong>⚔️ Dice Arena</strong><span>Drag units left/right to test distance, tap <em>Attack with Unit B</em> to swap who fires, and watch every roll narrated in plain English.</span></div>
-              <div class="htp-pillar"><strong>🛡️ Army &amp; $ Prices</strong><span>1-click Starter Armies, List Doctor gap check, magnet counts &amp; lowest US retail box prices from ThriftHammer.</span></div>
-              <div class="htp-pillar"><strong>🗺️ Maps &amp; Solo AI</strong><span>Test 2D Line of Sight, generate 180° fair maps with setup coordinates, or play a solo practice match vs AI.</span></div>
-              <div class="htp-pillar"><strong>🏆 Live Scoreboard</strong><span>Track Rounds, 4 Phases, Dynamic Supply, Sticky Markers &amp; chess clocks on your phone or tablet at game night.</span></div>
-            </div>
-          </div>
-
-          <div class="guide-step">
-            <h4>🎒 What You Need for Your First Tabletop Game</h4>
-            <div class="htp-kit-row">
-              <span>📦 <strong>1 Starter Box</strong> (~$94–$100 for a full 1,000-Min army)</span>
-              <span>🎲 <strong>10–12 D6 + 1 Colored Surge Die</strong> (D6 divided by 2 = D3!)</span>
-              <span>📏 <strong>Inch Tape Measure</strong> (pre-measuring is always legal!)</span>
-              <span>🎯 <strong>5 Mission Markers</strong> (32mm tokens) &amp; 4–6 Terrain Pieces</span>
-            </div>
-            <div class="inline-controls" style="margin-top:10px;">
-              <button type="button" class="btn btn-sm btn-primary" data-gd-tab="practice">🎮 Try Interactive 2-Minute Practice Turn →</button>
-              <button type="button" class="btn btn-sm" data-gd-tab="races">🚀 Help Me Pick My First Race</button>
-            </div>
-          </div>
+          <section class="guide-step">
+            <h4>Which app screen should I use?</h4>
+            <ul class="guide-list">
+              <li><strong>Dice Arena.</strong> Try an attack and watch the dice resolve. A Full Battle is a matchup simulation.</li>
+              <li><strong>Table View.</strong> Look up units and enter physical dice rolls during a tabletop game.</li>
+              <li><strong>Army Builder.</strong> Choose a faction, load a starter list, and check unit and card limits.</li>
+              <li><strong>Tools of War and Live.</strong> Set up a map, then track mission points and rounds.</li>
+            </ul>
+          </section>
         `;
       }
 
       if (tab === 'practice') {
-        const zergAlive = Math.max(0, 12 - pState.kills);
-        const zergSup = zergAlive >= 7 ? 1 : 0;
+        const hits = PRACTICE_HIT_ROLLS.filter((die) => die >= 3).length;
+        const surge = 2;
+        const saves = PRACTICE_ARMOUR_ROLLS.filter((die) => die >= 6).length;
+        const lost = hits - saves;
+        const steps = [
+          {
+            title: 'Deploy a squad',
+            body: 'Start with six Marines in reserves. In this example your mission gives you 6 available Supply. Deploy the Marines along your entry edge. They use 1 of the 6 Supply.',
+            action: 'Deploy the Marines',
+          },
+          {
+            title: 'Finish the Movement phase',
+            body: 'The opponent deploys 12 Zerglings. You pass first in this exercise, so you act first in Assault. The squads are 10 inches apart, with a clear line of sight.',
+            action: 'Pass and start Assault',
+          },
+          {
+            title: 'Build the Attack Pool',
+            body: 'The C-14 rifle reaches 12 inches. All six Marines are in range and can see a target model. Each contributes 2 dice, and rolls of 3 or more hit. Roll one separate D3 for Surge.',
+            action: 'Reveal the attack dice',
+          },
+          {
+            title: 'Apply Surge',
+            body: `The attack rolled ${hits} hits. The Zerglings have the Light tag, so the result of ${surge} on the Surge die moves ${surge} of those hits past Armour. The remaining ${hits - surge} hits go into the Armour Pool.`,
+            dice: PRACTICE_HIT_ROLLS,
+            target: 3,
+            dieLabel: 'Attack dice',
+            action: 'Reveal the Armour rolls',
+          },
+          {
+            title: 'Calculate damage and casualties',
+            body: `The Zerglings save on a 6, so ${saves} hit is saved. They have no Evade roll in this example. ${lost} hits deal 1 damage each, removing ${lost} one-HP models. The six survivors now have 0 Supply.`,
+            dice: PRACTICE_ARMOUR_ROLLS,
+            target: 6,
+            dieLabel: 'Armour dice',
+            action: 'See the counter-charge',
+          },
+          {
+            title: 'Check Charge and Combat',
+            body: 'The Zerglings declare a Charge without spending Biomass on Metabolic Boost. Their Speed of 4 inches plus a roll of 4 moves only up to 8 inches. They need 9 inches to get within 1 inch from 10 inches away. The Charge fails and they stay put. Neither squad is engaged, so they do not fight in Combat.',
+            action: 'Score the round',
+          },
+          {
+            title: 'Check an objective and refresh',
+            body: 'The Marines are on the marker’s level and have a model within 3 inches with line of sight. They control the unopposed marker. When playing Frontlines, markers begin awarding points in Round 2. Check the mission card for what scores this round, then refresh cards and determine who goes first next round.',
+          },
+        ];
+        const current = steps[practiceStep];
         return `
-          <div class="guide-step practice-sim-box">
-            <div class="inline-controls" style="justify-content:space-between;margin-bottom:8px;">
-              <h4 style="margin:0;">🎮 Play Your First StarCraft TMG Round (Interactive 7-Step Tutorial)</h4>
-              <span class="tag-pill">Step ${Math.min(7, pState.step + 1)} / 7</span>
+          <section class="guide-step practice-sim-box">
+            <p class="muted beginner-practice-status">Worked example · Step ${practiceStep + 1} of ${steps.length}</p>
+            <h4 id="practiceHeading" tabindex="-1">${current.title}</h4>
+            <div class="practice-units" aria-label="Practice squads">
+              <div><img src="${esc(sprPath('marine'))}" alt="" /><span><strong>Marines</strong><small>6 models · ${practiceStep === 0 ? 'In reserves' : 'Supply 1'}</small></span></div>
+              <div><img src="${esc(sprPath('zergling'))}" alt="" /><span><strong>Zerglings</strong><small>${practiceStep >= 4 ? '6 models · Supply 0' : '12 models · Supply 1'}</small></span></div>
             </div>
-
-            <!-- Mini Visual Tabletop Strip -->
-            <div class="htp-mini-table">
-              <div class="htp-mini-side">
-                <img src="${esc(sprPath('marine'))}" alt="Marines" class="htp-mini-spr ${pState.step >= 1 ? '' : 'htp-dim'}" />
-                <div>
-                  <strong>Your 6 Marines</strong>
-                  <div class="muted" style="font-size:11px;">${pState.step >= 1 ? (pState.tookHighGround ? '⛰️ On High Ground (Supply 1)' : '🟢 On Board (Supply 1)') : '📦 Waiting in Reserves'}</div>
-                </div>
-              </div>
-              <div class="htp-mini-center">
-                <span class="tag-pill">📦 Supply Avail: <strong>${pState.supplyAvail}/6</strong></span>
-                <span class="tag-pill ${pState.claimed ? 'htp-claimed' : ''}">🎯 Marker #5: <strong>${pState.claimed ? 'TERRAN (Sticky!)' : 'Neutral'}</strong></span>
-              </div>
-              <div class="htp-mini-side">
-                <img src="${esc(sprPath('zergling'))}" alt="Zerglings" class="htp-mini-spr" />
-                <div>
-                  <strong>Enemy Zerglings</strong>
-                  <div class="muted" style="font-size:11px;"><strong>${zergAlive}/12</strong> alive · Supply: <strong>${zergSup}</strong></div>
-                </div>
-              </div>
+            <p>${current.body}</p>
+            ${current.dice ? `<div class="pool-title">${current.dieLabel} · ${current.target}+ succeeds</div>
+              <div class="dice-strip">${current.dice.map((die) => `<span class="die-pip ${die >= current.target ? 'die-hit' : 'die-miss'}">${die}</span>`).join('')}</div>` : ''}
+            <div class="inline-controls practice-actions">
+              ${practiceStep > 0 ? '<button type="button" class="btn btn-sm" id="btnPracBack">Previous step</button>' : ''}
+              ${current.action ? `<button type="button" class="btn btn-sm btn-primary" id="btnPracNext">${current.action}</button>` : `
+                <button type="button" class="btn btn-sm btn-primary" id="btnPracFinishArena">Try this shot in the Arena</button>
+                <button type="button" class="btn btn-sm" id="btnPracRestart">Restart example</button>`}
             </div>
-
-            ${pState.step === 0 ? `
-              <p><strong>Step 1 — Empty Table &amp; Supply Pool:</strong> Welcome to Round 1! Unlike other games, <em>nothing starts on the table</em>. Your Mission gives you a <strong>Supply Pool of 6</strong>. A 6-model Marine squad costs <strong>1 Supply</strong>. Choose where to deploy them from your Red Entry Edge:</p>
-              <div class="inline-controls">
-                <button type="button" class="btn btn-primary" id="btnPracDeployGround">🚀 Deploy Marines on Ground toward Marker #5 (1 Supply)</button>
-                <button type="button" class="btn" id="btnPracDeployHigh">⛰️ Deploy onto Size 3 High Ground (1 Supply + Evade Cover!)</button>
-              </div>
-            ` : (pState.step === 1 ? `
-              <p><strong>Step 2 — Alternating Activation &amp; The "First-to-Pass" Trick!</strong> Nice! Your Supply dropped from <code>6 → 5</code>${pState.tookHighGround ? ' and standing on Size 3 High Ground grants your Marines an <strong>Evade Save (5+)</strong> against lower ranged shooters!' : '.'} Next, your opponent deploys 12 Zerglings onto the midfield. Since you finish deploying first, you <strong>Pass</strong> — which immediately wins you the <strong>⭐ First Player Marker for Phase 2 (Assault)</strong>!</p>
-              <button type="button" class="btn btn-primary" id="btnPracNext">🏳️ Pass First → Claim First Player for Phase 2!</button>
-            ` : (pState.step === 2 ? `
-              <p><strong>Step 3 — Phase 2 Assault (Pool 1: Roll to Hit + Surge Die):</strong> You go first! Your 6 Marines are 10" from the 12 Zerglings (inside 12" C-14 Rifle range). Each Marine rolls <code>RoA 2</code> = <strong>12 Attack Dice</strong> (hitting on <code>3+</code>) PLUS <strong>1 colored Surge Die</strong> (<code>D3</code> vs <em>Light</em>).</p>
-              <button type="button" class="btn btn-primary" id="btnPracNext">🎲 Roll 12 Attack Dice + 1 Colored Surge D3!</button>
-            ` : (pState.step === 3 ? `
-              <p><strong>Step 4 — Apply Surge!</strong> You rolled <strong>${pState.hits}/12 hits</strong> (3+) and rolled <strong>⚡ ${pState.surgeRoll}</strong> on your colored Surge Die:</p>
-              <div class="dice-strip" style="margin-bottom:8px;">${pState.hitRolls.map((r) => `<span class="die-pip ${r >= 3 ? 'die-hit' : 'die-miss'}">${r}</span>`).join('')}</div>
-              <p>Check the target's tags: Zerglings are <strong>Light</strong> — that matches your rifle's <em>Surge: Light</em>! So <strong>${Math.min(pState.hits, pState.surgeRoll)} hit(s) jump STRAIGHT past Armour</strong> into Damage! Zerglings only get to roll Armour Saves (<code>6+</code>) for the remaining <strong>${Math.max(0, pState.hits - pState.surgeRoll)}</strong> hits.</p>
-              <button type="button" class="btn btn-primary" id="btnPracNext">⚡ Bypass Armour (${Math.min(pState.hits, pState.surgeRoll)} Surge) &amp; Roll Zergling Armour!</button>
-            ` : (pState.step === 4 ? `
-              <p><strong>Step 5 — Dynamic Supply Drops Instantly!</strong> Zerglings rolled Armour (<code>6+</code>):</p>
-              <div class="dice-strip" style="margin-bottom:8px;">${pState.armRolls.map((r) => `<span class="die-pip ${r >= 6 ? 'die-save' : 'die-fail'}">${r}</span>`).join('') || '<span class="muted">All hits skipped Armour via Surge!</span>'}</div>
-              <p>💥 <strong>${pState.kills} Zerglings</strong> (1 HP each) are eliminated! Only <strong>${zergAlive}/12</strong> survive — ${zergAlive < 7 ? 'because they fell below 7 models, their <strong>Dynamic Supply immediately dropped from 1 → 0!</strong>' : 'they are badly weakened heading into close combat!'}</p>
-              <button type="button" class="btn btn-primary" id="btnPracNext">⚡ See Zergling Counter-Charge (SPD + D6 + IMPACT)!</button>
-            ` : (pState.step === 5 ? `
-              <p><strong>Step 6 — How Charges &amp; IMPACT Work:</strong> The surviving ${zergAlive} Zerglings try to Charge your Marines! Charge distance is <strong>SPD (4") + 1D6 (${pState.chargeDie}") + 1" Engagement Range = ${4 + pState.chargeDie + 1}"</strong>! ${4 + pState.chargeDie + 1 >= 10 ? `They make it into 1" Engagement Range and trigger <strong>IMPACT</strong> (${pState.impactHits} chip damage on your Marines — 1 Marine wounded, still 6 Marines alive!)` : `They rolled short (${4 + pState.chargeDie + 1}" &lt; 10") — your Marines stay completely unengaged and safe!`}</p>
-              <button type="button" class="btn btn-primary" id="btnPracNext">🏆 Phase 4: Score Sticky Marker #5 &amp; Cleanup!</button>
-            ` : `
-              <p>🎉 <strong>Round 1 Complete — You Now Know How to Play StarCraft: TMG!</strong></p>
-              <ul class="guide-list">
-                <li><strong>Sticky Control:</strong> Marines have <strong>1 Supply</strong> within 3" of Marker #5 vs Zerglings' <strong>${zergSup} Supply</strong> → Terran claims Marker #5 and scores VP! (Even if tied next round, Terran keeps it!)</li>
-                <li><strong>Cleanup &amp; Escalation:</strong> Exhausted Tactical Cards flip Ready, Round 2 Supply Pool grows from <strong>6 → 8</strong>, and whoever has <strong>fewer VP</strong> takes the First Player Marker!</li>
-              </ul>
-              <div class="inline-controls" style="margin-top:10px;">
-                <button type="button" class="btn btn-primary" id="btnPracFinishArena">⚔️ Play Full Marines vs Zerglings Duel in Arena!</button>
-                <button type="button" class="btn" id="btnPracRestart">↺ Replay Practice</button>
-              </div>
-            `)))))}
-          </div>
+          </section>
         `;
       }
 
@@ -563,7 +507,7 @@
         return `
           <div class="guide-step">
             <h4>Step 1 — Pick Your Game Size &amp; Build Your Army (Part 9.1)</h4>
-            <p class="muted" style="margin-top:0;">New players should always start with <strong>Skirmish (1,000 Minerals)</strong> — it matches 1 Starter Box and finishes in ~60–75 minutes!</p>
+            <p class="muted" style="margin-top:0;">For a first game, use a starter list and a small table. Agree on your mission and deployment before placing any models.</p>
             <div class="table-scroll">
               <table class="audit-table">
                 <thead><tr><th>Engagement Scale</th><th>Mineral Limit (Units)</th><th>Vespene Gas (Cards)</th><th>Table Size</th><th>Best For</th></tr></thead>
@@ -587,7 +531,7 @@
             <ul class="guide-list" style="margin-top:8px;">
               <li><strong>Draft 1 Mission + 1 Deployment Card:</strong> The Mission sets Round count, Starting Supply (usually 6), Supply growth (+2/Round), and VP scoring. The Deployment Card places the 5 numbered 32mm Mission Markers.</li>
               <li><strong>6" Zone of Influence (ZoI):</strong> Your Entry Edge creates a 6" safe buffer — enemies can NEVER deploy from Reserves inside your 6" ZoI.</li>
-              <li><strong>Everyone Starts in Reserves!</strong> Place ZERO models on the board before Round 1. Roll 2D6 (higher wins) to assign the Round 1 <strong>First Player Marker</strong>.</li>
+              <li><strong>Start in reserves.</strong> Unless a setup rule says otherwise, leave the squads off the table before Round 1. Roll off for the First Player Marker.</li>
             </ul>
           </div>
 
@@ -611,7 +555,7 @@
       if (tab === 'phases') {
         return `
           <div class="guide-step">
-            <h4>🔁 The 4-Phase Round Loop (Every Single Round Follows This Exact Order)</h4>
+            <h4>The four phases of a round</h4>
             <div class="htp-phase-flow">
               <div class="htp-pf-step"><strong>Start of Round</strong><span>All on-board units gain <code>STATIONARY</code> · Supply Pool grows!</span></div>
               <div class="htp-pf-arrow">→</div>
@@ -624,7 +568,7 @@
               <div class="htp-pf-step"><strong>Phase 4: Scoring</strong><span>Sticky Markers → VP → Refresh → Underdog 1st Player</span></div>
             </div>
             <div class="htp-callout-tip" style="margin-top:10px;">
-              ⭐ <strong>The "First-to-Pass" Rule (Part 8.2.1):</strong> In Phase 1 and Phase 2, you and your opponent take turns activating <strong>1 unit at a time</strong>. The moment you have no units left to activate (or choose to stop early), you <strong>Pass</strong>. <strong>Whoever Passes FIRST immediately steals the First Player Marker for the next Phase!</strong>
+              <strong>Passing.</strong> In Movement and Assault, alternate activating one unit at a time. The first player to pass takes initiative for the next phase. The other player can finish their eligible activations.
             </div>
           </div>
 
@@ -652,7 +596,7 @@
             <p class="muted" style="margin-top:0;font-size:12.5px;">Charging is how melee units sprint across the battlefield and slam into close combat:</p>
             <div class="htp-diff-grid">
               <div><strong>📏 Charge Formula:</strong> <code>Unit Speed + 1D6 + 1" Engagement Range</code> (no Line of Sight needed!). If total reach ≥ distance, you slam into melee!</div>
-              <div><strong>⚡ Special Chargers:</strong> <strong>Zealots</strong> (<em>Charge</em>) &amp; <strong>Zerglings</strong> (<em>Metabolic Boost</em>) roll <strong>2D6 keep highest</strong>; <strong>Kerrigan Swarm Raptors</strong> (<em>Leap</em>) add <strong>+2"</strong>!</div>
+              <div><strong>Special charge rules.</strong> Some abilities change the roll. For example, Zerglings can spend Biomass on Metabolic Boost to roll two dice and keep the higher result.</div>
               <div><strong>💥 IMPACT (X) Y+ Bonus:</strong> Immediately on a successful Charge, roll X dice per model hitting on Y+ for instant DMG-1 hits <em>before</em> regular melee attacks!</div>
               <div><strong>🚫 Who Cannot Charge:</strong> <strong>FLYING</strong> units (Part 11), deployed <strong>SIEGE MODE</strong> tanks (Speed 0"), and <strong>Immobile</strong> structures (<code>-</code> Speed) can never Charge.</div>
             </div>
@@ -662,7 +606,7 @@
             <h4>Phase 3 — Combat &amp; Phase 4 — Scoring &amp; Cleanup</h4>
             <ul class="guide-list">
               <li><strong>⚔️ Phase 3 (Combat — Mandatory!):</strong> Alternate activating every Engaged Ground Unit. First, you may <strong>Close Ranks</strong> up to 3" closer. Then models in the <strong>Fighting Rank</strong> (within 1" of an enemy) + <strong>Supporting Rank</strong> (base-to-base with a friendly Fighting Rank model) attack with Combat weapons!</li>
-              <li><strong>🏆 Phase 4 (Scoring &amp; Cleanup):</strong> For each of the 5 Mission Markers, compare Total Current Supply of models within <strong>3"</strong>. Control is <strong>Sticky</strong> (ties never flip!). Score VP → resolve End-of-Round effects → flip Exhausted cards Ready → <strong>the player with FEWER VP takes the First Player Marker</strong> for next Round (tie = 2D6 Roll-Off)!</li>
+              <li><strong>Scoring and cleanup.</strong> Compare the current Supply of contesting units at each mission marker. To contest, a unit must be in coherency with an eligible model within 3 inches, on the same elevation, and with line of sight. A tie preserves existing control. A ground unit at 0 Supply can control an unopposed marker. Score using the mission card, refresh cards, then give next-round initiative to the player with fewer points. Roll off if tied.</li>
             </ul>
           </div>
         `;
@@ -939,7 +883,7 @@
           <div class="htp-checklist">
             ${[
               ['chk1', 'Build a 1,000-Mineral Skirmish list (or load a Starter List in Army Builder) & print your Datacards!'],
-              ['chk2', 'Set up a 36"×36" table, place 5 Mission Markers, and put 4–6 balanced terrain pieces (at least 3" apart).'],
+              ['chk2', 'Use the Deployment Card for table size, entry edges, and marker positions. Agree on terrain before deploying.'],
               ['chk3', 'Keep ALL units OFF the table in Reserves; roll 2D6 to decide Round 1 First Player.'],
               ['chk4', 'Open Scoreboard & Live on your phone/tablet to track Phases, Available Supply, Sticky Markers & VP.'],
               ['chk5', 'Play alternating activations: remember First-to-Pass steals initiative, and Surge skips Armour on matching tags!'],
@@ -971,7 +915,25 @@
     }
 
     function bindHandlers(activeTab) {
-      bodyEl.querySelectorAll('[data-gd-tab]').forEach((b) => b.addEventListener('click', () => render(b.dataset.gdTab)));
+      bodyEl.querySelectorAll('[data-gd-tab]').forEach((b) => b.addEventListener('click', () => {
+        const srcIsTab = b.getAttribute('role') === 'tab';
+        render(b.dataset.gdTab);
+        bodyEl.querySelector(srcIsTab ? `.htp-tab-btn[data-gd-tab="${b.dataset.gdTab}"]` : '#guideChapter')?.focus({ preventScroll: true });
+      }));
+      const chapterSelect = bodyEl.querySelector('#guideChapterSelect');
+      chapterSelect?.addEventListener('change', () => {
+        render(chapterSelect.value);
+        bodyEl.querySelector('#guideChapterSelect')?.focus({ preventScroll: true });
+      });
+      bodyEl.querySelector('.htp-tab-bar')?.addEventListener('keydown', (event) => {
+        const index = TABS.findIndex((tab) => tab.id === activeTab);
+        const offsets = { ArrowLeft: -1, ArrowRight: 1 };
+        if (!Object.hasOwn(offsets, event.key)) return;
+        event.preventDefault();
+        const tab = TABS[(index + offsets[event.key] + TABS.length) % TABS.length];
+        render(tab.id);
+        bodyEl.querySelector(`.htp-tab-btn[data-gd-tab="${tab.id}"]`)?.focus({ preventScroll: true });
+      });
 
       const startTour = bodyEl.querySelector('#btnStartLiveTour');
       if (startTour) startTour.addEventListener('click', () => { if (cb.onStartTour) cb.onStartTour(); });
@@ -987,64 +949,15 @@
       const donePlay = bodyEl.querySelector('#btnHtpDonePlay');
       if (donePlay) donePlay.addEventListener('click', () => { if (cb.onClose) cb.onClose(); });
 
-      // Practice step buttons
-      const depGround = bodyEl.querySelector('#btnPracDeployGround');
-      const depHigh = bodyEl.querySelector('#btnPracDeployHigh');
-      const doDeploy = (hg) => {
-        pState.tookHighGround = hg;
-        pState.supplyAvail = 5;
-        pState.step = 1;
-        if (root.SCTMG_SFX && root.SCTMG_SFX.playWarpIn) root.SCTMG_SFX.playWarpIn();
-        render('practice');
+      const setPracticeStep = (step) => {
+        practiceStep = step;
+        render('practice', true);
+        bodyEl.querySelector('#practiceHeading')?.focus({ preventScroll: true });
       };
-      if (depGround) depGround.addEventListener('click', () => doDeploy(false));
-      if (depHigh) depHigh.addEventListener('click', () => doDeploy(true));
-
-      const pNext = bodyEl.querySelector('#btnPracNext');
-      if (pNext) pNext.addEventListener('click', () => {
-        if (pState.step === 1) {
-          pState.step = 2;
-        } else if (pState.step === 2) {
-          pState.hitRolls = Array.from({ length: 12 }, () => Math.floor(Math.random() * 6) + 1);
-          pState.hits = pState.hitRolls.filter((r) => r >= 3).length;
-          if (pState.hits < 5) { pState.hitRolls[0] = 6; pState.hitRolls[1] = 5; pState.hitRolls[2] = 4; pState.hitRolls[3] = 3; pState.hitRolls[4] = 5; pState.hits = pState.hitRolls.filter((r) => r >= 3).length; }
-          pState.surgeRoll = Math.floor(Math.random() * 3) + 1;
-          pState.step = 3;
-          if (root.SCTMG_SFX) {
-            if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('gauss_burst', 'Terran', 'assault');
-            else root.SCTMG_SFX.playDiceRoll();
-          }
-        } else if (pState.step === 3) {
-          const bypass = Math.min(pState.hits, pState.surgeRoll);
-          const armPool = Math.max(0, pState.hits - bypass);
-          pState.armRolls = Array.from({ length: armPool }, () => Math.floor(Math.random() * 6) + 1);
-          const armFails = pState.armRolls.filter((r) => r < 6).length;
-          pState.kills = Math.min(11, Math.max(5, bypass + armFails));
-          pState.step = 4;
-          if (root.SCTMG_SFX) root.SCTMG_SFX.playSurge();
-        } else if (pState.step === 4) {
-          pState.chargeDie = Math.floor(Math.random() * 6) + 1;
-          pState.impactHits = Math.max(1, Math.floor(Math.random() * 2) + 1);
-          pState.step = 5;
-          if (root.SCTMG_SFX && root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('impact_charge', 'Zerg', 'impact');
-        } else if (pState.step === 5) {
-          pState.claimed = true;
-          pState.step = 6;
-          if (root.SCTMG_SFX) root.SCTMG_SFX.playVictory();
-        }
-        render('practice');
-      });
-
-      const pRestart = bodyEl.querySelector('#btnPracRestart');
-      if (pRestart) pRestart.addEventListener('click', () => {
-        pState = { step: 0, supplyAvail: 6, tookHighGround: false, hitRolls: [], hits: 0, surgeRoll: 0, armRolls: [], kills: 0, chargeDie: 0, impactHits: 0, claimed: false };
-        render('practice');
-      });
-
-      const pArena = bodyEl.querySelector('#btnPracFinishArena');
-      if (pArena) pArena.addEventListener('click', () => {
-        if (cb.onLaunchDuel) cb.onLaunchDuel('marine', 'zergling', 'duel', 10);
-      });
+      bodyEl.querySelector('#btnPracNext')?.addEventListener('click', () => setPracticeStep(practiceStep + 1));
+      bodyEl.querySelector('#btnPracBack')?.addEventListener('click', () => setPracticeStep(practiceStep - 1));
+      bodyEl.querySelector('#btnPracRestart')?.addEventListener('click', () => setPracticeStep(0));
+      bodyEl.querySelector('#btnPracFinishArena')?.addEventListener('click', () => cb.onLaunchDuel?.('marine', 'zergling', 'shooting', 10));
 
       // Surge Sandbox buttons
       const dLight = bodyEl.querySelector('#btnDemoLight');

@@ -17,9 +17,12 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
 - **🎮 HD-2D Koprulu Battlefield Arena (`ui/arena.js`, `assets/sprites/*.png`)**
   - **61 transparent 256px sprites** cover all **59 bundled units**, the deployed Siege Tank, and the Winged Speedling. The visual roster pairs each portrait with its full unit name, and the app caches the bundled art for offline play.
   - The interactive Base Size and Magnet Guide covers `25mm`–`150mm` round bases and the `40×100mm` oval.
+  - Official card sheets and model references are linked from the roster. Use **Add art** on a unit card to upload a miniature photo or transparent sprite for that unit throughout the app. Custom images stay on the device and are included in JSON profile backups.
+  - **Share & Backup** builds a repeatable Arena link with squad sizes, combat settings, rule overrides, data versions, and the dice seed. Open the link on the same versions to reproduce the battle and main Arena odds. **Roll a Battle** starts a new seed, and **Replay** reuses the current roll.
   - **12 Weapon & Ability-Matched Animations & Procedural SFX** + **🎙️ Race Voice Announcer** (Adjutant / Overmind / Executor sci-fi comms DSP, System Voice Picker, plus local browser IndexedDB **Custom StarCraft Audio Pack Importer & 1-Click Live Capture**).
-- **🧭 Beginner Academy (9 Chapters) & 🎓 10-Question Tabletop Judge Quiz (`ui/how-to-play.js`)**:
-  - Complete plain-English walkthrough with interactive 7-step Playable 1st Turn, SVG Tabletop & 2D LoS diagrams, 18 essential keywords, 8 rookie mistakes, Race Picker, 60-second Guided Spotlight Tour, and a **10-Question Official Tabletop Judge Quiz** with instant rulebook citations and Rank Badges.
+- **Learn to play (`ui/how-to-play.js`)**
+  - Follow a seven-step worked round from deployment through scoring, then try the Marine rifle attack in the Arena. Setup, dice, terrain, the rules quiz, and the official rulebook are available from the guide.
+- **Table View** combines the active matchup, unit search, official references, and the physical-roll helper in a compact layout for playing on a phone.
 - **🛡️ Command Center Army Builder, Hobby Studio & Tournament Packet (`ui/army-builder.js`)**:
   - Legal Minerals / 10% Vespene Gas / 5-Slot mustering, Official Starter Lists, **Army List Doctor**, **⚖️ Side-by-Side Army List A/B Tester**, **Smart Upgrade Optimizer**, **12-Threat Tournament Matchup Heat Matrix**, **3-Unit Side-by-Side Comparator**, **💼 Collection Value & "Pile of Shame" Hobby Portfolio + Citadel/Vallejo/Army Painter Shopping List**, **`5×2mm` Magnet Calculator**, and **🏆 1-Click Complete Tournament Player Packet** (Official Cover Sheet + QR Seed + Unit Datacards + 28 Cut-Out Tokens + 1-Page Pocket Cheat Sheet).
 - **💰 Live Model Prices, Next-Buy Roadmap, Cart Splitter & Target-Price Alerts from `thrifthammer.com` (`data/sc-prices-thrifthammer.js`)**:

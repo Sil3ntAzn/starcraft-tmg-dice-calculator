@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=5.3.3" />
+  <link rel="stylesheet" href="styles.css?v=5.4.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -51,6 +51,7 @@
           <button type="button" class="app-view-tab active" data-app-view="arena" role="tab" aria-selected="true">
             ⚔️ Dice Arena
           </button>
+          <button type="button" class="app-view-tab" data-app-view="table" role="tab" aria-selected="false">Table View</button>
           <button type="button" class="app-view-tab" data-app-view="army" role="tab" aria-selected="false">
             <span>🛡️ Army Builder &amp; Prices</span>
             <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span>
@@ -103,13 +104,13 @@
         <div class="top-actions">
           <label class="dist-slider" title="How far apart the two units are on the table (checks Weapon Range, Burst Fire &amp; Long Range)">
             Dist: <strong id="lblCombatDist">10"</strong>
-            <input type="range" id="rngCombatDist" min="1" max="24" value="10" />
+            <input type="range" id="rngCombatDist" min="1" max="24" step="0.1" value="10" />
           </label>
           <div class="view-mode-switcher" title="Beginner hides advanced wargaming clutter; Pro / Full shows every modifier &amp; math tab">
             <button type="button" class="vm-btn active" data-ui-mode="beginner">🌱 Beginner</button>
             <button type="button" class="vm-btn" data-ui-mode="full">⚙️ Pro / Full</button>
           </div>
-          <button type="button" id="btnRollDice" class="btn btn-primary btn-cta-glow">▶ Watch Battle</button>
+          <button type="button" id="btnRollDice" class="btn btn-primary btn-cta-glow">▶ Roll a Battle</button>
           <button type="button" id="btnSwapUnits" class="btn" title="Swap Unit A and Unit B">⇄ Swap</button>
         </div>
       </div>
@@ -117,6 +118,7 @@
 
     <!-- ==================== WORKSPACE 1: HD-2D DICE ARENA ==================== -->
     <div id="arenaWorkspace" class="workspace-pane active">
+      <p id="matchupVersionNotice" class="matchup-notice" role="status" hidden></p>
       <section id="welcomeQuickStart" class="welcome-strip" hidden></section>
       <section class="card arena-card">
         <div class="arena-topbar">
@@ -233,6 +235,17 @@
     </div>
 
     <!-- ==================== WORKSPACE 2: ARMY BUILDER & THRIFTHAMMER PRICES ==================== -->
+    <div id="tableWorkspace" class="workspace-pane">
+      <section class="card" aria-labelledby="tableViewTitle">
+        <div class="card-head">
+          <h2 id="tableViewTitle" class="card-title">Table View</h2>
+          <button type="button" class="btn btn-sm" id="btnTableHowTo">How to play</button>
+        </div>
+        <div class="card-body" id="tableMatchup"></div>
+      </section>
+      <div id="tableRollHost"></div>
+    </div>
+
     <div id="armyWorkspace" class="workspace-pane">
       <div id="armyBuilderRoot"></div>
     </div>
@@ -251,6 +264,7 @@
   <!-- MOBILE PHONE BOTTOM NAVIGATION BAR (Shown automatically on phones <= 720px!) -->
   <nav class="mobile-bottom-nav no-print" aria-label="Mobile Navigation">
     <button type="button" class="mob-nav-btn active" data-app-view="arena"><span>⚔️</span><small>Arena</small></button>
+    <button type="button" class="mob-nav-btn" data-app-view="table"><span>🎲</span><small>Table</small></button>
     <button type="button" class="mob-nav-btn" data-app-view="army"><span>🛡️</span><small>Army &amp; $</small></button>
     <button type="button" class="mob-nav-btn" data-app-view="map"><span>🗺️</span><small>Maps</small></button>
     <button type="button" class="mob-nav-btn" data-app-view="scoreboard"><span>🏆</span><small>Live</small></button>
@@ -287,10 +301,10 @@
     </div>
   </div>
 
-  <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
     <div class="modal-panel modal-xl">
       <div class="modal-header">
-        <h3>🧭 StarCraft TMG Beginner Academy — Complete How-to-Play Guide</h3>
+        <h3 id="guideModalTitle">How to play StarCraft TMG</h3>
         <button type="button" class="btn btn-sm" data-close-modal="guideModal">✕ Close</button>
       </div>
       <div class="modal-body" id="guideModalBody"></div>
@@ -392,22 +406,24 @@
   <script src="data/sc-missions-maps.js?v=3.4.2"></script>
   <script src="data/sc-community.js?v=2.0.0"></script>
   <script src="data/sc-prices-thrifthammer.js?v=3.0.0"></script>
-  <script src="data/sc-unit-models.js?v=5.3.3"></script>
-  <script src="engine/sc-dice-engine.js?v=5.3.2"></script>
+  <script src="data/sc-unit-models.js?v=5.4.0"></script>
+  <script src="data/sc-unit-references.js?v=5.4.0"></script>
+  <script src="engine/sc-dice-engine.js?v=5.4.0"></script>
   <script src="ui/live-feed.js?v=3.4.2"></script>
   <script src="ui/sfx.js?v=3.1.0"></script>
   <script src="ui/qr.js?v=4.0.5"></script>
-  <script src="ui/arena.js?v=5.3.3"></script>
+  <script src="ui/arena.js?v=5.4.0"></script>
   <script src="ui/army-builder.js?v=4.0.2"></script>
-  <script src="ui/tactical-map.js?v=5.3.3"></script>
-  <script src="ui/skirmish-sandbox.js?v=5.3.3"></script>
-  <script src="ui/fast-roller.js?v=4.0.2"></script>
+  <script src="ui/tactical-map.js?v=5.4.0"></script>
+  <script src="ui/skirmish-sandbox.js?v=5.4.0"></script>
+  <script src="ui/fast-roller.js?v=5.4.0"></script>
   <script src="ui/live-sync.js?v=4.0.5"></script>
   <script src="ui/tournament.js?v=4.0.5"></script>
   <script src="ui/scoreboard.js?v=5.3.2"></script>
-  <script src="ui/how-to-play.js?v=5.1.0"></script>
+  <script src="ui/how-to-play.js?v=5.4.0"></script>
   <script src="ui/balance-lab.js?v=5.1.0"></script>
   <script src="ui/command-hub.js?v=5.0.1"></script>
-  <script src="ui/app.js?v=5.3.3"></script>
+  <script src="ui/matchup-share.js?v=5.4.0"></script>
+  <script src="ui/app.js?v=5.4.0"></script>
 </body>
 </html>

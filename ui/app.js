@@ -11,6 +11,9 @@
   const COLORBLIND_KEY = 'sctmg_colorblind_v1';
   const WELCOME_KEY = 'sctmg_welcome_dismissed_v1';
   const SAVED_MATCHUPS_KEY = 'sctmg_saved_matchups_v1';
+  const SHARE = root.SCTMG_MATCHUP_SHARE;
+  const LIVE_APP_URL = 'https://sil3ntazn.github.io/starcraft-tmg-dice-calculator/';
+  const APP_VIEWS = ['arena', 'army', 'map', 'scoreboard', 'overlay', 'table'];
 
   const QUICK_DUELS = [
     { label: '🛡️ Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
@@ -29,6 +32,7 @@
     firstStrike: 'A',
     distance: 10,
     templateHits: 3,
+    rollSeed: SHARE?.newSeed() ?? 0,
     deckTab: 'd6',
     chartMetric: 'slain',
     liveWatch: false,
@@ -53,6 +57,10 @@
   let lastSim = null;
   let lastDuel = null;
   let lastWinRate = null;
+  let sharedMatchup = null;
+  let invalidMatchupLink = false;
+  let guideTrigger = null;
+  const portraitUploads = new Map();
   let toastTimer = null;
 
   function esc(s) {
@@ -75,6 +83,12 @@
   function findUnit(id) {
     const units = getUnits();
     return units.find((u) => u.id === id) || units.find((u) => u.name.toLowerCase() === String(id || '').toLowerCase()) || units[0];
+  }
+
+  function renderUnitReferences(unit) {
+    const refs = root.SCTMG_UNIT_REFERENCES?.getUnitReferences(unit) || [];
+    return `<div class="unit-reference-links">${refs.map(({ label, url }) =>
+      `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${label} for ${unit.name}`)}">${esc(label)}</a>`).join('')}</div>`;
   }
 
   function getUnitModelsForOpts(unit, opts) {
@@ -123,6 +137,7 @@
       }
     } catch { /* ignore */ }
     try {
+      root.SCTMG_MODELS?.setCustomPortraits(appState.customPhotos);
       const ov = localStorage.getItem(OVERRIDES_KEY);
       if (ov) {
         const parsedOv = JSON.parse(ov);
@@ -150,10 +165,22 @@
       }
     } catch { /* ignore */ }
 
-    // Check URL params (?a=marine&b=zergling&mode=duel&v=arena) with strict validation
     const VALID_MODES = ['duel', 'shooting', 'fighting', 'shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
     const PRO_ONLY_MODES = ['shoot-duel', 'melee-duel', 'both', 'shoot-wipe'];
     const params = new URLSearchParams(window.location.search);
+    if (params.has('match')) {
+      const saved = SHARE?.decode(params.get('match'), getUnits(), makeCleanUnitOpts(), root.SCTMG_ENGINE.DEFAULT_OVERRIDES);
+      if (saved) {
+        const { sim, versions, ...inputs } = saved;
+        sharedMatchup = { sim, versions };
+        Object.assign(appState, inputs);
+        if (APP_VIEWS.includes(params.get('v'))) appState.view = params.get('v');
+        if (PRO_ONLY_MODES.includes(appState.combatMode)) appState.uiMode = 'full';
+        return;
+      }
+      invalidMatchupLink = true;
+    }
+    // Older links use individual parameters, and army links carry an army seed.
     const pA = params.get('a');
     const pB = params.get('b');
     const pMode = params.get('mode');
@@ -167,7 +194,7 @@
       appState.combatMode = pMode;
       if (PRO_ONLY_MODES.includes(pMode)) appState.uiMode = 'full';
     }
-    if (params.get('v') && ['arena', 'army', 'map', 'scoreboard', 'overlay'].includes(params.get('v'))) {
+    if (APP_VIEWS.includes(params.get('v'))) {
       appState.view = params.get('v');
     }
     if (params.get('seed') && root.SCTMG_ARMY_BUILDER) {
@@ -224,6 +251,32 @@
     };
   }
 
+  function matchupDataVersions() {
+    return {
+      rules: root.SCTMG_RULES?.RULES_VERSION ?? null,
+      units: root.SCTMG_UNITS?.UNITS_VERSION ?? null,
+      cards: root.SCTMG_CARDS?.CARDS_VERSION ?? null,
+    };
+  }
+
+  function matchupVersionNotice() {
+    if (invalidMatchupLink) return 'This matchup link could not be loaded. Check that you copied the full link and that both units are available.';
+    if (!sharedMatchup) return '';
+    const versions = matchupDataVersions();
+    if (sharedMatchup.sim !== SHARE.SIMULATOR_VERSION
+        || Object.keys(versions).some((kind) => sharedMatchup.versions?.[kind] !== versions[kind])) {
+      return 'This matchup was shared with a different simulator or rules data version. The saved inputs and seed are loaded, but the results may differ.';
+    }
+    return '';
+  }
+
+  function beginNewRoll() {
+    appState.rollSeed = SHARE?.newSeed() ?? 0;
+    sharedMatchup = null;
+    invalidMatchupLink = false;
+    recomputeAndRender(true);
+  }
+
   function syncAttackerRoleUi() {
     if (typeof document === 'undefined') return;
     const bAtk = appState.firstStrike === 'B';
@@ -248,7 +301,7 @@
     }
   }
 
-  function recomputeAndRender(autoPlayDuel) {
+  function recomputeAndRender(autoPlayDuel, { preserveTableInputs = false } = {}) {
     const E = root.SCTMG_ENGINE;
     if (!E) return;
     const uA = findUnit(appState.unitAId);
@@ -263,12 +316,14 @@
     syncAttackerRoleUi();
 
     const simMode = effectiveSimMode();
+    const rollSeed = appState.rollSeed;
     lastSim = E.runMonteCarlo(atkUnit, defUnit, simMode, {
       attackerOpts: atkOpts,
       defenderOpts: defOpts,
       distance: appState.distance,
       templateHits: appState.templateHits,
       overrides: appState.overrides,
+      random: SHARE?.createRandom(rollSeed ^ 0x51c08a43),
     }, 8000);
 
     lastDuel = E.runFullDuel(uA, uB, appState.combatMode, {
@@ -278,6 +333,7 @@
       distance: appState.distance,
       templateHits: appState.templateHits,
       overrides: appState.overrides,
+      random: SHARE?.createRandom(rollSeed),
     });
 
     const isSymmetricDuel = ['duel', 'shoot-duel', 'melee-duel'].includes(appState.combatMode);
@@ -289,12 +345,12 @@
           distance: appState.distance,
           templateHits: appState.templateHits,
           overrides: appState.overrides,
+          random: SHARE?.createRandom(rollSeed ^ 0xf343027b),
         }, 600)
       : null;
 
     if (root.SCTMG_ARENA) {
       root.SCTMG_ARENA.setDistance(appState.distance);
-      root.SCTMG_ARENA.setCustomPhotos(appState.customPhotos);
       root.SCTMG_ARENA.loadDuel(uA, uB, lastDuel, aO, bO, autoPlayDuel);
       root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
       root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
@@ -315,6 +371,12 @@
     renderUnitCard('B', uB, bO, document.getElementById('defenderPanel'));
     renderActiveDeck(atkUnit, defUnit, atkOpts, defOpts);
     updateCatalogHeader();
+    const notice = document.getElementById('matchupVersionNotice');
+    if (notice) {
+      notice.textContent = matchupVersionNotice();
+      notice.hidden = !notice.textContent;
+    }
+    if (appState.view === 'table' && !preserveTableInputs) renderTableMatchup();
   }
 
   function setUiMode(mode, silent) {
@@ -349,29 +411,21 @@
     el.innerHTML = `
       <div class="welcome-strip-inner">
         <div class="welcome-copy">
-          <div class="welcome-title"><span class="adjutant-tag">📡 ADJUTANT BRIEFING</span> <strong>New to StarCraft: Tabletop Miniatures Game?</strong> Start in 3 easy steps:</div>
-          <div class="welcome-steps-row">
-            <span class="w-step"><b>1</b> Pick 2 units below (or tap a Quick Matchup)</span>
-            <span class="w-arrow">→</span>
-            <span class="w-step"><b>2</b> Tap <strong>▶ Watch Battle</strong> for live animations &amp; plain-English dice</span>
-            <span class="w-arrow">→</span>
-            <span class="w-step"><b>3</b> Open <strong>🛡️ Army Builder</strong> for starter lists &amp; real US box prices</span>
-          </div>
+          <div class="welcome-title"><strong>New to StarCraft TMG?</strong></div>
+          <p class="welcome-intro">Practice the four phases of a tabletop round, or watch one attack to learn what the dice mean.</p>
         </div>
         <div class="welcome-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="btnWelcomePlayDemo">▶ Watch Demo Battle</button>
-          <button type="button" class="btn btn-sm" id="btnWelcomePractice">🎮 Play 1st Turn</button>
-          <button type="button" class="btn btn-sm" id="btnWelcomeHowTo">🧭 How to Play</button>
-          <button type="button" class="btn btn-sm" id="btnWelcomePickRace">🚀 Which Race?</button>
-          <button type="button" class="btn btn-sm" id="btnWelcomeTour">🎯 60s Tour</button>
-          <button type="button" class="btn btn-xs" id="btnWelcomeDismiss" title="Hide this welcome bar (you can always open How to Play at the top)">✕ Hide</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btnWelcomePractice">Practice a round</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomePlayDemo">Watch one attack</button>
+          <button type="button" class="btn btn-sm" id="btnWelcomeHowTo">How to play</button>
+          <button type="button" class="btn btn-xs" id="btnWelcomeDismiss">Hide</button>
         </div>
       </div>
     `;
     el.querySelector('#btnWelcomePlayDemo').addEventListener('click', () => {
       appState.unitAId = 'marine';
       appState.unitBId = 'zergling';
-      appState.combatMode = 'duel';
+      appState.combatMode = 'shooting';
       appState.firstStrike = 'A';
       appState.distance = 10;
       appState.aOpts = makeCleanUnitOpts();
@@ -380,14 +434,12 @@
       const lbl = document.getElementById('lblCombatDist');
       if (sl) sl.value = '10';
       if (lbl) lbl.textContent = '10"';
-      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'duel'));
-      recomputeAndRender(true);
-      toast('🎬 Playing Marines vs Zerglings — watch the plain-English dice narration below the arena!');
+      document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'shooting'));
+      beginNewRoll();
+      toast('Watch the Marine rifle attack and follow the dice below the arena.');
     });
     el.querySelector('#btnWelcomePractice').addEventListener('click', () => openNewcomerModal('practice'));
     el.querySelector('#btnWelcomeHowTo').addEventListener('click', () => openNewcomerModal('overview'));
-    el.querySelector('#btnWelcomePickRace').addEventListener('click', () => openNewcomerModal('races'));
-    el.querySelector('#btnWelcomeTour').addEventListener('click', () => { tourIdx = 0; renderTourStep(); });
     el.querySelector('#btnWelcomeDismiss').addEventListener('click', () => {
       appState.welcomeDismissed = true;
       try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* ignore */ }
@@ -641,12 +693,14 @@
             <span>💎 <strong>${curMin}</strong> Min</span>
             <span>📦 <strong>${curSup}</strong> Sup</span>
             ${((appState.firstStrike === 'B') ? isA : !isA) ? `<button type="button" class="btn btn-xs" data-open-counters="1" title="Rank the best Terran, Zerg &amp; Protoss counters against ${esc(unit.name)}!">🎯 Counters</button>` : ''}
-            <label class="btn btn-xs photo-upload-lbl" title="Upload photo of your own painted miniature to show in the HD-2D Arena!">
-              📸 Photo <input type="file" accept="image/*" data-side-photo="${side}" hidden />
-            </label>
+            <button type="button" class="btn btn-xs" data-open-portrait title="Use your own miniature photo or transparent sprite throughout the app">${Object.hasOwn(appState.customPhotos, unit.id) ? 'Change art' : 'Add art'}</button>
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" data-side-photo="${esc(unit.id)}" hidden />
+            ${Object.hasOwn(appState.customPhotos, unit.id) ? `<button type="button" class="btn btn-xs" data-reset-portrait="${esc(unit.id)}">Use default art</button>` : ''}
           </div>
         </div>
       </div>
+
+      ${renderUnitReferences(unit)}
 
       ${pr ? `
         <div class="unit-price-strip">
@@ -874,6 +928,48 @@
     recomputeAndRender(false);
   }
 
+  async function preparePortrait(file) {
+    if (file.size > 20 * 1024 * 1024 || (file.type && !/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(file.type))) {
+      throw new Error('Choose a PNG, JPG, WebP, AVIF, or GIF image under 20 MB.');
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      const longest = Math.max(image.naturalWidth, image.naturalHeight);
+      for (const max of [384, 256, 192, 128, 96, 64]) {
+        const scale = Math.min(1, max / longest);
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        const portrait = canvas.toDataURL('image/webp', 0.82);
+        if (portrait.length <= 32000) return portrait;
+      }
+      throw new Error('The browser could not resize this image. Try a smaller file.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function savePortrait(id, data) {
+    const photos = { ...appState.customPhotos };
+    if (data) photos[id] = data;
+    else delete photos[id];
+    try {
+      localStorage.setItem(PHOTOS_KEY, JSON.stringify(photos));
+    } catch {
+      toast('Browser storage is full or unavailable. Your previous artwork is still saved.');
+      return false;
+    }
+    appState.customPhotos = photos;
+    root.SCTMG_ARENA?.setCustomPhotos(photos);
+    root.SCTMG_ARMY_BUILDER?.render();
+    recomputeAndRender(false);
+    return true;
+  }
+
   function bindUnitCardEvents(host) {
     host.querySelectorAll('[data-side-unit]').forEach((sel) => sel.addEventListener('change', () => {
       selectUnitForSide(sel.dataset.sideUnit, sel.value);
@@ -949,28 +1045,32 @@
       o[key] = Number(el.value) || 0;
       recomputeAndRender(false);
     }));
-    host.querySelectorAll('[data-side-photo]').forEach((inp) => inp.addEventListener('change', () => {
+    host.querySelector('[data-open-portrait]')?.addEventListener('click', () => {
+      host.querySelector('[data-side-photo]')?.click();
+    });
+    host.querySelectorAll('[data-reset-portrait]').forEach((btn) => btn.addEventListener('click', () => {
+      const id = btn.dataset.resetPortrait;
+      portraitUploads.delete(id);
+      if (savePortrait(id, null)) toast(`Default art restored for ${findUnit(id).name}.`);
+    }));
+    host.querySelectorAll('[data-side-photo]').forEach((inp) => inp.addEventListener('change', async () => {
       const file = inp.files && inp.files[0];
       if (!file) return;
-      const side = inp.dataset.sidePhoto;
-      const u = findUnit(side === 'A' ? appState.unitAId : appState.unitBId);
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const c = document.createElement('canvas');
-          c.width = 128; c.height = 128;
-          const cx = c.getContext('2d');
-          const s = Math.min(img.width, img.height);
-          cx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
-          appState.customPhotos[u.id] = c.toDataURL('image/jpeg', 0.82);
-          try { localStorage.setItem(PHOTOS_KEY, JSON.stringify(appState.customPhotos)); } catch { /* ignore */ }
-          recomputeAndRender(false);
-          toast(`📸 Saved painted miniature photo for ${u.name}!`);
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
+      const id = inp.dataset.sidePhoto;
+      const upload = Symbol();
+      portraitUploads.set(id, upload);
+      inp.value = '';
+      try {
+        const data = await preparePortrait(file);
+        if (portraitUploads.get(id) !== upload) return;
+        if (savePortrait(id, data)) toast(`Custom art saved on this device for ${findUnit(id).name}.`);
+      } catch (error) {
+        if (portraitUploads.get(id) === upload) {
+          toast(error instanceof DOMException ? 'This image could not be opened.' : error.message);
+        }
+      } finally {
+        if (portraitUploads.get(id) === upload) portraitUploads.delete(id);
+      }
     }));
     host.querySelectorAll('[data-open-retailers]').forEach((btn) => btn.addEventListener('click', () => {
       openRetailerModal(btn.dataset.openRetailers);
@@ -1467,9 +1567,14 @@
     const el = document.getElementById(id);
     if (!el || !el.classList.contains('open')) return;
     el.classList.remove('open');
+    if (id === 'guideModal') {
+      if (guideTrigger?.isConnected) guideTrigger.focus();
+      guideTrigger = null;
+    }
     if (id === 'unitPickerModal' && unitPickerTrigger) {
-      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger
-        : document.querySelector(`.unit-selector-row [data-open-picker="${unitPickerTrigger.dataset.openPicker}"]`);
+      const { openPicker, tablePick } = unitPickerTrigger.dataset;
+      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger : document.querySelector(tablePick
+        ? `[data-table-pick="${tablePick}"]` : `.unit-selector-row [data-open-picker="${openPicker}"]`);
       trigger?.focus();
       unitPickerTrigger = null;
     }
@@ -1664,19 +1769,29 @@
   }
 
   function openShareModal(customTitle, customUrl, seedCode) {
-    const shareUrl = customUrl || `${window.location.origin}${window.location.pathname}?v=${appState.view}&a=${encodeURIComponent(appState.unitAId)}&b=${encodeURIComponent(appState.unitBId)}&mode=${encodeURIComponent(appState.combatMode)}&dist=${appState.distance}${appState.firstStrike === 'B' ? '&atk=B' : ''}`;
+    const versions = matchupDataVersions();
+    const link = new URL(window.location.protocol === 'file:' ? LIVE_APP_URL : window.location.href);
+    link.search = '';
+    link.hash = '';
+    if (!customUrl) {
+      link.searchParams.set('v', appState.view);
+      link.searchParams.set('match', SHARE.encode(appState, makeCleanUnitOpts(), root.SCTMG_ENGINE.DEFAULT_OVERRIDES, versions));
+    }
+    const shareUrl = customUrl || link.href;
     const prof = summarizeProfileStore();
     document.getElementById('shareModalTitle').textContent = customTitle || '📱 Tabletop QR Share & Full Profile Transfer';
     const qrTooLong = Boolean(root.SCTMG_QR && root.SCTMG_QR.exceedsCapacity && root.SCTMG_QR.exceedsCapacity(shareUrl));
     const qrHtml = qrTooLong
-      ? `<div class="muted" style="width:190px;padding:12px;text-align:center;font-size:12px;line-height:1.45;">⚠️ Link exceeds ${root.SCTMG_QR.MAX_BYTES}-byte offline QR limit.<br/><br/>Use <strong>📋 Copy Link</strong> or <strong>🔑 Copy Army Seed</strong> instead!</div>`
+      ? `<div class="muted" style="width:190px;padding:12px;text-align:center;font-size:12px;line-height:1.45;">This link is too long for a QR code. Use <strong>Copy Link</strong>${seedCode ? ' or <strong>Copy Army Seed</strong>' : ''}.</div>`
       : (root.SCTMG_QR ? root.SCTMG_QR.renderSvg(shareUrl, 190) : '');
     document.getElementById('shareModalBody').innerHTML = `
       <div class="share-qr-layout">
         <div class="qr-card">${qrHtml}</div>
         <div class="share-info">
-          <label class="field-lbl">Live Shareable URL (Works on Phone &amp; Desktop)</label>
+          <label class="field-lbl" for="shareUrlBox">${customUrl ? 'Shareable URL' : 'Repeatable matchup link'}</label>
           <input type="text" id="shareUrlBox" class="input-full" readonly value="${esc(shareUrl)}" />
+          ${customUrl ? '' : `<p class="muted">Restores squad sizes, upgrades, field conditions, rule overrides, and the dice seed. The same versions reproduce the battle rolls and main Arena odds.</p>
+            <p class="share-match-meta">Seed <b>${appState.rollSeed}</b> · Rules v${versions.rules ?? '?'} · Units v${versions.units ?? '?'} · Cards v${versions.cards ?? '?'}</p>`}
           <div class="inline-controls" style="margin-top:8px;">
             <button type="button" id="btnCopyShareUrl" class="btn btn-sm btn-primary">📋 Copy Link</button>
             ${seedCode ? `<button type="button" id="btnCopySeedOnly" class="btn btn-sm">🔑 Copy Army Seed</button>` : ''}
@@ -1704,9 +1819,16 @@
         </div>
       </div>
     `;
-    document.getElementById('btnCopyShareUrl').addEventListener('click', () => {
-      if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
-      toast('🔗 Share link copied!');
+    document.getElementById('btnCopyShareUrl').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast('Share link copied.');
+      } catch {
+        const input = document.getElementById('shareUrlBox');
+        input.focus();
+        input.select();
+        toast('Copy the selected link.');
+      }
     });
     const cs = document.getElementById('btnCopySeedOnly');
     if (cs) cs.addEventListener('click', () => {
@@ -1864,7 +1986,8 @@
         const fac = esc(u.faction.toLowerCase());
         const pr = root.SCTMG_PRICES?.getUnitPrice(u.id, u.small.models);
         return `
-          <button type="button" class="visual-unit-tile faction-border-${fac} ${selected ? 'tile-selected' : ''}" data-pk-pick="${esc(u.id)}" ${selected ? 'aria-current="true"' : ''}>
+          <article class="roster-result ${selected ? 'tile-selected' : ''}">
+          <button type="button" class="visual-unit-tile faction-border-${fac}" data-pk-pick="${esc(u.id)}" ${selected ? 'aria-current="true"' : ''}>
             <span class="vut-sprite-box">${spr ? `<img src="${esc(spr)}" alt="" loading="lazy" decoding="async" />` : '<span class="unit-art-missing">Art pending</span>'}</span>
             <span class="vut-info">
               <span class="vut-name">${esc(u.name)}</span>
@@ -1878,6 +2001,8 @@
               ${pr ? `<span class="vut-price">$${pr.price.toFixed(2)} <span class="muted">(${pr.pctOff}% off)</span></span>` : ''}
             </span>
           </button>
+          ${renderUnitReferences(u)}
+          </article>
         `;
       }).join('') || '<p class="muted">No units match these filters.</p>';
       grid.scrollTop = 0;
@@ -2187,6 +2312,7 @@
 
   function openNewcomerModal(initialTab) {
     const body = document.getElementById('guideModalBody');
+    guideTrigger = document.activeElement;
     const tab = (typeof initialTab === 'string' && initialTab) ? initialTab : 'overview';
     if (root.SCTMG_HOW_TO_PLAY && root.SCTMG_HOW_TO_PLAY.renderInto) {
       root.SCTMG_HOW_TO_PLAY.renderInto(body, tab, {
@@ -2225,15 +2351,20 @@
           if (distInp) distInp.value = String(appState.distance);
           if (distLbl) distLbl.textContent = `${appState.distance}"`;
           switchView('arena');
-          recomputeAndRender(true);
+          document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.mode === appState.combatMode);
+          });
+          beginNewRoll();
         },
       });
     }
     openModal('guideModal');
+    document.querySelector('[data-close-modal="guideModal"]')?.focus();
   }
 
   function switchView(viewName) {
     appState.view = viewName;
+    document.documentElement.dataset.appView = viewName;
     document.querySelectorAll('.app-view-tab, .mob-nav-btn').forEach((b) => {
       const on = b.dataset.appView === viewName;
       b.classList.toggle('active', on);
@@ -2246,6 +2377,72 @@
     if (arenaCmd) arenaCmd.style.display = viewName === 'arena' ? '' : 'none';
     if (viewName === 'arena' && root.SCTMG_ARENA) setTimeout(() => root.SCTMG_ARENA.resize(), 40);
     if (viewName === 'map' && root.SCTMG_TACTICAL_MAP) root.SCTMG_TACTICAL_MAP.render();
+    if (viewName === 'table') {
+      const firstRollerMount = root.SCTMG_FAST_ROLLER?.setTableHost(document.getElementById('tableRollHost'));
+      renderTableMatchup(firstRollerMount);
+    } else {
+      root.SCTMG_FAST_ROLLER?.setTableHost(null);
+    }
+  }
+
+  function renderTableMatchup(loadInitialDefender = false) {
+    const host = document.getElementById('tableMatchup');
+    if (!host) return;
+    const uA = findUnit(appState.unitAId);
+    const uB = findUnit(appState.unitBId);
+    if (!uA || !uB) return;
+    const active = getActiveCombatants(uA, uB, appState.aOpts, appState.bOpts);
+    const loadDefender = () => {
+      root.SCTMG_FAST_ROLLER?.loadPhysicalDefender(active.defUnit, getUnitModelsForOpts(active.defUnit, active.defOpts));
+    };
+    const renderSide = (side, unit, opts) => {
+      const portrait = root.SCTMG_MODELS?.getSpritePath(unit, opts);
+      const models = getUnitModelsForOpts(unit, opts);
+      return `<article class="table-unit">
+        <button type="button" class="table-unit-picker" data-table-pick="${side}" aria-label="Choose ${side === active.atkSide ? 'attacker' : 'defender'}. Current unit: ${esc(unit.name)}">
+          ${portrait ? `<img src="${esc(portrait)}" alt="" />` : '<span class="table-art-missing">Art pending</span>'}
+          <span><small>${side === active.atkSide ? 'Attacker' : 'Defender'}</small>
+          <strong>${esc(unit.name)}</strong><small>${models} ${models === 1 ? 'model' : 'models'} · Armour ${esc(unit.stats.armorRaw)} · ${unit.stats.hp} HP</small></span>
+        </button>
+        ${renderUnitReferences(unit)}
+      </article>`;
+    };
+    const warning = matchupVersionNotice();
+    host.innerHTML = `
+      ${warning ? `<p class="matchup-notice" role="status">${esc(warning)}</p>` : ''}
+      <div class="table-matchup">${renderSide('A', uA, appState.aOpts)}${renderSide('B', uB, appState.bOpts)}</div>
+      <div class="table-actions">
+        <button type="button" class="btn btn-sm" id="btnTableSwap">Swap attacker</button>
+        <label class="table-distance">Distance (in.) <input type="number" min="1" max="24" step="any" inputmode="decimal" value="${appState.distance}" id="tableDistance" class="input-xs" /></label>
+        <button type="button" class="btn btn-sm" id="btnTableShare">Share matchup</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnTableUseDefender">Use ${esc(active.defUnit.name)} in roll helper</button>
+      </div>
+      <p class="muted table-hint">Roll dice at the table, then enter hits and saves below to calculate damage and models lost.</p>
+    `;
+    host.querySelectorAll('[data-table-pick]').forEach((btn) => btn.addEventListener('click', () => {
+      openUnitPickerModal(btn.dataset.tablePick, btn);
+    }));
+    host.querySelector('#btnTableSwap').addEventListener('click', () => {
+      appState.firstStrike = active.defSide;
+      recomputeAndRender(false);
+      host.querySelector('#btnTableSwap')?.focus();
+    });
+    host.querySelector('#btnTableShare').addEventListener('click', () => openShareModal());
+    host.querySelector('#tableDistance').addEventListener('change', (event) => {
+      const value = Number(event.currentTarget.value);
+      appState.distance = value > 0 ? Math.min(24, Math.max(1, Math.round(value * 10) / 10)) : appState.distance;
+      const slider = document.getElementById('rngCombatDist');
+      const label = document.getElementById('lblCombatDist');
+      slider.value = String(appState.distance);
+      label.textContent = `${appState.distance}"`;
+      event.currentTarget.value = String(appState.distance);
+      recomputeAndRender(false, { preserveTableInputs: true });
+    });
+    host.querySelector('#btnTableUseDefender').addEventListener('click', () => {
+      loadDefender();
+      document.getElementById('rrHits')?.focus();
+    });
+    if (loadInitialDefender) loadDefender();
   }
 
   let deferredPwaPrompt = null;
@@ -2743,7 +2940,8 @@
     c.textAlign = 'left';
     c.fillText(`🔗 ${spec.footerUrl}`, 36, 598);
     c.textAlign = 'right';
-    c.fillText('KOPRULU TACTICAL COMMAND · LIVE SYNCED', 1164, 598);
+    const versions = matchupDataVersions();
+    c.fillText(`SEED ${appState.rollSeed} · RULES v${versions.rules ?? '?'} · UNITS v${versions.units ?? '?'}`, 1164, 598);
 
     const safeName = `sctmg-${spec.attacker.id}-vs-${spec.defender.id}.png`.replace(/[^a-z0-9_.-]/gi, '_');
     const triggerDownload = (url) => {
@@ -2869,7 +3067,7 @@
 
     const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
     on('btnRollDice', 'click', () => {
-      recomputeAndRender(true);
+      beginNewRoll();
       const uA = findUnit(appState.unitAId);
       if (uA && root.SCTMG_SFX && root.SCTMG_SFX.isVoiceEnabled && root.SCTMG_SFX.isVoiceEnabled()) {
         root.SCTMG_SFX.speakRaceVoice(uA.faction, 'battle_start', false);
@@ -2980,6 +3178,7 @@
     on('btnBaseGuide', 'click', () => openBaseGuideModal(''));
     on('btnNewcomerTour', 'click', openNewcomerModal);
     on('btnShareApp', 'click', () => openShareModal());
+    on('btnTableHowTo', 'click', () => openNewcomerModal('overview'));
     on('btnColorblindToggle', 'click', () => {
       appState.colorblind = !appState.colorblind;
       document.documentElement.toggleAttribute('data-colorblind', appState.colorblind);
@@ -3045,10 +3244,10 @@
         }
       }
       if (obsOverlayActive || document.querySelector('.modal-backdrop.open')) return;
-      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.target?.closest?.('input, textarea, select, button, a, [contenteditable]')) return;
       if (e.code === 'Space' && appState.view === 'arena') { e.preventDefault(); root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay(); }
       else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep(); }
-      else if (e.key.toLowerCase() === 'r' && appState.view === 'arena') { recomputeAndRender(true); }
+      else if (e.key.toLowerCase() === 'r' && appState.view === 'arena') { beginNewRoll(); }
       else if (e.key.toLowerCase() === 's' && appState.view === 'arena') { document.getElementById('btnReverseFirst').click(); }
     });
   }

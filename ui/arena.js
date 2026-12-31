@@ -101,7 +101,6 @@
   let liveDist = 10;
   let shake = 0;
   let flashAlpha = 0;
-  let photoCache = {};
   const spriteCache = new Map();
   let onStepChange = null;
   let onDistanceChange = null;
@@ -235,13 +234,8 @@
   }
 
   function setCustomPhotos(map) {
-    photoCache = {};
-    for (const [uid, dataUrl] of Object.entries(map || {})) {
-      if (!dataUrl || typeof Image === 'undefined') continue;
-      const img = new Image();
-      img.src = dataUrl;
-      photoCache[uid] = img;
-    }
+    root.SCTMG_MODELS?.setCustomPortraits(map);
+    spriteCache.clear();
   }
 
   function init(canvasEl, callbacks) {
@@ -860,31 +854,18 @@
       c.globalAlpha = 0.48 + Math.sin(time * 6) * 0.08;
     }
 
-    // Prefer custom user-uploaded painted mini photo -> Bespoke HD-2D transparent PNG sprite -> clean fallback
-    const customImg = unit && photoCache[unit.id];
+    // The shared portrait library also supplies custom transparent artwork.
     const spriteUrl = root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(unit, opts) : meta.sprite;
     const spriteImg = spriteUrl ? getSpriteImage(spriteUrl) : null;
 
-    if (customImg && customImg.complete && customImg.naturalWidth > 0) {
-      const sz = drawH * 0.88;
-      c.save();
-      c.beginPath();
-      c.arc(0, -sz * 0.5 + hoverY, sz * 0.5, 0, Math.PI * 2);
-      c.clip();
-      c.drawImage(customImg, -sz * 0.5, -sz + hoverY, sz, sz);
-      c.restore();
-      c.strokeStyle = fc.main;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.arc(0, -sz * 0.5 + hoverY, sz * 0.5, 0, Math.PI * 2);
-      c.stroke();
-    } else if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+    if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
       const aspect = spriteImg.naturalWidth / Math.max(1, spriteImg.naturalHeight);
-      const drawW = drawH * aspect;
+      const drawW = Math.min(drawH * aspect, drawH * 2.5);
+      const spriteHeight = drawW / aspect;
       c.save();
       if (dir < 0) c.scale(-1, 1);
       // Feet are normalized at y = 248/256 inside the sprite, so align cleanly onto the base disc!
-      c.drawImage(spriteImg, -drawW * 0.5, -drawH + 6 + hoverY, drawW, drawH);
+      c.drawImage(spriteImg, -drawW * 0.5, -spriteHeight + 6 + hoverY, drawW, spriteHeight);
       c.restore();
     } else {
       // Lightweight fallback while PNG loads on first frame
@@ -1588,7 +1569,7 @@
       const hpStateCls = hpPct <= 30 ? 'hp-critical' : (hpPct <= 60 ? 'hp-wounded' : 'hp-healthy');
       const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
       const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
-      const sprPath = (photoCache[u.id] && photoCache[u.id].src) || (root.SCTMG_MODELS ? root.SCTMG_MODELS.getSpritePath(u, opts) : '');
+      const sprPath = root.SCTMG_MODELS?.getSpritePath(u, opts);
       const variantLabel = root.SCTMG_MODELS?.getModelMeta(u, opts).variantLabel;
       const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
       const safeName = escHtml(u.name);

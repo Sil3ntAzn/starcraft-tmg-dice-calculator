@@ -430,13 +430,15 @@
         // Draw real HD-2D sprite centered on true-scale base
         const sprSrc = (root.SCTMG_MODELS && root.SCTMG_MODELS.getSpritePath) ? root.SCTMG_MODELS.getSpritePath(p.unitId) : '';
         if (sprSrc && typeof Image !== 'undefined') {
-          let img = mapSpriteCache.get(p.unitId);
-          if (!img) {
-            img = new Image();
+          let entry = mapSpriteCache.get(p.unitId);
+          if (entry?.src !== sprSrc) {
+            const img = new Image();
             img.onload = () => drawMapCanvas();
             img.src = sprSrc;
-            mapSpriteCache.set(p.unitId, img);
+            entry = { src: sprSrc, img };
+            mapSpriteCache.set(p.unitId, entry);
           }
+          const { img } = entry;
           if (img.complete && img.naturalWidth > 0) {
             const maxHeight = Math.max(24, rPx * 1.9);
             const fit = Math.min(maxHeight / img.naturalHeight, maxHeight * 1.4 / img.naturalWidth);

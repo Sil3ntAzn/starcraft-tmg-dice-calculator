@@ -37,15 +37,15 @@
     return Math.max(lo, Math.min(hi, Math.round(val)));
   }
 
-  function rollD6() {
-    return 1 + Math.floor(Math.random() * 6);
+  function rollD6(random = Math.random) {
+    return 1 + Math.floor(random() * 6);
   }
 
-  function rollD3() {
-    return Math.ceil(rollD6() / 2);
+  function rollD3(random = Math.random) {
+    return Math.ceil(rollD6(random) / 2);
   }
 
-  function rollSurgeExpression(expr, templateHits) {
+  function rollSurgeExpression(expr, templateHits, random = Math.random) {
     const s = String(expr || '-').trim().toUpperCase();
     if (!s || s === '-') return { rolled: 0, rawDie: null, expr: '-' };
     if (s === 'BT' || s === 'FT') {
@@ -58,7 +58,7 @@
       const sides = parseInt(m[2], 10);
       const bonus = m[3] ? parseInt(m[3], 10) : 0;
       let total = 0;
-      for (let i = 0; i < count; i++) total += sides === 3 ? rollD3() : rollD6();
+      for (let i = 0; i < count; i++) total += sides === 3 ? rollD3(random) : rollD6(random);
       return { rolled: total + bonus, rawDie: total, bonus, expr: s };
     }
     const flat = parseInt(s, 10);
@@ -1333,6 +1333,7 @@
    * Execute ONE granular Three-Pool attack batch (for live HD-2D Arena animation & Dice Console).
    */
   function rollSingleWeaponBatch(attacker, weapon, defender, defState, opts) {
+    const random = opts?.random || Math.random;
     const ctx = computeWeaponContext(attacker, weapon, defender, { ...(opts || {}), defState });
     if (!ctx.eligible) {
       return {
@@ -1361,7 +1362,7 @@
     let naturalHits = 0;
     let misses = 0;
     for (let i = 0; i < ctx.totalDice; i++) {
-      const r = rollD6();
+      const r = rollD6(random);
       const ok = r === 6 || (r !== 1 && r >= ctx.effHitTN);
       hitRolls.push({ val: r, ok, salvaged: false });
       if (ok) naturalHits++;
@@ -1389,7 +1390,7 @@
         surgeRoll = { rolled: ctx.surgeMatches ? ctx.templateHits : 0, rawDie: ctx.templateHits, expr: 'BT', matched: ctx.surgeMatches };
         surgeVal = ctx.surgeMatches ? ctx.templateHits : 0;
       } else {
-        const sr = rollSurgeExpression(ctx.effSurgeDice, ctx.templateHits);
+        const sr = rollSurgeExpression(ctx.effSurgeDice, ctx.templateHits, random);
         surgeRoll = { ...sr, matched: ctx.surgeMatches };
         surgeVal = ctx.surgeMatches ? sr.rolled : 0;
       }
@@ -1404,7 +1405,7 @@
     let armorSaved = 0;
     let armorFailed = 0;
     for (let i = 0; i < armourToRoll; i++) {
-      const r = rollD6();
+      const r = rollD6(random);
       const saved = r === 6 || (r !== 1 && r >= ctx.effArmorTN);
       armorRolls.push({ val: r, saved, toughSaved: false });
       if (saved) armorSaved++;
@@ -1433,7 +1434,7 @@
       const nonEvadable = damagePoolBeforeEvade - evadableCount;
       let evFailed = 0;
       for (let i = 0; i < evadableCount; i++) {
-        const r = rollD6();
+        const r = rollD6(random);
         const saved = r === 6 || (r !== 1 && r >= ctx.effEvadeTN);
         evadeRolls.push({ val: r, saved });
         if (saved) evadeSaved++;
@@ -1477,6 +1478,7 @@
    * Resolve IMPACT (X) Y+ charge hits (no Surge, DMG 1, HIDDEN immune).
    */
   function rollImpactHits(attacker, defender, defState, opts) {
+    const random = opts?.random || Math.random;
     const o = opts || {};
     const ov = o.overrides || DEFAULT_OVERRIDES;
     const atkOpts = o.attackerOpts || {};
@@ -1501,7 +1503,7 @@
     const hitRolls = [];
     let hits = 0;
     for (let i = 0; i < totalDice; i++) {
-      const r = rollD6();
+      const r = rollD6(random);
       const ok = r === 6 || (r !== 1 && r >= effHitTN);
       hitRolls.push({ val: r, ok });
       if (ok) hits++;
@@ -1515,7 +1517,7 @@
     let armorFailed = 0;
     let toughSaved = 0;
     for (let i = 0; i < hits; i++) {
-      const r = rollD6();
+      const r = rollD6(random);
       const saved = r === 6 || (r !== 1 && r >= effArmorTN);
       armorRolls.push({ val: r, saved, toughSaved: false });
       if (!saved) armorFailed++;
@@ -1537,7 +1539,7 @@
       const effEvadeTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0) - (defAct.evadeModBonus || 0), ov);
       finalDice = 0;
       for (let i = 0; i < armorFailed; i++) {
-        const r = rollD6();
+        const r = rollD6(random);
         const saved = r === 6 || (r !== 1 && r >= effEvadeTN);
         evadeRolls.push({ val: r, saved });
         if (saved) evadeSaved++;
@@ -1594,6 +1596,7 @@
    * (Psionic Storm, Psionic Gale, Corrosive Bile, Seeker Missile, Destruction Wave, Shadow Strike, Plague, Bio-Kill Switch).
    */
   function rollBonusAbilityBatch(attacker, strike, defender, defState, opts) {
+    const random = opts?.random || Math.random;
     if (!strike || !defender || !defState || defState.modelsAlive <= 0) return null;
     const o = opts || {};
     const ov = o.overrides || DEFAULT_OVERRIDES;
@@ -1626,7 +1629,7 @@
       const effTough = Math.max(defTraits.tough, hpTough, defAct.tough || 0, shTough, defCards.tough || 0, Number(defOpts.tough) || 0);
       let armFail = 0;
       for (let i = 0; i < hits; i++) {
-        const r = rollD6();
+        const r = rollD6(random);
         const saved = r === 6 || (r !== 1 && r >= effArmorTN);
         armorRolls.push({ val: r, saved, toughSaved: false });
         if (saved) armorSaved++;
@@ -1641,7 +1644,7 @@
         const eTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0) - (defAct.evadeModBonus || 0), ov);
         finalDamageDice = 0;
         for (let i = 0; i < armFail; i++) {
-          const r = rollD6();
+          const r = rollD6(random);
           const saved = r === 6 || (r !== 1 && r >= eTN);
           evadeRolls.push({ val: r, saved });
           if (saved) evadeSaved++;
@@ -1654,7 +1657,7 @@
       const diceCnt = (strike.baseDice || 3) + templateHits;
       const effTn = (strike.ourMindsAsOne && getCurrentSupply(attacker, atkModels) >= 2) ? 4 : (strike.tn || 5);
       for (let i = 0; i < diceCnt; i++) {
-        const r = rollD6();
+        const r = rollD6(random);
         const ok = r >= effTn;
         hitRolls.push({ val: r, ok, salvaged: false });
         if (ok) hits++;
@@ -1665,7 +1668,7 @@
         const eTN = defAct.fixedEvade4 ? 4 : clampTN(Number(defender.stats.evade) - (Number(defOpts.evadeMod) || 0), ov);
         finalDamageDice = 0;
         for (let i = 0; i < hits; i++) {
-          const r = rollD6();
+          const r = rollD6(random);
           const saved = r === 6 || (r !== 1 && r >= eTN);
           evadeRolls.push({ val: r, saved });
           if (saved) evadeSaved++;
@@ -1807,6 +1810,7 @@
    * Fast 20,000-Trial Monte Carlo Simulator (computes exact distributions, wipe %, median, P10/P90, Supply drop, efficiency).
    */
   function runMonteCarlo(attacker, defender, mode, opts, trials) {
+    const random = opts?.random || Math.random;
     const N = Math.max(200, Math.min(50000, Number(trials) || 10000));
     const o = opts || {};
     const atkOpts = o.attackerOpts || {};
@@ -1868,7 +1872,7 @@
       let misses = 0;
       const hTN = ctx.effHitTN;
       for (let i = 0; i < ctx.totalDice; i++) {
-        const r = 1 + ((Math.random() * 6) | 0);
+        const r = 1 + ((random() * 6) | 0);
         if (r === 6 || (r !== 1 && r >= hTN)) hits++;
         else misses++;
       }
@@ -1882,10 +1886,10 @@
           surgeVal = Math.min(st.modelsAlive, ctx.templateHits);
         } else {
           const sd = ctx.effSurgeDice.toUpperCase();
-          if (sd === 'D3') surgeVal = 1 + ((Math.random() * 3) | 0);
-          else if (sd === 'D3+1') surgeVal = 2 + ((Math.random() * 3) | 0);
-          else if (sd === 'D6') surgeVal = 1 + ((Math.random() * 6) | 0);
-          else surgeVal = rollSurgeExpression(sd, ctx.templateHits).rolled;
+          if (sd === 'D3') surgeVal = 1 + ((random() * 3) | 0);
+          else if (sd === 'D3+1') surgeVal = 2 + ((random() * 3) | 0);
+          else if (sd === 'D6') surgeVal = 1 + ((random() * 6) | 0);
+          else surgeVal = rollSurgeExpression(sd, ctx.templateHits, random).rolled;
         }
       }
       const afterDodge = Math.max(0, surgeVal + ctx.effCrit - ctx.effDodge);
@@ -1895,7 +1899,7 @@
       let armFail = 0;
       const aTN = ctx.effArmorTN;
       for (let i = 0; i < armRollCount; i++) {
-        const r = 1 + ((Math.random() * 6) | 0);
+        const r = 1 + ((random() * 6) | 0);
         if (!(r === 6 || (r !== 1 && r >= aTN))) armFail++;
       }
       // Live dynamic Shield Overcharge check per batch (turns off automatically if Shield broke earlier in trial!)
@@ -1912,7 +1916,7 @@
         const eTN = ctx.effEvadeTN;
         let evFail = 0;
         for (let i = 0; i < evCount; i++) {
-          const r = 1 + ((Math.random() * 6) | 0);
+          const r = 1 + ((random() * 6) | 0);
           if (!(r === 6 || (r !== 1 && r >= eTN))) evFail++;
         }
         finalDice = lockedDice + evFail;
@@ -1980,12 +1984,12 @@
       if (hasImpact && st.modelsAlive > 0) {
         let ih = 0;
         for (let i = 0; i < impactDice; i++) {
-          const r = 1 + ((Math.random() * 6) | 0);
+          const r = 1 + ((random() * 6) | 0);
           if (r === 6 || (r !== 1 && r >= impactHitTN)) ih++;
         }
         let af = 0;
         for (let i = 0; i < ih; i++) {
-          const r = 1 + ((Math.random() * 6) | 0);
+          const r = 1 + ((random() * 6) | 0);
           if (!(r === 6 || (r !== 1 && r >= impactArmTN))) af++;
         }
         if (impactTough > 0 && af > 0) af -= Math.min(af, impactTough);
@@ -1993,7 +1997,7 @@
         if (impactEvTN != null && af > 0) {
           fd = 0;
           for (let i = 0; i < af; i++) {
-            const r = 1 + ((Math.random() * 6) | 0);
+            const r = 1 + ((random() * 6) | 0);
             if (!(r === 6 || (r !== 1 && r >= impactEvTN))) fd++;
           }
         }
@@ -2119,6 +2123,7 @@
    * with real Charge Rolls (SPD + D6 + 1" ER, 2D6 keep highest for Zealot, Leap bonuses) & live distance!
    */
   function runFullDuel(unitA, unitB, mode, opts) {
+    const random = opts?.random || Math.random;
     const o = opts || {};
     const aOpts = o.aOpts || {};
     const bOpts = o.bOpts || {};
@@ -2168,8 +2173,8 @@
       const spd = Math.max(1, baseSpd - chargeSlow);
 
       const traits = extractUnitPassiveTraits(atk, curAtkOpts.upgrades);
-      const d1 = rollD6();
-      const d2 = traits.chargeRoll2D6High ? rollD6() : null;
+      const d1 = rollD6(random);
+      const d2 = traits.chargeRoll2D6High ? rollD6(random) : null;
       const dieUsed = d2 != null ? Math.max(d1, d2) : d1;
       const bonus = traits.chargeBonusInches || 0;
       const totalReach = spd + dieUsed + bonus + 1; // +1" Engagement Range
@@ -2247,7 +2252,7 @@
       const atkTraitsDuel = extractUnitPassiveTraits(atk, curAtkOpts.upgrades);
 
       if (isCharge && engaged) {
-        const imp = rollImpactHits(atk, def, curDefSt, { attackerOpts: curAtkOpts, defenderOpts: curDefOpts, overrides: o.overrides });
+        const imp = rollImpactHits(atk, def, curDefSt, { attackerOpts: curAtkOpts, defenderOpts: curDefOpts, overrides: o.overrides, random });
         if (imp) {
           const nextSt = {
             ...curDefSt,
@@ -2286,6 +2291,7 @@
           distance: curDist,
           templateHits: o.templateHits,
           overrides: o.overrides,
+          random,
         });
         if (batch.skipped) continue;
         const nextSt = {
@@ -2333,6 +2339,7 @@
           distance: curDist,
           templateHits: o.templateHits,
           overrides: o.overrides,
+          random,
         });
         if (!abBatch) continue;
         const nextSt = {
