@@ -70,6 +70,7 @@
 #guidedInputHint { margin: 6px 0 0; font-size: 13px; }
 #guidedOutcome { margin: 7px 0 0; padding: 7px 9px; border-left: 3px solid var(--primary); background: var(--bg-elev); }
 #guidedOutcome p { margin: 3px 0; }
+.physical-roll-card { margin-top: 14px; }
 .manual-roll-result { margin-top: 10px; }
 #rrLiveOutcome .physical-roll-kpis { margin: 0 0 8px; }
 .physical-roll-kpis .kpi-tile { min-width: 0; overflow-wrap: anywhere; }
@@ -88,8 +89,9 @@
 .table-roll-journal summary { cursor: pointer; padding: 10px 14px; color: var(--primary); font-weight: 700; }
 .table-roll-journal { scroll-margin-block-start: 8px; }
 .table-roll-journal > .card-body { padding-block-start: 0; }
-.table-roll-history-actions { padding-block-end: 8px; }
-.table-roll-history-actions p { margin: 6px 0 0; }
+.table-roll-history-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding-block-end: 8px; }
+#tableRollUndoTarget { font-size: 13px; overflow-wrap: anywhere; }
+.table-roll-history-notice { margin: 0 0 8px; }
 .table-roll-entries { max-block-size: min(53dvh, 420px); overflow-y: auto; scrollbar-gutter: stable; }
 .table-roll-entries:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .table-roll-journal article { padding: 8px; border-block-start: 1px solid var(--border); }
@@ -101,6 +103,7 @@
 #btnResumeTableRoll { max-width: 100%; margin-bottom: 8px; white-space: normal; }
 #openingComparisonResult { margin-top: 12px; }
 #openingComparisonModal label[hidden], #rrRollNotice[hidden] { display: none; }
+.sb-tl-row[id]:focus { outline: 2px solid var(--primary); outline-offset: -2px; background: var(--bg-elev); }
 .roll-drill .dice-strip { margin-bottom: 8px; }
 .roll-drill-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .roll-drill-counts label { display: grid; gap: 4px; flex: 1 1 140px; }
@@ -158,14 +161,31 @@
   .manual-roll-actions .btn { flex-basis: 100%; min-height: 44px; }
 }
 
-@media screen and (any-pointer: coarse), screen and (max-width: 720px) {
-  html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast {
-    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
-    max-width: min(370px, calc(100% - 24px));
-    border-radius: 10px;
-    transform: translateY(-12px);
+html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast {
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+  max-width: min(370px, calc(100% - 24px));
+  border-radius: 10px;
+  transform: translateY(-12px);
+}
+html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { transform: none; }
+
+@media screen and (min-width: 900px) and (pointer: fine) and (not (any-pointer: coarse)) {
+  #tableRollHost .physical-roll-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+    gap: 14px;
+    align-items: start;
   }
-  html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { transform: none; }
+  #tableRollHost .physical-roll-layout .fr-controls-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    margin-bottom: 0;
+  }
+  #tableRollHost .physical-roll-layout .fr-controls-grid label { min-width: 0; font-size: 13px; }
+  #tableRollHost .physical-roll-layout .fr-controls-grid :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; }
+  #tableRollHost .manual-roll-result { margin-top: 0; border-inline-start: 1px solid var(--border); padding-inline-start: 12px; }
+  #tableRollHost .physical-roll-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  #tableRollHost .physical-roll-kpis .kpi-tile { padding: 7px 8px; }
 }
 
 @media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) {

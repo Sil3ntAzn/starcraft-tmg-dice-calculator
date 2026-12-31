@@ -550,6 +550,68 @@ test.describe('compact desktop layout and keyboard', () => {
     await unitResult.press('Enter');
     await expect(page.locator('.hud-a .hud-unit-name')).toHaveText('Marauder');
   });
+
+  test('supports applying and undoing a Live roll by keyboard on a short laptop', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await page.goto('?v=scoreboard');
+    await page.locator('[data-sb-load-army="p1"]').press('Enter');
+    const marine = page.locator('.sb-unit-row').filter({ has: page.getByText('Marine', { exact: true }) }).first();
+    await marine.locator('[data-sb-deploy]').press('Enter');
+    await marine.getByRole('button', { name: 'Roll against squad' }).press('Enter');
+    const hits = page.getByRole('spinbutton', { name: 'Hits rolled' });
+    await expect(hits).toBeFocused();
+    const liveTarget = page.getByRole('combobox', { name: /^Live defending squad/ });
+    const targetValue = await liveTarget.inputValue();
+    await liveTarget.focus();
+    await liveTarget.selectOption('');
+    await expect(liveTarget).toBeFocused();
+    await liveTarget.selectOption(targetValue);
+    await expect(liveTarget).toBeFocused();
+    await page.keyboard.press('Tab');
+    const weapon = page.getByRole('textbox', { name: /^Weapon name/ });
+    await expect(weapon).toBeFocused();
+    await weapon.fill('Laptop rifle');
+    await page.keyboard.press('Tab');
+    await expect(hits).toBeFocused();
+    await hits.fill('4');
+
+    const result = page.locator('#rrResultPanel');
+    const apply = page.getByRole('button', { name: 'Apply result to Live' });
+    await expect(hits).toBeInViewport({ ratio: 1 });
+    await expect(apply).toBeInViewport({ ratio: 1 });
+    expect((await result.boundingBox()).x).toBeGreaterThan((await hits.boundingBox()).x);
+    for (const id of ['rrBypass', 'rrArmSaved', 'rrEvaSaved', 'rrDmgHit', 'btnRrApplyToSquad']) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#' + id)).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#rrRollNotice')).toBeFocused();
+    await expect(result).toContainText('4 DMG');
+    await expect(result).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Undo this roll' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'View match in Live' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const event = page.locator('.sb-tl-row').filter({ hasText: 'Laptop rifle → Marine' });
+    await expect(event).toBeFocused();
+    await expect(event).toBeInViewport({ ratio: 1 });
+
+    await page.getByRole('tab', { name: 'Table View' }).press('Enter');
+    await page.getByRole('button', { name: 'Roll history', exact: true }).press('Enter');
+    const summary = page.locator('.table-roll-journal summary');
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Tab');
+    const undo = page.getByRole('button', { name: 'Undo last tabletop roll' });
+    await expect(undo).toBeFocused();
+    await expect(undo).toHaveAccessibleDescription(/Laptop rifle → P1 · \d+\. Marine \(6\/6\)/);
+    await page.keyboard.press('Enter');
+    await expect(summary).toBeFocused();
+    await expect(page.locator('.table-roll-history-notice')).toHaveText('Tabletop roll undone.');
+    await expect(page.locator('#rrModels')).toHaveValue('6');
+    await expect(hits).toHaveValue('4');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+  });
 });
 
 test('resumes an offline tabletop roll and undoes the applied result after reopening', async ({ page, context }) => {

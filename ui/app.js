@@ -419,6 +419,20 @@
     });
   }
 
+  function usesDesktopRollControls() {
+    return window.matchMedia('(pointer: fine) and (not (any-pointer: coarse))').matches;
+  }
+
+  function focusPhysicalRollEntry() {
+    const hits = document.getElementById('rrHits');
+    if (hits && usesDesktopRollControls()) {
+      hits.focus({ preventScroll: true });
+      hits.closest('.physical-roll-card')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    document.getElementById('physicalRollHelperHeading')?.focus();
+  }
+
   function undoTabletopRoll(id, { fromHistory = false } = {}) {
     const log = root.SCTMG_TABLE_ROLL_LOG;
     const { entries, draft } = log.read();
@@ -437,13 +451,15 @@
     if (returnToGuide) {
       startGuidedAttack(entry.guided.attack, null, { ...entry.guided, rollId: log.newId() });
     } else if (!guidedTableRoll && restored && !fromHistory) {
-      document.getElementById('physicalRollHelperHeading')?.focus();
+      focusPhysicalRollEntry();
     }
     renderTableRollJournal();
     if (!returnToGuide && (fromHistory || !restored)) {
       document.querySelector('.table-roll-journal summary')?.focus({ preventScroll: true });
     }
-    toast(restored || entry.guided ? 'Tabletop roll undone.' : 'Roll undone. Your current dice are still entered.');
+    if (!fromHistory || returnToGuide) {
+      toast(restored || entry.guided ? 'Tabletop roll undone.' : 'Roll undone. Your current dice are still entered.');
+    }
     return '';
   }
 
@@ -3321,10 +3337,17 @@
     document.addEventListener('table-roll-undo', (event) => {
       event.detail.error = undoTabletopRoll(event.detail.id);
     });
-    document.addEventListener('table-roll-open-live', () => {
+    document.addEventListener('table-roll-open-live', (event) => {
       switchView('scoreboard');
       root.SCTMG_SCOREBOARD.openSubTab('match');
-      document.querySelector('#scoreboardRoot [data-sb-tab="match"]')?.focus();
+      if (!usesDesktopRollControls()) {
+        document.querySelector('#scoreboardRoot [data-sb-tab="match"]')?.focus();
+        return;
+      }
+      const recorded = document.getElementById(`sb-roll-${event.detail}`);
+      const destination = recorded || document.getElementById('sbTimelineHeading');
+      destination?.focus({ preventScroll: true });
+      destination?.scrollIntoView({ block: 'center' });
     });
     document.addEventListener('table-roll-open-history', () => {
       if (appState.view !== 'table') switchView('table');
@@ -3918,7 +3941,7 @@
           endGuidedAttack();
           root.SCTMG_FAST_ROLLER.resumeLiveTarget(target);
           switchView('table');
-          document.getElementById('physicalRollHelperHeading')?.focus();
+          focusPhysicalRollEntry();
         },
         onToast: toast,
         onBadgeUpdate: (txt) => {

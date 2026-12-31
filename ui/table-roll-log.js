@@ -92,7 +92,9 @@
     details.className = 'card table-roll-journal';
     details.innerHTML = '<summary>Tabletop roll history (' + entries.length + ')</summary><div class="card-body"></div>';
     const body = details.querySelector('.card-body');
-    body.innerHTML = (latest ? '<div class="table-roll-history-actions"><button type="button" class="btn btn-sm" data-undo-table-roll>Undo last tabletop roll</button><p role="status" tabindex="-1" hidden></p></div>' : '')
+    body.innerHTML = (latest ? '<div class="table-roll-history-actions"><button type="button" class="btn btn-sm" data-undo-table-roll aria-describedby="tableRollUndoTarget">Undo last tabletop roll</button>'
+      + '<span id="tableRollUndoTarget" class="muted">' + esc(latest.weapon) + ' → ' + esc(latest.live?.label || latest.defender) + '</span></div>' : '')
+      + '<p class="table-roll-history-notice" role="status" tabindex="-1" hidden></p>'
       + '<div class="table-roll-entries" tabindex="0" role="region" aria-label="Recorded tabletop rolls">'
       + entries.map((entry) => '<article><h4>' + esc(entry.weapon) + ' → ' + esc(entry.defender)
         + (entry.undone ? ' · Undone' : (entry.live ? ' · Live' : '')) + '</h4>'
@@ -117,17 +119,11 @@
       details.addEventListener('toggle', () => { host.dataset.historyOpen = String(details.open); });
       body.querySelector('[data-undo-table-roll]')?.addEventListener('click', () => {
         const error = callbacks.undo(latest);
-        if (!error) return;
-        let notice = host.querySelector('.table-roll-journal [role="status"]');
-        if (!notice) {
-          notice = document.createElement('p');
-          notice.setAttribute('role', 'status');
-          host.appendChild(notice);
-        }
-        notice.textContent = error;
+        const notice = host.querySelector('.table-roll-history-notice');
+        if (!notice) return;
+        notice.textContent = error || 'Tabletop roll undone.';
         notice.hidden = false;
-        notice.tabIndex = -1;
-        notice.focus({ preventScroll: true });
+        if (error) notice.focus({ preventScroll: true });
       });
       host.appendChild(details);
     }

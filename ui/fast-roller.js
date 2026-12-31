@@ -398,46 +398,48 @@
         if (!target && state.rrModelsAlive > maxM) state.rrModelsAlive = maxM;
         const out = getRealRollOutcome(def);
         return def && out ? `
-          <div class="card" style="margin-top:14px;">
+          <div class="card physical-roll-card">
             <div class="card-head">
               <h3 class="card-title" id="physicalRollHelperHeading" tabindex="-1">Physical Roll Helper</h3>
               <span class="muted" style="font-size:12px;">Enter the results for one weapon batch.</span>
             </div>
             <div class="card-body">
               <p class="muted physical-roll-note">Count all hits first. Surge and Critical hits that bypass Armour are part of that total. Enter only successful saves.</p>
-              <div class="fr-controls-grid">
-                ${tableHost || targets.length || target ? `<label style="grid-column:span 2;">Live defending squad
-                  <select id="rrLiveTarget" class="input-sm">
-                    <option value="">Standalone roll</option>
-                    ${target && !targets.some((t) => `${t.playerKey}|${t.uid}` === targetKey) ? `<option value="${esc(targetKey)}" selected>${esc(target.name)} · unavailable</option>` : ''}
-                    ${targets.map((t) => `<option value="${esc(`${t.playerKey}|${t.uid}`)}" ${`${t.playerKey}|${t.uid}` === targetKey ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
-                  </select>
-                  ${!targets.length ? '<small>Load an army in Live and deploy a squad to track it here.</small>' : ''}
-                </label>` : ''}
-                <label style="grid-column:span 2;">Weapon name <small>(optional)</small><input id="rrWeapon" class="input-sm" maxlength="80" value="${esc(state.rrWeapon)}" /></label>
-                <label style="grid-column:span 2;">Defending Unit
-                  <select id="rrUnitSel" class="input-sm" ${target ? 'disabled' : ''}>
-                    ${units.map((u) => `<option value="${esc(u.id)}" ${u.id === def.id ? 'selected' : ''}>${esc(u.name)} (${esc(u.faction)} · HP ${u.stats.hp}${u.stats.shield > 0 ? ` · SHLD ${u.stats.shield}` : ''})</option>`).join('')}
-                  </select>
-                </label>
-                <label>Models Alive (0–${maxM})<input type="number" inputmode="numeric" id="rrModels" class="input-sm" min="0" max="${maxM}" value="${state.rrModelsAlive}" ${target ? 'readonly' : ''} /></label>
-                <label>Damage already taken<input type="number" inputmode="numeric" id="rrPrevDmg" class="input-sm" min="0" max="40" value="${state.rrDamageMarker}" ${target ? 'readonly' : ''} /></label>
-                ${out.shieldMax > 0 ? `<label class="chk-inline"><input type="checkbox" id="rrShielded" ${state.rrShielded ? 'checked' : ''} ${target ? 'disabled' : ''} /> 💠 Shielded (${out.shieldMax})</label>` : ''}
-                <label>Hits rolled<input type="number" inputmode="numeric" id="rrHits" class="input-sm" min="0" max="120" value="${state.rrHits}" /></label>
-                <label>Hits that skip Armour<input type="number" inputmode="numeric" id="rrBypass" class="input-sm" min="0" max="120" value="${state.rrBypass}" /></label>
-                <label>Armour Saves Passed<input type="number" inputmode="numeric" id="rrArmSaved" class="input-sm" min="0" max="120" value="${state.rrArmourSaved}" /></label>
-                <label>Evade Saves Passed<input type="number" inputmode="numeric" id="rrEvaSaved" class="input-sm" min="0" max="120" value="${state.rrEvadeSaved}" /></label>
-                <label>Damage per unsaved hit<input type="number" inputmode="numeric" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
-              </div>
-              <div class="manual-roll-result" id="rrResultPanel">
-                <div id="rrLiveOutcome">${renderRealRollOutcome(out, recorded)}</div>
-                <p id="rrRollNotice" role="status" tabindex="-1" ${invalidRoll(out) || recorded ? '' : 'hidden'}>${esc(invalidRoll(out) || (recorded ? (recorded.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.') : ''))}</p>
-                <div class="manual-roll-actions">
-                  <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary" ${canApplyRealRoll(out) ? '' : 'hidden'}>${target ? 'Apply result to Live' : 'Apply result to squad'}</button>
-                  ${recorded ? '<button type="button" id="btnRrUndoRecorded" class="btn btn-sm">Undo this roll</button>' : ''}
-                  ${recorded?.live ? '<button type="button" id="btnRrOpenLive" class="btn btn-sm">View match in Live</button>' : ''}
-                  ${recorded ? '<button type="button" id="btnRrOpenHistory" class="btn btn-sm">Roll history</button>' : ''}
-                  ${target ? `<button type="button" id="btnRrRefreshTarget" class="btn btn-sm" ${recorded ? 'hidden' : ''}>Refresh Live squad</button>` : ''}
+              <div class="physical-roll-layout">
+                <div class="fr-controls-grid">
+                  ${tableHost || targets.length || target ? `<label style="grid-column:span 2;">Live defending squad
+                    <select id="rrLiveTarget" class="input-sm">
+                      <option value="">Standalone roll</option>
+                      ${target && !targets.some((t) => `${t.playerKey}|${t.uid}` === targetKey) ? `<option value="${esc(targetKey)}" selected>${esc(target.name)} · unavailable</option>` : ''}
+                      ${targets.map((t) => `<option value="${esc(`${t.playerKey}|${t.uid}`)}" ${`${t.playerKey}|${t.uid}` === targetKey ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
+                    </select>
+                    ${!targets.length ? '<small>Load an army in Live and deploy a squad to track it here.</small>' : ''}
+                  </label>` : ''}
+                  <label style="grid-column:span 2;"><span>Weapon name <small>(optional)</small></span><input id="rrWeapon" class="input-sm" maxlength="80" value="${esc(state.rrWeapon)}" /></label>
+                  <label style="grid-column:span 2;">Defending Unit
+                    <select id="rrUnitSel" class="input-sm" ${target ? 'disabled' : ''}>
+                      ${units.map((u) => `<option value="${esc(u.id)}" ${u.id === def.id ? 'selected' : ''}>${esc(u.name)} (${esc(u.faction)} · HP ${u.stats.hp}${u.stats.shield > 0 ? ` · SHLD ${u.stats.shield}` : ''})</option>`).join('')}
+                    </select>
+                  </label>
+                  <label>Models Alive (0–${maxM})<input type="number" inputmode="numeric" id="rrModels" class="input-sm" min="0" max="${maxM}" value="${state.rrModelsAlive}" ${target ? 'readonly tabindex="-1"' : ''} /></label>
+                  <label>Damage already taken<input type="number" inputmode="numeric" id="rrPrevDmg" class="input-sm" min="0" max="40" value="${state.rrDamageMarker}" ${target ? 'readonly tabindex="-1"' : ''} /></label>
+                  ${out.shieldMax > 0 ? `<label class="chk-inline"><input type="checkbox" id="rrShielded" ${state.rrShielded ? 'checked' : ''} ${target ? 'disabled' : ''} /> 💠 Shielded (${out.shieldMax})</label>` : ''}
+                  <label>Hits rolled<input type="number" inputmode="numeric" id="rrHits" class="input-sm" min="0" max="120" value="${state.rrHits}" /></label>
+                  <label>Hits that skip Armour<input type="number" inputmode="numeric" id="rrBypass" class="input-sm" min="0" max="120" value="${state.rrBypass}" /></label>
+                  <label>Armour Saves Passed<input type="number" inputmode="numeric" id="rrArmSaved" class="input-sm" min="0" max="120" value="${state.rrArmourSaved}" /></label>
+                  <label>Evade Saves Passed<input type="number" inputmode="numeric" id="rrEvaSaved" class="input-sm" min="0" max="120" value="${state.rrEvadeSaved}" /></label>
+                  <label>Damage per unsaved hit<input type="number" inputmode="numeric" id="rrDmgHit" class="input-sm" min="1" max="12" value="${state.rrDmgPerHit}" /></label>
+                </div>
+                <div class="manual-roll-result" id="rrResultPanel">
+                  <div id="rrLiveOutcome">${renderRealRollOutcome(out, recorded)}</div>
+                  <p id="rrRollNotice" role="status" tabindex="-1" ${invalidRoll(out) || recorded ? '' : 'hidden'}>${esc(invalidRoll(out) || (recorded ? (recorded.live ? 'Result recorded in Live.' : 'Result saved to tabletop roll history.') : ''))}</p>
+                  <div class="manual-roll-actions">
+                    <button type="button" id="btnRrApplyToSquad" class="btn btn-sm btn-primary" ${canApplyRealRoll(out) ? '' : 'hidden'}>${target ? 'Apply result to Live' : 'Apply result to squad'}</button>
+                    ${recorded ? '<button type="button" id="btnRrUndoRecorded" class="btn btn-sm">Undo this roll</button>' : ''}
+                    ${recorded?.live ? '<button type="button" id="btnRrOpenLive" class="btn btn-sm">View match in Live</button>' : ''}
+                    ${recorded ? '<button type="button" id="btnRrOpenHistory" class="btn btn-sm">Roll history</button>' : ''}
+                    ${target ? `<button type="button" id="btnRrRefreshTarget" class="btn btn-sm" ${recorded ? 'hidden' : ''}>Refresh Live squad</button>` : ''}
+                  </div>
                 </div>
               </div>
             </div>
@@ -594,7 +596,10 @@
     if (rrSel) rrSel.addEventListener('change', () => {
       const units = (root.SCTMG_UNITS && root.SCTMG_UNITS.OFFICIAL_UNITS) || [];
       const u = units.find((x) => x.id === rrSel.value);
-      if (u) loadPhysicalDefender(u, u.small?.models || 1);
+      if (u) {
+        loadPhysicalDefender(u, u.small?.models || 1);
+        container.querySelector('#rrUnitSel')?.focus({ preventScroll: true });
+      }
     });
     container.querySelector('#rrLiveTarget')?.addEventListener('change', (event) => {
       const key = event.target.value;
@@ -605,6 +610,7 @@
         saveManual();
         render();
       } else showRollNotice('That squad is unavailable. Choose another squad.');
+      container.querySelector('#rrLiveTarget')?.focus({ preventScroll: true });
     });
     container.querySelector('#btnRrRefreshTarget')?.addEventListener('click', () => {
       const current = root.SCTMG_SCOREBOARD.getTableTargets().find((t) => sameLiveSquad(t, state.rrLiveTarget));
@@ -634,7 +640,7 @@
       if (detail.error) showRollNotice(detail.error, true);
     });
     container.querySelector('#btnRrOpenLive')?.addEventListener('click', () => {
-      document.dispatchEvent(new Event('table-roll-open-live'));
+      document.dispatchEvent(new CustomEvent('table-roll-open-live', { detail: state.rrSourceRollId }));
     });
     container.querySelector('#btnRrOpenHistory')?.addEventListener('click', () => {
       document.dispatchEvent(new Event('table-roll-open-history'));

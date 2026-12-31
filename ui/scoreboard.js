@@ -869,14 +869,14 @@
       <!-- v5.0.0: TURN-BY-TURN MATCH TIMELINE -->
       <div class="card" style="margin-top:14px;">
         <div class="card-head">
-          <h3 class="card-title">📜 Turn-by-Turn Match Timeline (${(state.timeline || []).length} events)</h3>
+          <h3 class="card-title" id="sbTimelineHeading" tabindex="-1">📜 Turn-by-Turn Match Timeline (${(state.timeline || []).length} events)</h3>
           ${(state.timeline && state.timeline.length) ? '<button type="button" id="btnSbClearTimeline" class="btn btn-xs">🧹 Clear Log</button>' : ''}
         </div>
         <div class="card-body">
           ${(state.timeline && state.timeline.length) ? `
             <div class="sb-timeline-list">
               ${state.timeline.slice(0, 14).map((ev) => `
-                <div class="sb-tl-row">
+                <div class="sb-tl-row"${ev.rollId ? ` id="sb-roll-${esc(ev.rollId)}" tabindex="-1"` : ''}>
                   <span class="tag-pill">Rd ${ev.round} · ${esc(ev.score)}</span>
                   <span>${esc(ev.text)}</span>
                 </div>
