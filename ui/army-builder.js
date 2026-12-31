@@ -2401,7 +2401,8 @@
 
     const paintReadyCount = activeArmy.units.filter((r) => (paintProgress[r.uid] || 'Unbuilt') === 'Battle Ready').length;
     const listSettings = container.querySelector('.ab-list-settings');
-    const listSettingsOpen = listSettings?.open ?? !root.matchMedia?.('(max-width: 720px)').matches;
+    const compactScreen = root.matchMedia?.('(max-width: 720px), (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse)');
+    const listSettingsOpen = listSettings?.open ?? !compactScreen?.matches;
 
     container.innerHTML = `
       <div class="ab-header-bar card">

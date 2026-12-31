@@ -255,3 +255,72 @@ test.describe('mobile and offline', () => {
     await expect(page.getByRole('button', { name: /Rotate 15°/ })).toBeVisible();
   });
 });
+
+test.describe('tablet and landscape touch layouts', () => {
+  test.use({ viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test('keeps tablet controls tappable and the score intact when the tablet rotates', async ({ page }) => {
+    await openArena(page, { a: 'marine', b: 'siege_tank', mode: 'shooting', dist: '10' });
+    const liveTab = page.getByRole('tab', { name: /^Live/ });
+    await expect(liveTab).toHaveCSS('min-height', '44px');
+    await expect(page.getByRole('button', { name: 'Roll battle' })).toHaveCSS('min-height', '44px');
+    await expect(page.locator('.mobile-bottom-nav')).toBeHidden();
+    await page.getByRole('button', { name: 'Step', exact: true }).tap();
+    const step = await page.evaluate(() => SCTMG_ARENA.getPlaybackState().stepIdx);
+    expect(step).toBeGreaterThanOrEqual(0);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    expect(await page.evaluate(() => SCTMG_ARENA.getPlaybackState().stepIdx)).toBe(step);
+    await liveTab.tap();
+    const plus = page.getByRole('button', { name: 'Add a victory point for P1' });
+    await expect(plus).toHaveCSS('min-width', '44px');
+    await expect(plus).toHaveCSS('min-height', '44px');
+    await plus.tap();
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(plus.locator('..').locator('.sb-val-big')).toHaveText('1');
+    await expect(page.getByRole('textbox', { name: 'P1 name' })).toHaveCSS('font-size', '16px');
+    const players = await page.locator('.sb-players-grid .sb-player-card').evaluateAll((cards) => cards.map((card) => {
+      const { x, y } = card.getBoundingClientRect();
+      return { x, y };
+    }));
+    expect(players[0].y).toBe(players[1].y);
+    expect(players[1].x).toBeGreaterThan(players[0].x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
+  });
+
+  test('fits the battlefield and playback together and keeps a tabletop roll through phone rotation', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openArena(page, { a: 'marine', b: 'stalker', mode: 'shooting', dist: '10' });
+    const phoneNav = page.locator('.mobile-bottom-nav');
+    await expect(phoneNav).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Main workspace' })).toBeHidden();
+    const canvas = page.locator('#arenaCanvas');
+    const step = page.getByRole('button', { name: 'Step', exact: true });
+    await canvas.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    const board = await canvas.boundingBox();
+    const hud = await page.locator('#arenaWoundsHud').boundingBox();
+    const controls = await step.boundingBox();
+    const nav = await phoneNav.boundingBox();
+    expect(board.x + board.width).toBeLessThanOrEqual(hud.x + 1);
+    expect(controls.y + controls.height).toBeLessThanOrEqual(nav.y);
+    await step.tap();
+    await page.getByRole('button', { name: 'Roll at the table' }).tap();
+    const hits = page.getByRole('spinbutton', { name: 'Natural hits' });
+    await expect(hits).toHaveCSS('font-size', '16px');
+    await hits.fill('4');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(hits).toHaveValue('4');
+    await page.getByRole('button', { name: 'Next: Armour' }).tap();
+    await page.getByRole('button', { name: 'Enter zero for armour saves passed' }).tap();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole('button', { name: 'Review result' }).tap();
+    await expect(page.locator('#guidedOutcome')).toContainText('Shields broken · 1 hull damage');
+    await page.getByRole('button', { name: 'Apply result', exact: true }).tap();
+    await page.getByRole('button', { name: 'Continue in Roll Helper' }).tap();
+    await expect(page.locator('#rrPrevDmg')).toHaveValue('1');
+    await page.locator('.mob-nav-btn[data-app-view="map"]').tap();
+    await expect(page.getByRole('combobox', { name: 'Map tool' })).toBeVisible();
+    const map = await page.locator('#scMapCanvas').boundingBox();
+    expect(map.height).toBeLessThanOrEqual(260);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
+  });
+});

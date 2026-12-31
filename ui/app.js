@@ -2137,7 +2137,7 @@
     body.innerHTML = `
       <div class="picker-toolbar">
         <div class="picker-fields">
-          <input type="search" id="pickerSearchInp" class="input-sm" aria-label="Search units by name or tag" placeholder="Search by name or tag" />
+          <input type="search" id="pickerSearchInp" class="input-sm" aria-label="Search units by name or tag" placeholder="Name or tag" />
           <select class="input-sm" id="pickerRole" aria-label="Unit type">
             <option value="">All unit types</option>
             ${roles.map((role) => `<option value="${esc(role)}">${esc(role)}</option>`).join('')}

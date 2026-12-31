@@ -4,7 +4,7 @@
  */
 importScripts('./data/sc-unit-models.js?v=5.6.0');
 
-const CACHE_NAME = 'sctmg-arena-v572';
+const CACHE_NAME = 'sctmg-arena-v573';
 const SPRITE_CACHE_NAME = 'sctmg-sprites-v340';
 const SPRITE_ASSETS = Object.keys(self.SCTMG_MODELS.MODEL_META)
   .map((id) => self.SCTMG_MODELS.getBundledSpritePath(id));

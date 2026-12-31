@@ -390,13 +390,12 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .arena-card .hud-bar-fill, .arena-card .hud-unit-box { transition: none; }
 }
 
-@media screen and (max-width: 720px) {
-  html { scroll-padding-block-end: calc(70px + env(safe-area-inset-bottom, 0px)); }
-  .app-shell { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
-  .mobile-bottom-nav {
-    padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+@media screen and (max-width: 720px), screen and (any-pointer: coarse) {
+  .app-shell {
+    padding-left: max(clamp(8px, 2.4vw, 24px), env(safe-area-inset-left));
+    padding-right: max(clamp(8px, 2.4vw, 24px), env(safe-area-inset-right));
   }
-  :is(.app-shell, .modal-panel, .unit-inspect-dialog, .obs-overlay-stage) :is(button, summary, .btn, .chk-inline) {
+  :is(.app-shell, .modal-panel, .unit-inspect-dialog, .obs-overlay-stage, .mobile-bottom-nav) :is(button, summary, .btn, .chk-inline, .chk-watch) {
     min-block-size: 44px;
     min-inline-size: 44px;
     max-inline-size: 100%;
@@ -411,14 +410,40 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
     font-size: 13px;
     line-height: 1.25;
   }
-  .chk-inline :is(input[type="checkbox"], input[type="radio"]) { width: 20px; height: 20px; }
+  :is(.chk-inline, .chk-watch) :is(input[type="checkbox"], input[type="radio"]) { width: 20px; height: 20px; }
   .unit-reference-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; }
   .unit-reference-links { gap: 0 10px; }
   :is(a.th-box-chip, a.th-link-mini) { display: inline-flex; align-items: center; min-height: 44px; }
   .th-kpi-starter a { display: inline-flex; align-items: center; min-height: 44px; }
-  .modal-backdrop { padding: 8px; }
+  .modal-backdrop {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
   .modal-panel { max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .modal-body { min-height: 0; overscroll-behavior: contain; }
+  .console-menu:not([open]) > .console-menu-panel { display: none; }
+  #btnRollDice { min-height: 44px; }
+  #tableRollHost .fr-controls-grid :is(input[type="number"], select) { min-height: 44px; }
+  .table-actions .btn, .table-distance input { min-height: 44px; }
+  .sb-big-counters { grid-template-columns: 1fr; }
+  .sb-counter { flex-direction: row; align-items: center; gap: 6px; text-align: start; }
+  .sb-counter > span { margin: 0; font-size: 13px; }
+  .sb-step-row .btn { justify-content: center; font-size: 20px; }
+  .sb-round-bar .tab-strip { max-width: 100%; }
+}
+
+@media screen and (max-width: 720px), screen and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse) {
+  html { scroll-padding-block-end: calc(70px + env(safe-area-inset-bottom)); }
+  .app-shell { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  .mobile-bottom-nav {
+    padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+  }
+  .map-tool-buttons { display: none; }
+  .map-tool-select { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; font-size: 13px; }
+  .map-tool-select select { flex: 1; min-width: 0; }
+}
+
+@media screen and (max-width: 720px) {
   .modal-header, .modal-body { padding-inline: 10px; }
   .picker-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 132px); }
   .picker-toolbar { gap: 4px 8px; }
@@ -428,7 +453,6 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
 
   .top-utility-actions .btn { padding-inline: 8px; font-size: 12px; }
   .brand-sub { display: none; }
-  #btnRollDice { min-height: 44px; }
   #arenaPhaseSwitcher { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #arenaPhaseSwitcher button { white-space: normal; }
   .top-actions { display: grid; grid-template-columns: 1fr auto; }
@@ -442,7 +466,6 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .arena-controls .btn-sm { padding-inline: 7px; }
   .arena-controls > .console-menu { position: static; }
   .arena-controls > .console-menu > .console-menu-panel { inset-inline: 0; max-width: 100%; }
-  .console-menu:not([open]) > .console-menu-panel { display: none; }
   #arenaAttackSetup > div { flex: 1 1 100%; }
   #arenaAttackSetup .btn { flex: 1; }
   .arena-presets > span { display: block; }
@@ -465,18 +488,88 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   #armyWorkspace .card-head .inline-controls { min-width: 0; max-width: 100%; }
   :is(#abCompareListSel, #abClashOppSel) { width: 100%; }
 
-  .map-tool-buttons { display: none; }
   .map-editor > .card-head > .inline-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; min-width: 0; }
   .map-editor > .card-head :is(select, #btnMapSendArena) { grid-column: 1 / -1; width: 100%; min-width: 0; }
   .map-editor > .card-head .btn { justify-content: center; padding-inline: 5px; }
-  .map-tool-select { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; font-size: 13px; }
-  .map-tool-select select { flex: 1; min-width: 0; }
   .map-selection span { flex-basis: 100%; }
   .map-toolbar .chk-inline { margin-inline-end: 6px; }
   #scMissionCreatorForm :is(.form-row-2, .form-row-3) { grid-template-columns: minmax(0, 1fr); }
+}
 
-  .sb-counter { flex-direction: row; align-items: center; gap: 6px; text-align: start; }
-  .sb-counter > span { margin: 0; font-size: 13px; }
-  .sb-step-row .btn { justify-content: center; font-size: 20px; }
-  .sb-round-bar .tab-strip { max-width: 100%; }
+@media screen and (min-width: 721px) and (any-pointer: coarse) {
+  .top-bar-primary { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .app-view-tabs { grid-column: 1 / -1; width: 100%; }
+  .app-view-tab { flex: 1 1 auto; justify-content: center; }
+  .top-utility-actions { grid-column: 2; grid-row: 1; }
+  .top-utility-actions kbd { display: none; }
+  .sb-players-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .arena-controls { position: relative; }
+  .arena-controls > .console-menu { position: static; }
+  .arena-controls > .console-menu > .console-menu-panel { min-width: 240px; }
+}
+
+@media screen and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse) {
+  .app-shell { padding-top: max(6px, env(safe-area-inset-top)); }
+  .top-bar, html[data-theme="light"] .top-bar { padding-block: 5px; margin-bottom: 8px; }
+  .top-bar-primary { display: flex; gap: 4px 10px; }
+  .app-view-tabs { display: none; }
+  .top-utility-actions { width: auto; }
+  .brand-sub { display: none; }
+  .brand-title { font-size: 21px; }
+  .brand-emblem, html[data-theme="light"] .brand-emblem { width: 34px; height: 34px; }
+  .mobile-bottom-nav { padding-block: 3px calc(3px + env(safe-area-inset-bottom)); }
+  .mob-nav-btn { flex-direction: row; justify-content: center; gap: 6px; }
+  .mob-nav-btn small { font-size: 13px; }
+  .utility-menu > .console-menu-panel { max-height: calc(100dvh - 130px); overflow: auto; }
+
+  .arena-panel-head { padding: 5px 10px; }
+  .top-bar-arena { padding: 5px 8px; }
+  .top-bar-arena #arenaPhaseSwitcher { display: flex; width: auto; flex: 1 1 auto; }
+  .top-actions { display: flex; width: auto; flex: 1 1 auto; justify-content: flex-end; }
+  .dist-slider input { width: clamp(64px, 12vw, 138px); }
+  .arena-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(214px, 36%); }
+  .arena-card > * { grid-column: 1 / -1; min-width: 0; }
+  .arena-card > .arena-wounds-hud {
+    grid-area: 3 / 2 / span 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "round" "alpha" "bravo";
+    align-content: start;
+    padding: 5px;
+    gap: 4px;
+  }
+  .arena-card > .arena-canvas-wrap { grid-area: 3 / 1; height: clamp(146px, 45dvh, 224px); }
+  .arena-card > .arena-topbar { grid-area: 4 / 1; padding: 6px; }
+  .hud-unit-box, html[data-theme="light"] .hud-unit-box { padding: 5px; }
+  .hud-unit-name { font-size: 18px; }
+  .hud-side-tag { gap: 2px 4px; }
+  .hud-round { flex-direction: row; justify-content: flex-start; gap: 6px; }
+  .hud-round strong { font-size: 18px; }
+  .hud-round-bar { margin: 0 0 0 auto; }
+  .hud-portrait-frame, .hud-portrait-frame.hud-faction-protoss, .hud-portrait-frame.hud-faction-zerg {
+    width: 45px; height: 45px; flex-basis: 45px;
+  }
+  .hud-meter { grid-template-columns: auto minmax(0, 1fr); }
+  .arena-transport { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .arena-transport .btn { justify-content: center; }
+  .arena-controls > .console-menu[open] { flex: 1 1 100%; }
+  .arena-controls > .console-menu > .console-menu-panel { position: static; margin-top: 5px; }
+  .arena-presets .preset-strip { flex-wrap: nowrap; overflow-x: auto; }
+  .arena-presets .preset-pill { flex: none; }
+  #arenaAttackSetup > div { flex: 1 1 auto; }
+  #arenaAttackSetup .btn { flex: none; }
+
+  .table-actions { display: flex; }
+  .guided-attack-counts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+  .guided-primary { width: auto; }
+  #scMapCanvas { max-width: 92dvh; }
+  #skirmishCanvas { max-width: 57dvh; }
+  .skirmish-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #guideModalBody .htp-tab-bar { display: none; }
+  .guide-chapter-select { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .guide-chapter-select select { flex: 1; min-width: 0; }
+  #unitPickerBody { padding: 6px 10px; }
+  .picker-fields { width: auto; flex: 1 1 260px; grid-template-columns: minmax(0, 1fr) auto; }
+  .picker-toolbar { gap: 4px 8px; margin-bottom: 5px; }
+  .vut-sprite-box { width: 64px; height: 72px; flex-basis: 64px; }
+  .inspect-portrait img, .inspect-modes img { max-height: 35dvh; }
 }
