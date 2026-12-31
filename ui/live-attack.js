@@ -19,7 +19,9 @@
   }
 
   function savedAttack(target) {
-    return liveDrafts().find((draft) => score().sameTableSquad(draft.target, target));
+    const saved = log().read();
+    return liveDrafts(saved).find((draft) => score().sameTableSquad(draft.target, target)
+      && !saved.entries.some((row) => row.id === draft.id));
   }
 
   function saveAttack(draft) {
@@ -32,6 +34,22 @@
   function correctionDrafts() {
     const { liveCorrections } = log().read();
     return Array.isArray(liveCorrections) ? liveCorrections : [];
+  }
+
+  function hasAttackProgress(draft) {
+    if (draft.dice || (draft.distance !== '' && draft.distance != null)) return true;
+    const manual = draft.manual;
+    return Boolean(manual && (manual.weapon || (manual.hits !== '' && manual.hits != null)
+      || Number(manual.bypass) || Number(manual.armorSaved) || Number(manual.evadeSaved) || Number(manual.dmgPerHit) > 1));
+  }
+
+  function getDrafts() {
+    const saved = log().read();
+    const recorded = new Set(saved.entries.map((entry) => entry.id));
+    return {
+      attacks: liveDrafts(saved).filter((row) => !recorded.has(row.id) && hasAttackProgress(row)),
+      corrections: Array.isArray(saved.liveCorrections) ? saved.liveCorrections : [],
+    };
   }
 
   function saveCorrection(correction, patch) {
@@ -58,7 +76,10 @@
         if (dialog.open) return;
         body.replaceChildren();
         status('');
-        (returnTo?.() || document.getElementById('sbMatchNow'))?.focus({ preventScroll: true });
+        score().refreshAttackActions();
+        const target = returnTo?.() || document.getElementById('sbMatchNow');
+        target?.focus({ preventScroll: true });
+        if (target?.id === 'sbLatestAttack') target.scrollIntoView({ block: 'nearest' });
       });
     }
     returnTo = triggerLookup;
@@ -96,7 +117,7 @@
     });
   }
 
-  function showSetup(target, saved = {}) {
+  function showSetup(target, saved = {}, resumeImmediately = false) {
     const attackers = score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
     const setup = { id: log().newId(), attacker: attackers.length === 1 ? squadKey(attackers[0]) : '',
       mode: score().getStateSnapshot().phaseIdx === 2 ? 'fighting' : 'shooting',
@@ -112,6 +133,7 @@
         <label class="chk-inline" data-ranged><input name="cover" type="checkbox"> Defender in cover</label>
         <label class="chk-inline" data-siege hidden><input name="siege" type="checkbox"> Siege Mode</label>
         <label data-template hidden>Models under template <input name="templateHits" type="number" inputmode="numeric" min="1" max="${target.modelsAlive}"></label>
+        <button type="button" class="btn live-repeat-setup" data-repeat-setup hidden></button>
         <p class="muted" data-weapon-preview aria-live="polite"></p>
         <button class="btn btn-primary" type="submit">Enter physical dice</button>
       </form>` : '<p>Deploy an opposing squad in Live to choose its weapon and calculate the dice pools.</p>'}
@@ -134,6 +156,8 @@
     fields.siege.checked = setup.siege;
     let selected = setup.weapon;
     let attack;
+    let recent;
+    const repeat = form.querySelector('[data-repeat-setup]');
     const attackKey = (attacker) => JSON.stringify([attacker, target, attack.ctx, attack.defenderBefore, attack.distance]);
     const poolKey = (attacker) => {
       const { templateHits, ...context } = attack.ctx;
@@ -151,6 +175,12 @@
       body.querySelectorAll('[data-ranged]').forEach((row) => { row.hidden = !ranged; });
       body.querySelector('[data-siege]').hidden = !siege;
       fields.distance.disabled = !ranged;
+      const lastSetup = attacker && score().recentAttackSetup(attacker);
+      recent = lastSetup?.mode === fields.mode.value ? lastSetup : null;
+      repeat.hidden = !recent;
+      if (recent) {
+        repeat.textContent = `Use last setup · ${recent.weapon}${ranged ? ` · ${recent.distance}″ · ${recent.cover ? 'cover' : 'open'}` : ''}`;
+      }
       Object.assign(setup, { attacker: fields.attacker.value, mode: fields.mode.value, distance: fields.distance.value,
         cover: ranged && fields.cover.checked, siege: siege && fields.siege.checked, templateHits: fields.templateHits.value });
       const validDistance = !ranged || (fields.distance.value !== '' && fields.distance.validity.valid);
@@ -179,6 +209,17 @@
       begin.textContent = resume ? 'Resume physical dice' : 'Enter physical dice';
       saveAttack(setup);
     }
+    repeat.addEventListener('click', () => {
+      if (!recent) return;
+      const weapon = recent.weapon;
+      selected = weapon;
+      fields.distance.value = recent.distance;
+      fields.cover.checked = recent.cover;
+      update();
+      if (attack && attack.ctx.weapon.name !== weapon) {
+        body.querySelector('[data-weapon-preview]').append(' The last weapon is unavailable against this target. Check the selected weapon.');
+      }
+    });
     form.addEventListener('input', update);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -191,6 +232,11 @@
       showGuided(attack, target, attacker, setup, draft);
     });
     update();
+    const attacker = attackers.find((row) => squadKey(row) === setup.attacker);
+    if (resumeImmediately && canResume(attacker) && form.checkValidity()) {
+      form.requestSubmit();
+      return;
+    }
     focusStart();
   }
 
@@ -213,7 +259,10 @@
       return false;
     }
     if (correction) log().replace(entry, clearCorrection(correction));
-    else log().record(entry, { liveDraft: null, liveDrafts: liveDrafts().filter((row) => row.id !== entry.id) });
+    else {
+      log().record(entry, { liveDraft: null, liveDrafts: liveDrafts().filter((row) => row.id !== entry.id) });
+      returnTo = () => document.getElementById('sbLatestAttack');
+    }
     document.dispatchEvent(new Event('table-roll-recorded'));
     dialog.close();
     return true;
@@ -359,16 +408,72 @@
     focusStart(correction && root.matchMedia('(pointer: fine)').matches ? form.elements.hits : undefined);
   }
 
-  function open(target) {
-    openShell(() => Array.from(document.querySelectorAll('[data-sb-attack]')).find((el) => el.dataset.sbAttack === squadKey(target)));
-    const saved = savedAttack(target);
-    const existing = saved && !log().read().entries.some((entry) => entry.id === saved.id) ? saved : null;
+  function showAttack(target, resume, preferredAttacker) {
+    const existing = savedAttack(target);
     if (existing?.manual?.open) showManual(target, existing.manual, { id: existing.id, setup: { ...existing, target } });
-    else showSetup(target, existing || {});
+    else showSetup(target, existing || (preferredAttacker ? { attacker: preferredAttacker } : {}), resume);
   }
 
-  function openCorrection(id) {
-    openShell(() => document.getElementById('sb-roll-' + id)?.querySelector('[data-sb-correct]') || document.getElementById('sbTimelineHeading'));
+  function open(target, resume = false) {
+    openShell(() => Array.from(document.querySelectorAll('[data-sb-attack]')).find((el) => el.dataset.sbAttack === squadKey(target)));
+    showAttack(target, resume);
+  }
+
+  function openFrom(side, preferredAttacker) {
+    openShell(() => (preferredAttacker && Array.from(document.querySelectorAll('[data-sb-start-from]'))
+      .find((el) => el.dataset.sbStartFrom === preferredAttacker)) || document.getElementById('btnSbStartAttack'));
+    const targets = score().getTableTargets();
+    const attackers = targets.filter((row) => row.playerKey === side);
+    const defenders = targets.filter((row) => row.playerKey !== side);
+    if (!attackers.length || !defenders.length) {
+      body.innerHTML = '<p>Deploy a squad on each side to start an attack.</p>';
+      focusStart();
+      return;
+    }
+    const options = (rows, selected) => rows.map((row) => {
+      const key = squadKey(row);
+      return `<option value="${escape(key)}" ${key === selected ? 'selected' : ''}>${escape(row.label)}</option>`;
+    }).join('');
+    body.innerHTML = `<form class="live-attack-setup">
+      <label>Attacking squad <select name="attacker" required><option value="">Choose a squad</option>
+        ${options(attackers, preferredAttacker || (attackers.length === 1 ? squadKey(attackers[0]) : null))}</select></label>
+      <label>Defending squad <select name="defender" required><option value="">Choose a target</option>
+        ${options(defenders, defenders.length === 1 ? squadKey(defenders[0]) : null)}</select></label>
+      <p class="muted" data-existing-attack role="status" hidden></p>
+      <button type="submit" class="btn btn-primary">Choose weapon</button>
+    </form>`;
+    const form = body.querySelector('form');
+    const hint = form.querySelector('[data-existing-attack]');
+    const next = form.querySelector('button[type="submit"]');
+    const selectedTarget = () => defenders.find((row) => squadKey(row) === form.elements.defender.value);
+    function update() {
+      const target = selectedTarget();
+      const draft = target && getDrafts().attacks.find((row) => score().sameTableSquad(row.target, target));
+      const savedAttacker = draft && targets.find((row) => squadKey(row) === (draft.manual?.open ? draft.manual.attackerKey : draft.attacker));
+      hint.hidden = !draft;
+      hint.textContent = savedAttacker ? `Saved attack from ${savedAttacker.name}.` : 'This defender has a saved attack.';
+      next.textContent = draft ? 'Resume saved attack' : 'Choose weapon';
+      next.disabled = !target || !form.elements.attacker.value;
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const current = score().getTableTargets();
+      const target = current.find((row) => score().sameTableSquad(row, selectedTarget()));
+      const attacker = current.find((row) => row.playerKey === side && squadKey(row) === form.elements.attacker.value);
+      if (!target || !attacker) return status('A squad is no longer deployed. Reopen the attack to choose from the current squads.');
+      const draft = getDrafts().attacks.find((row) => score().sameTableSquad(row.target, target));
+      if (draft) showAttack(target, true);
+      else showSetup(target, { attacker: squadKey(attacker) });
+    });
+    update();
+    focusStart();
+  }
+
+  function openCorrection(id, options = {}) {
+    openShell(() => (options.fromResult && document.getElementById(options.trigger || 'btnSbCorrectLatest'))
+      || document.getElementById('sb-roll-' + id)?.querySelector('[data-sb-correct]')
+      || document.getElementById('sbTimelineHeading'));
     const correction = score().getTableRollCorrection(id);
     if (correction.error) {
       body.innerHTML = correction.blockerId ? '<button class="btn" type="button" data-review-later>Review later attack</button>' : '';
@@ -379,15 +484,7 @@
     const { entry } = correction;
     const saved = correctionDrafts().find((row) => row.id === id);
     const resumable = saved?.version === correction.version ? saved : null;
-    body.innerHTML = `
-      <p><strong>${escape(entry.weapon)} → ${escape(entry.defender)}</strong></p>
-      <p>${entry.damage} damage · ${entry.kills} lost · Supply ${entry.supplyBefore} → ${entry.supplyAfter}</p>
-      ${saved && !resumable ? '<p class="muted">The recorded attack changed. Review the current dice before starting a new correction.</p>' : ''}
-      <div class="inline-controls">
-        <button class="btn btn-primary" data-edit-dice>${resumable ? 'Resume correction' : 'Edit recorded dice'}</button>
-        <button class="btn" data-remove-attack>Undo this attack</button>
-      </div>`;
-    body.querySelector('[data-edit-dice]').addEventListener('click', () => {
+    function editDice() {
       if (entry.liveAttack) {
         const { attack, attacker, draft } = entry.liveAttack;
         showGuided(attack, entry.live, attacker, {}, resumable?.dice || { ...draft, appliedId: null, trail: ['attack'] }, correction);
@@ -397,16 +494,43 @@
           evadeSaved: m.rrEvadeSaved, dmgPerHit: m.rrDmgPerHit };
         showManual(entry.live, { weapon: entry.weapon, ...(resumable?.manual || entry.liveManual || fallback) }, { correction });
       }
-    });
+    }
+    if (options.edit && (!saved || resumable)) {
+      editDice();
+      return;
+    }
+    body.innerHTML = `
+      <p><strong>${escape(entry.weapon)} → ${escape(entry.defender)}</strong></p>
+      <p>${entry.damage} damage · ${entry.kills} lost · Supply ${entry.supplyBefore} → ${entry.supplyAfter}</p>
+      ${saved && !resumable ? '<p class="muted">The recorded attack changed. Review the current dice before starting a new correction.</p>' : ''}
+      <div class="inline-controls">
+        <button class="btn btn-primary" data-edit-dice>${resumable ? 'Resume correction' : 'Edit recorded dice'}</button>
+        <button class="btn" data-remove-attack>Undo this attack</button>
+      </div>`;
+    body.querySelector('[data-edit-dice]').addEventListener('click', editDice);
     body.querySelector('[data-remove-attack]').addEventListener('click', () => {
-      const result = score().retractTableRoll(entry.id, correction.version);
-      if (result.error) return status(result.error);
-      log().markUndone(entry.id, clearCorrection(correction));
-      document.dispatchEvent(new Event('table-roll-recorded'));
+      const error = retract(correction);
+      if (error) return status(error);
       dialog.close();
     });
     focusStart();
   }
 
-  root.SCTMG_LIVE_ATTACK = { open, openCorrection };
+  function retract(correction) {
+    const result = score().retractTableRoll(correction.entry.id, correction.version);
+    if (result.error) return result.error;
+    log().markUndone(correction.entry.id, clearCorrection(correction));
+    document.dispatchEvent(new Event('table-roll-recorded'));
+  }
+
+  function undo(id) {
+    const correction = score().getTableRollCorrection(id);
+    const error = correction.error || retract(correction);
+    if (!error) return true;
+    openCorrection(id, { fromResult: true, trigger: 'btnSbUndoAttack' });
+    if (!correction.error) status(error);
+    return false;
+  }
+
+  root.SCTMG_LIVE_ATTACK = { open, openFrom, openCorrection, undo, getDrafts };
 }(globalThis));

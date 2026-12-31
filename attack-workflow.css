@@ -141,6 +141,7 @@
 .live-attack-setup, .live-manual-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
 .live-attack-setup label:not(.chk-inline), .live-manual label { display: grid; gap: 4px; }
 .live-attack-setup > p { grid-column: 1 / -1; margin: 0; }
+.live-repeat-setup { grid-column: 1 / -1; justify-self: start; white-space: normal; text-align: start; }
 .live-dice-stepper { display: flex; gap: 5px; }
 .live-dice-stepper input { width: 68px; }
 .live-manual-counts { margin-block: 10px; }
@@ -163,12 +164,49 @@
 .sb-now-links { margin-inline-start: auto; }
 .sb-sync-note { color: var(--muted); font-size: 13px; }
 .sb-sync-note[data-sb-stale] { color: var(--text); font-weight: 700; }
-.sb-roll-feedback { flex-basis: 100%; margin: 0; color: var(--text); font-size: 12px; }
+.sb-latest-attack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 9px 12px;
+  border-inline-start: 3px solid var(--primary);
+  scroll-margin-block-start: 140px;
+}
+.sb-latest-attack-result { flex: 1 1 250px; min-width: 0; overflow-wrap: anywhere; }
+.sb-latest-attack-result h3 { margin: 0 0 3px; font-size: 13px; color: var(--primary); }
+.sb-attack-correction { margin-block-start: 3px; color: var(--text); font-weight: 700; }
+.sb-viewer-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+.sb-viewer-clock, .sb-large-team span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.sb-spectator:not(.sb-spectator-large) .sb-viewer-overview { display: contents; }
+.sb-spectator-large .sb-viewer-overview { display: grid; gap: 0 12px; }
+.sb-large-score { padding: 10px 13px; }
+.sb-large-score-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sb-large-score-meta > strong { font-size: clamp(15px, 2vw, 25px); }
+.sb-large-score-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+}
+.sb-large-team { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.sb-large-team:last-child { text-align: end; }
+.sb-large-team span { font-size: clamp(17px, 2.4vw, 32px); }
+.sb-large-score-value { font-size: clamp(30px, 5vw, 72px); line-height: 1; color: var(--primary); white-space: nowrap; }
+.sb-spectator-large .sb-latest-attack { font-size: clamp(16px, 2.4vw, 28px); }
+html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
+@media (min-width: 700px) {
+  .sb-spectator-large .sb-viewer-overview:has(.sb-latest-attack) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
 .sb-viewer-squads, .sb-viewer-markers { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .sb-viewer-squads { padding-inline-start: 0; list-style: none; }
 :is(#sbPlayers, #sbObjectives, #sbTimelineHeading, [id^="sbRoster-"], [id^="sbSupply-"]) { scroll-margin-block-start: 140px; }
 .sb-tl-row > span:nth-child(2) { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.sb-tl-row [data-sb-correct] { flex-shrink: 0; }
+.sb-timeline-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.sb-timeline-actions [hidden] { display: none; }
+#sbViewerTimeline { scroll-margin-block-start: 90px; }
 #sbViewerTimeline:focus-visible { outline-offset: -2px; }
 @media (max-width: 680px) {
   .sb-now-status { flex-basis: 100%; }
@@ -178,6 +216,8 @@
 }
 @media (max-width: 520px) {
   .live-attack-setup, .live-manual-counts { grid-template-columns: minmax(0, 1fr); }
+  .sb-tl-row:has([data-sb-attack-details]:not([hidden])) { flex-wrap: wrap; }
+  .sb-timeline-actions:has([data-sb-attack-details]:not([hidden])) { flex-basis: 100%; }
 }
 .unit-inspect-dialog h3 { margin: 12px 0 6px; font-size: 15px; }
 .inspect-portrait, .inspect-modes figure {
@@ -258,6 +298,7 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   .sb-viewer-layout .sb-viewer-players .card-head { min-block-size: 54px; }
   .sb-viewer-players .card-title { overflow-wrap: anywhere; }
   #sbViewerTimeline { max-height: clamp(180px, calc(100dvh - 280px), 340px); }
+  .sb-viewer-overview:has(.sb-latest-attack) + .sb-viewer-layout #sbViewerTimeline { max-height: clamp(130px, calc(100dvh - 360px), 340px); }
 }
 
 @media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px),
