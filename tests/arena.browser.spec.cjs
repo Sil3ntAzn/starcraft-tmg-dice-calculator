@@ -176,4 +176,82 @@ test.describe('mobile and offline', () => {
     await expect(page.locator('#rrLiveOutcome')).toContainText('0 Slain');
     await expect(page.locator('#rrLiveOutcome')).toContainText('3 Dmg marker');
   });
+
+  test('keeps the main workspace controls readable and tappable across the phone layout', async ({ page }) => {
+    await openArena(page, { a: 'marine', b: 'siege_tank', mode: 'shooting', dist: '10' });
+    const switchTo = async (view) => {
+      const tab = page.locator(`.mob-nav-btn[data-app-view="${view}"]`);
+      await tab.tap();
+      await expect(tab).toHaveAttribute('aria-current', 'page');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    };
+    const expectTouchTarget = async (control) => {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    };
+    await expectTouchTarget(page.getByRole('button', { name: 'Step', exact: true }));
+    await page.getByText('Display & audio', { exact: true }).tap();
+    const biome = page.getByRole('combobox', { name: 'Battlefield', exact: true });
+    await expectTouchTarget(biome);
+    await biome.selectOption('char');
+    await page.getByText('Display & audio', { exact: true }).tap();
+
+    await switchTo('table');
+    await expectTouchTarget(page.getByLabel('Distance (in.)'));
+    await page.getByRole('button', { name: 'Choose attacker. Current unit: Marine' }).tap();
+    const roster = page.getByRole('dialog', { name: 'HD-2D Roster · Unit A' });
+    await expectTouchTarget(roster.getByRole('button', { name: 'Protoss', exact: true }));
+    const search = roster.getByRole('searchbox');
+    await expect(search).toHaveCSS('font-size', '16px');
+    await search.fill('marauder');
+    await roster.locator('[data-pk-pick="marauder"]').tap();
+    await expect(page.getByRole('button', { name: 'Choose attacker. Current unit: Marauder' })).toBeVisible();
+
+    await switchTo('army');
+    const listSettings = page.locator('.ab-list-settings');
+    await expect(listSettings).not.toHaveAttribute('open', '');
+    await expectTouchTarget(page.getByRole('button', { name: /Prices \(/ }));
+    await listSettings.locator('summary').tap();
+    await expectTouchTarget(page.getByRole('textbox', { name: 'Army Name' }));
+    await page.getByRole('textbox', { name: 'Army Name' }).fill('Phone list');
+    await page.getByRole('button', { name: /Prices \(/ }).tap();
+    await expect(listSettings.locator('summary')).toContainText('Phone list');
+    await expect(page.locator('#abPriceSearch')).toHaveCSS('font-size', '16px');
+
+    await switchTo('map');
+    await expectTouchTarget(page.getByRole('button', { name: 'Fair Map' }));
+    await expectTouchTarget(page.getByRole('combobox', { name: 'Map tool' }));
+    await page.getByText('Mission Creator', { exact: false }).tap();
+    await expectTouchTarget(page.locator('#scMissionCreatorForm input[name="startingSupply"]'));
+
+    await switchTo('scoreboard');
+    const addPoint = page.getByRole('button', { name: 'Add a victory point for P1' });
+    await expectTouchTarget(addPoint);
+    await addPoint.tap();
+    await expect(addPoint.locator('..').locator('.sb-val-big')).toHaveText('1');
+    await page.getByRole('button', { name: /Three-Pool Dice Tray/ }).tap();
+    await expectTouchTarget(page.locator('#frDice'));
+  });
+
+  test('drags a mission marker with one finger and updates the setup sheet', async ({ page }) => {
+    await page.goto('?v=map');
+    await page.getByRole('button', { name: 'Setup Sheet' }).tap();
+    const markerX = page.getByRole('row', { name: /Mission Marker M5/ }).getByRole('cell').nth(2);
+    await expect(markerX).toHaveText('27"');
+    const canvas = page.locator('#scMapCanvas');
+    await canvas.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const board = await canvas.boundingBox();
+    const x = board.x + board.width / 2;
+    const y = board.y + board.height / 2;
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 30, y: y + 22 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(markerX).not.toHaveText('27"');
+    await expect(page.getByRole('button', { name: /Rotate 15°/ })).toBeVisible();
+  });
 });

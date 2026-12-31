@@ -1501,15 +1501,17 @@
           ${pin ? '<button type="button" id="btnClearPin" class="btn btn-sm">Clear Pin</button>' : ''}
         </div>
         ${!pin ? '<p class="muted">Click <strong>📌 Pin Current Attacker Build</strong>, then toggle Upgrades, Small/Large size, or Buffs on the active attacker to compare exact Damage, Wipe %, and Mineral Efficiency side-by-side!</p>' : `
-        <table class="audit-table">
-          <thead><tr><th>Metric</th><th>Pinned: ${esc(pin.label)}</th><th>Live: ${esc(uA.name)} (${aO.upgrades.length ? aO.upgrades.join(', ') : 'Base'})</th><th>Delta</th></tr></thead>
-          <tbody>
-            <tr><td>Mineral Cost</td><td>${pin.cost} Min</td><td>${getUnitMineralsForOpts(uA, aO)} Min</td><td>${getUnitMineralsForOpts(uA, aO) - pin.cost >= 0 ? '+' : ''}${getUnitMineralsForOpts(uA, aO) - pin.cost}</td></tr>
-            <tr><td>Expected Damage</td><td>${pin.sim.avgDamage}</td><td><strong>${lastSim.avgDamage}</strong></td><td><strong>${(lastSim.avgDamage - pin.sim.avgDamage) >= 0 ? '+' : ''}${(lastSim.avgDamage - pin.sim.avgDamage).toFixed(2)}</strong></td></tr>
-            <tr><td>Avg Models Slain</td><td>${pin.sim.avgKills}</td><td><strong>${lastSim.avgKills}</strong></td><td>${(lastSim.avgKills - pin.sim.avgKills) >= 0 ? '+' : ''}${(lastSim.avgKills - pin.sim.avgKills).toFixed(2)}</td></tr>
-            <tr><td>Full Wipe %</td><td>${Math.round(pin.sim.wipeProb * 100)}%</td><td><strong>${Math.round(lastSim.wipeProb * 100)}%</strong></td><td>${Math.round((lastSim.wipeProb - pin.sim.wipeProb) * 100)}%</td></tr>
-          </tbody>
-        </table>`}
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Attacker build comparison">
+          <table class="audit-table">
+            <thead><tr><th>Metric</th><th>Pinned: ${esc(pin.label)}</th><th>Live: ${esc(uA.name)} (${aO.upgrades.length ? aO.upgrades.join(', ') : 'Base'})</th><th>Delta</th></tr></thead>
+            <tbody>
+              <tr><td>Mineral Cost</td><td>${pin.cost} Min</td><td>${getUnitMineralsForOpts(uA, aO)} Min</td><td>${getUnitMineralsForOpts(uA, aO) - pin.cost >= 0 ? '+' : ''}${getUnitMineralsForOpts(uA, aO) - pin.cost}</td></tr>
+              <tr><td>Expected Damage</td><td>${pin.sim.avgDamage}</td><td><strong>${lastSim.avgDamage}</strong></td><td><strong>${(lastSim.avgDamage - pin.sim.avgDamage) >= 0 ? '+' : ''}${(lastSim.avgDamage - pin.sim.avgDamage).toFixed(2)}</strong></td></tr>
+              <tr><td>Avg Models Slain</td><td>${pin.sim.avgKills}</td><td><strong>${lastSim.avgKills}</strong></td><td>${(lastSim.avgKills - pin.sim.avgKills) >= 0 ? '+' : ''}${(lastSim.avgKills - pin.sim.avgKills).toFixed(2)}</td></tr>
+              <tr><td>Full Wipe %</td><td>${Math.round(pin.sim.wipeProb * 100)}%</td><td><strong>${Math.round(lastSim.wipeProb * 100)}%</strong></td><td>${Math.round((lastSim.wipeProb - pin.sim.wipeProb) * 100)}%</td></tr>
+            </tbody>
+          </table>
+        </div>`}
       `;
       rootEl.querySelector('#btnPinBuild').addEventListener('click', () => {
         appState.pinnedBuild = {
@@ -1524,40 +1526,44 @@
     } else if (appState.deckTab === 'attrition') {
       const rows = E.runAttritionForecast(uA, uB, simMode, opts, 3);
       document.getElementById('attritionRoot').innerHTML = `
-        <table class="audit-table">
-          <thead><tr><th>Round</th><th>Cumulative Avg DMG</th><th>Avg Target Models Left</th><th>Avg Target Supply Left</th><th>Cumulative Wipe %</th></tr></thead>
-          <tbody>
-            ${rows.map((r) => `
-              <tr>
-                <td><strong>Round ${r.round}</strong></td>
-                <td>${r.avgCumulativeDamage}</td>
-                <td>${r.avgModelsRemaining} / ${bO.modelsAlive}</td>
-                <td>${r.avgSupplyRemaining}</td>
-                <td><strong>${Math.round(r.wipeProb * 100)}%</strong></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Attrition forecast">
+          <table class="audit-table">
+            <thead><tr><th>Round</th><th>Cumulative Avg DMG</th><th>Avg Target Models Left</th><th>Avg Target Supply Left</th><th>Cumulative Wipe %</th></tr></thead>
+            <tbody>
+              ${rows.map((r) => `
+                <tr>
+                  <td><strong>Round ${r.round}</strong></td>
+                  <td>${r.avgCumulativeDamage}</td>
+                  <td>${r.avgModelsRemaining} / ${bO.modelsAlive}</td>
+                  <td>${r.avgSupplyRemaining}</td>
+                  <td><strong>${Math.round(r.wipeProb * 100)}%</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
       `;
     } else if (appState.deckTab === 'roi') {
       const roi = E.runResourceRoi(uA, uB, simMode, opts);
       document.getElementById('roiRoot').innerHTML = `
         <p class="muted" style="margin-top:0;">Baseline: <strong>${roi.baseline.avgDamage} DMG</strong> (${Math.round(roi.baseline.wipeProb * 100)}% Wipe). Positive delta = more offensive damage; negative delta = damage prevented by defensive buff.</p>
-        <table class="audit-table">
-          <thead><tr><th>Side</th><th>Buff / Ability / Upgrade</th><th>Cost</th><th>New Avg DMG</th><th>Δ Damage</th><th>Δ Wipe %</th></tr></thead>
-          <tbody>
-            ${roi.rows.map((r) => `
-              <tr>
-                <td><span class="tag-pill">${r.side === 'offense' ? '⚔️ Offense' : '🛡️ Defense'}</span></td>
-                <td><strong>${esc(r.label)}</strong></td>
-                <td>${esc(r.cost)}</td>
-                <td>${r.avgDamage}</td>
-                <td class="${r.deltaDmg > 0 ? 'txt-good' : (r.deltaDmg < 0 ? 'txt-info' : '')}"><strong>${r.deltaDmg >= 0 ? '+' : ''}${r.deltaDmg}</strong></td>
-                <td>${r.deltaWipe >= 0 ? '+' : ''}${r.deltaWipe}%</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Resource ROI breakdown">
+          <table class="audit-table">
+            <thead><tr><th>Side</th><th>Buff / Ability / Upgrade</th><th>Cost</th><th>New Avg DMG</th><th>Δ Damage</th><th>Δ Wipe %</th></tr></thead>
+            <tbody>
+              ${roi.rows.map((r) => `
+                <tr>
+                  <td><span class="tag-pill">${r.side === 'offense' ? '⚔️ Offense' : '🛡️ Defense'}</span></td>
+                  <td><strong>${esc(r.label)}</strong></td>
+                  <td>${esc(r.cost)}</td>
+                  <td>${r.avgDamage}</td>
+                  <td class="${r.deltaDmg > 0 ? 'txt-good' : (r.deltaDmg < 0 ? 'txt-info' : '')}"><strong>${r.deltaDmg >= 0 ? '+' : ''}${r.deltaDmg}</strong></td>
+                  <td>${r.deltaWipe >= 0 ? '+' : ''}${r.deltaWipe}%</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
       `;
     } else if (appState.deckTab === 'charge') {
       const rootEl = document.getElementById('chargeRoot');
@@ -1765,19 +1771,21 @@
         ${prod.pctOff ? `<span class="discount-badge">-${prod.pctOff}% vs MSRP</span>` : ''}
         <a href="${esc(prod.url)}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Open on ThriftHammer ↗</a>
       </div>
-      <table class="audit-table">
-        <thead><tr><th>Retailer</th><th>Price</th><th>Discount</th><th>Stock Status</th></tr></thead>
-        <tbody>
-          ${(prod.retailers || []).map((r) => `
-            <tr>
-              <td><strong>${esc(r.retailer)}</strong></td>
-              <td><strong>$${r.price.toFixed(2)}</strong></td>
-              <td>${esc(r.discount)}</td>
-              <td class="${r.inStock ? 'stock-in' : 'stock-out'}">${esc(r.stockLabel)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Retailer price comparison">
+        <table class="audit-table">
+          <thead><tr><th>Retailer</th><th>Price</th><th>Discount</th><th>Stock Status</th></tr></thead>
+          <tbody>
+            ${(prod.retailers || []).map((r) => `
+              <tr>
+                <td><strong>${esc(r.retailer)}</strong></td>
+                <td><strong>$${r.price.toFixed(2)}</strong></td>
+                <td>${esc(r.discount)}</td>
+                <td class="${r.inStock ? 'stock-in' : 'stock-out'}">${esc(r.stockLabel)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
       <p class="muted" style="font-size:12px;margin-top:10px;">Prices auto-synced from <a href="https://thrifthammer.com/products/?category=starcraft" target="_blank" rel="noopener">ThriftHammer.com</a> (${esc(root.SCTMG_PRICES.LAST_UPDATED)}).</p>
     `;
     openModal('retailerModal');
@@ -2537,6 +2545,10 @@
       const on = b.dataset.appView === viewName;
       b.classList.toggle('active', on);
       if (b.hasAttribute('aria-selected')) b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (b.classList.contains('mob-nav-btn')) {
+        if (on) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      }
     });
     document.querySelectorAll('.workspace-pane').forEach((p) => {
       p.classList.toggle('active', p.id === viewName + 'Workspace');

@@ -22,6 +22,19 @@
     Standard: { w: 54, h: 36, label: 'Standard (54" × 36")' },
     'Grand Offensive': { w: 72, h: 36, label: 'Grand Offensive (72" × 36")' },
   };
+  const MAP_TOOLS = [
+    ['select', 'Select / Drag'],
+    ['los', '2D LoS Tester'],
+    ['ruler', 'Inch Ruler'],
+    ['unit', 'Drop Unit Base'],
+    ['blast', 'Add Blast (BT)'],
+    ['flamer', 'Add Flamer (FT 8")'],
+    ['highground', 'Add High Ground (S3)'],
+    ['blocking', 'Add Blocking (S2)'],
+    ['grass', 'Add Grass (S2)'],
+    ['creep', 'Add Creep (6")'],
+    ['marker', 'Add Marker'],
+  ];
 
   let container = null;
   let callbacks = {};
@@ -57,7 +70,6 @@
     rulerA: null,
     rulerB: null,
   };
-  let dragId = null;
   const mapSpriteCache = new Map();
 
   function getUnitBaseRadiusIn(unitId) {
@@ -344,6 +356,7 @@
     const pad = 26;
     const W = canvas.width;
     const H = canvas.height;
+    const markerScale = Math.max(1, W / ((canvas.clientWidth || W) * 1.2));
     const scale = Math.min((W - pad * 2) / sz.w, (H - pad * 2) / sz.h);
     const ox = (W - sz.w * scale) * 0.5;
     const oy = (H - sz.h * scale) * 0.5;
@@ -505,11 +518,11 @@
         c.strokeStyle = p.id === mapState.selectedId ? '#ffffff' : '#0f172a';
         c.lineWidth = p.id === mapState.selectedId ? 3 : 2;
         c.beginPath();
-        c.arc(0, 0, Math.max(9, 0.65 * scale), 0, Math.PI * 2);
+        c.arc(0, 0, Math.max(9 * markerScale, 0.65 * scale), 0, Math.PI * 2);
         c.fill();
         c.stroke();
         c.fillStyle = '#090e1a';
-        c.font = '800 11px sans-serif';
+        c.font = `800 ${11 * markerScale}px sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText(p.label || 'M', 0, 0);
@@ -818,9 +831,9 @@
       ? `⚔️ Send to Arena (${measuredDist}"${tplSum.maxHits > 0 ? ` · ${tplSum.maxHits} hits` : ''})`
       : (quickArenaDist != null ? `⚔️ Send Measured Shot (${quickArenaDist}"${losEval && losEval.targetHighGroundEvade ? ' · High Ground' : ''})` : '');
     return `
-      <div class="card">
+      <div class="card map-editor">
         <div class="card-head">
-          <h3 class="card-title">🗺️ Interactive StarCraft TMG Battlefield, 2D LoS &amp; True-Scale Template Editor</h3>
+          <h3 class="card-title">Battlefield editor</h3>
           <div class="inline-controls">
             <select id="mapPresetSel" class="input-sm" aria-label="Load Tabletop Preset">
               <option value="">⚡ Load Tabletop Preset...</option>
@@ -829,7 +842,7 @@
               <option value="canyon_ridge">🌋 Char Volcanic Canyon (Standard 54×36)</option>
               <option value="clear">🧹 Clear All Terrain</option>
             </select>
-            <select id="mapModeSel" class="input-sm">
+            <select id="mapModeSel" class="input-sm" aria-label="Board size">
               ${Object.entries(BOARD_SIZES).map(([k, v]) => `<option value="${k}" ${mapState.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}
             </select>
             ${quickArenaLabel ? `<button type="button" id="btnMapSendArena" class="btn btn-sm btn-primary" title="Send measured tabletop shot to the HD-2D Dice Arena!">${quickArenaLabel}</button>` : ''}
@@ -840,7 +853,7 @@
         </div>
         <div class="card-body">
           <details class="beginner-guide-pill" style="margin-bottom:8px;">
-            <summary>💡 New to 2D Line of Sight &amp; Fair Maps? Click for a 30-second plain-English guide</summary>
+            <summary>How to use the map tools</summary>
             <div class="muted" style="font-size:12px;margin-top:6px;line-height:1.45;">
               <strong>• 2D Top-Down LoS:</strong> Pick <b>👁️ 2D LoS Tester</b> and drag the Blue (A) &amp; Red (B) tokens — terrain blocks LoS if its Size ≥ Effective Size (<em>Model Size + Terrain Size</em>).<br/>
               <strong>• High Ground &amp; Dead Zone:</strong> Standing atop Size 3+ High Ground grants an <b>Evade Roll</b> vs lower shooters — while hiding within 1" of the cliff base puts you in the <b>Elevation Dead Zone</b> (unless within 3" <em>Close Quarters</em>!).<br/>
@@ -848,32 +861,22 @@
             </div>
           </details>
           <div class="map-toolbar">
-            ${[
-              ['select', '👆 Select / Drag'],
-              ['los', '👁️ 2D LoS Tester'],
-              ['ruler', '📏 Inch Ruler'],
-              ['unit', '♟️ +Drop Unit Base'],
-              ['blast', '💥 +Blast (BT)'],
-              ['flamer', '🔥 +Flamer (FT 8")'],
-              ['highground', '⛰️ +High Ground (S3)'],
-              ['blocking', '🧱 +Blocking (S2)'],
-              ['grass', '🌿 +Grass (S2)'],
-              ['creep', '🧬 +Creep (6")'],
-              ['marker', '🎯 +Marker'],
-            ].map(([k, lbl]) => `<button type="button" class="btn btn-xs ${mapState.tool === k ? 'btn-primary' : ''}" data-map-tool="${k}">${lbl}</button>`).join('')}
+            <div class="map-tool-buttons">
+              ${MAP_TOOLS.map(([key, label]) => `<button type="button" class="btn btn-xs ${mapState.tool === key ? 'btn-primary' : ''}" data-map-tool="${key}" aria-pressed="${mapState.tool === key}">${esc(label)}</button>`).join('')}
+            </div>
+            <label class="map-tool-select">Map tool
+              <select id="mapToolSelect" class="input-sm">
+                ${MAP_TOOLS.map(([key, label]) => `<option value="${key}" ${mapState.tool === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+              </select>
+            </label>
             <label class="chk-inline"><input type="checkbox" id="chkMapZoi" ${mapState.showZoi ? 'checked' : ''} /> 6" ZoI</label>
             <label class="chk-inline"><input type="checkbox" id="chkMapRings" ${mapState.showControlRings ? 'checked' : ''} /> 3" Control Rings</label>
-            ${sel ? `
-              <button type="button" id="btnMapRotate" class="btn btn-xs">↻ Rotate 15°</button>
-              <button type="button" id="btnMapMirror" class="btn btn-xs btn-primary" title="Duplicate selected piece mirrored 180° across center for fair tournament symmetry!">🪞 Mirror</button>
-              <button type="button" id="btnMapDelPiece" class="btn btn-xs btn-danger">🗑️ Delete</button>
-            ` : ''}
           </div>
           ${mapState.tool === 'unit' ? `
             <div class="los-controls-panel">
               <div class="inline-controls" style="flex-wrap:wrap;">
-                <strong>♟️ Click anywhere on the board to place a true-scale unit base:</strong>
-                <select id="mapDropUnitSel" class="input-sm">
+                <strong>Choose a unit, then tap the board to place its base.</strong>
+                <select id="mapDropUnitSel" class="input-sm" aria-label="Unit to place">
                   ${allUnits.map((u) => {
                     const bm = (root.SCTMG_MODELS && root.SCTMG_MODELS.getBaseSize) ? root.SCTMG_MODELS.getBaseSize(u) : '32mm';
                     return `<option value="${esc(u.id)}" ${mapState.dropUnitId === u.id ? 'selected' : ''}>${esc(u.name)} (${u.faction} · ${esc(bm)})</option>`;
@@ -912,8 +915,16 @@
               </div>`;
           })() : ''}
           <div class="map-canvas-wrap">
-            <canvas id="scMapCanvas" width="900" height="560"></canvas>
+            <canvas id="scMapCanvas" width="900" height="560" aria-label="Battlefield map"></canvas>
           </div>
+          ${sel ? `
+            <div class="map-selection" role="group" aria-label="Selected piece">
+              <span>${esc(sel.kind === 'marker' ? `Marker M${sel.label}` : sel.label || sel.kind)}</span>
+              <button type="button" id="btnMapRotate" class="btn btn-xs">↻ Rotate 15°</button>
+              <button type="button" id="btnMapMirror" class="btn btn-xs btn-primary" title="Duplicate selected piece mirrored 180° across center for fair tournament symmetry!">🪞 Mirror</button>
+              <button type="button" id="btnMapDelPiece" class="btn btn-xs btn-danger">🗑️ Delete</button>
+            </div>
+          ` : ''}
           <div class="muted" style="font-size:12px;margin-top:6px;">
             Tip: Switch to <strong>👁️ 2D LoS Tester</strong> to drag Shooter A &amp; Target B across Size 2 Walls &amp; Size 3 High Ground and verify official Part 7.1 Full Cover, Direct Cover (within 1"), Close Quarters &amp; High Ground Evade rules!
           </div>
@@ -1063,10 +1074,6 @@
             <button type="button" class="tab-btn ${subTab === 'maps' ? 'active' : ''}" data-tw-tab="maps">🌍 Browse Maps (${getMaps().length})</button>
             <button type="button" class="tab-btn ${subTab === 'creator' ? 'active' : ''}" data-tw-tab="creator">✍️ Mission Creator</button>
           </div>
-          <span class="muted">Synced from sc.starcraft-tmg.com Tools of War</span>
-        </div>
-        <div class="beginner-helper-strip" style="margin:8px 0 0;">
-          <div>🌱 <strong>Table Setup Tip:</strong> Try <strong>🤖 Solo Skirmish (vs AI)</strong> to practice deploying from Reserves, moving &amp; capturing Sticky Objectives on a 36"×36" table, or test terrain sightlines with <strong>👁️ 2D LoS Tester</strong>!</div>
         </div>
       </div>
       ${subTab === 'editor' ? renderEditor() : (
@@ -1102,7 +1109,15 @@
     if (!container) return;
     container.querySelectorAll('[data-tw-tab]').forEach((b) => b.addEventListener('click', () => { subTab = b.dataset.twTab; render(); }));
     container.querySelectorAll('[data-map-fmt]').forEach((b) => b.addEventListener('click', () => { formatFilter = b.dataset.mapFmt; render(); }));
-    container.querySelectorAll('[data-map-tool]').forEach((b) => b.addEventListener('click', () => { mapState.tool = b.dataset.mapTool; render(); }));
+    const setTool = (tool) => {
+      mapState.tool = tool;
+      render();
+    };
+    container.querySelectorAll('[data-map-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.mapTool)));
+    container.querySelector('#mapToolSelect')?.addEventListener('change', (event) => {
+      setTool(event.target.value);
+      container.querySelector('#mapToolSelect').focus({ preventScroll: true });
+    });
     container.querySelectorAll('[data-send-mission-sb]').forEach((b) => b.addEventListener('click', () => {
       const m = getMissions().find((x) => x.id === b.dataset.sendMissionSb);
       if (m && callbacks.onSelectMission) callbacks.onSelectMission(m);
@@ -1283,24 +1298,38 @@
 
     const canvas = container.querySelector('#scMapCanvas');
     if (canvas) {
+      let dragId = null;
+      let dragPointer = null;
+      const startDrag = (event, id) => {
+        dragId = id;
+        dragPointer = event.pointerId;
+        canvas.setPointerCapture(dragPointer);
+        drawMapCanvas();
+      };
+      const finishDrag = (event) => {
+        if (event.pointerId !== dragPointer) return;
+        dragPointer = null;
+        dragId = null;
+        if (subTab === 'editor' && canvas.isConnected) render();
+      };
       canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !e.isPrimary || dragPointer !== null) return;
         const pt = getBoardCoords(canvas, e.clientX, e.clientY);
         if (mapState.tool === 'los') {
           const dA = Math.hypot(pt.x - mapState.losA.x, pt.y - mapState.losA.y);
           const dB = Math.hypot(pt.x - mapState.losB.x, pt.y - mapState.losB.y);
-          if (dA <= 2.8) { dragId = '__losA__'; return; }
-          if (dB <= 2.8) { dragId = '__losB__'; return; }
-          // Clicking elsewhere moves the closer token directly to click point for effortless mobile tapping
-          if (dA <= dB) { mapState.losA.x = +pt.x.toFixed(1); mapState.losA.y = +pt.y.toFixed(1); dragId = '__losA__'; }
-          else { mapState.losB.x = +pt.x.toFixed(1); mapState.losB.y = +pt.y.toFixed(1); dragId = '__losB__'; }
-          drawMapCanvas();
+          const token = dA <= dB ? mapState.losA : mapState.losB;
+          if (Math.min(dA, dB) > 2.8) {
+            token.x = +pt.x.toFixed(1);
+            token.y = +pt.y.toFixed(1);
+          }
+          startDrag(e, dA <= dB ? '__losA__' : '__losB__');
           return;
         }
         if (mapState.tool === 'ruler') {
           mapState.rulerA = pt;
           mapState.rulerB = pt;
-          dragId = '__ruler__';
-          drawMapCanvas();
+          startDrag(e, '__ruler__');
           return;
         }
         if (mapState.tool === 'unit') {
@@ -1355,11 +1384,11 @@
           return Math.hypot(p.x - pt.x, p.y - pt.y) <= r;
         });
         mapState.selectedId = hit ? hit.id : null;
-        dragId = hit ? hit.id : null;
-        render();
+        if (hit) startDrag(e, hit.id);
+        else render();
       });
       canvas.addEventListener('pointermove', (e) => {
-        if (!dragId) return;
+        if (e.pointerId !== dragPointer) return;
         const pt = getBoardCoords(canvas, e.clientX, e.clientY);
         if (dragId === '__ruler__') {
           mapState.rulerB = pt;
@@ -1385,6 +1414,9 @@
           drawMapCanvas();
         }
       });
+      canvas.addEventListener('pointerup', finishDrag);
+      canvas.addEventListener('pointercancel', finishDrag);
+      canvas.addEventListener('lostpointercapture', finishDrag);
     }
 
     const form = container.querySelector('#scMissionCreatorForm');
@@ -1411,20 +1443,10 @@
     }
   }
 
-  let globalPointerBound = false;
-
   function init(el, cbs) {
     container = el;
     callbacks = cbs || {};
     loadCustom();
-    if (!globalPointerBound && typeof window !== 'undefined') {
-      globalPointerBound = true;
-      window.addEventListener('pointerup', () => {
-        if (!dragId) return;
-        dragId = null;
-        if (subTab === 'editor') render();
-      });
-    }
     render();
   }
 

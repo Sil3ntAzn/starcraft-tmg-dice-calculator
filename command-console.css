@@ -314,6 +314,17 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
 .unit-card-a .card-head, .unit-card-b .card-head { background: var(--bg-elev) !important; }
 .welcome-strip { border-color: var(--border); background: var(--bg-panel); box-shadow: none; }
 .mob-nav-btn.active { border-radius: 4px; box-shadow: inset 0 2px 0 var(--primary); }
+.ab-header-bar > .ab-subnav { margin: 0; padding: 0; border: 0; }
+.ab-list-settings { margin-top: 10px; border-top: 1px solid var(--border); }
+.ab-list-settings summary { cursor: pointer; padding-block: 7px; font-weight: 700; }
+.ab-list-settings summary span { font-weight: 400; margin-inline-start: 6px; overflow-wrap: anywhere; }
+.ab-list-settings .ab-header-row { padding-top: 6px; }
+#abSeedImportInp { flex: 1; min-width: min(100%, 200px); }
+.map-tool-buttons { display: contents; }
+.map-tool-select { display: none; }
+.map-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.map-selection span { margin-inline-end: 4px; font-weight: 700; }
+#scMapCanvas { touch-action: pinch-zoom; }
 
 @media (max-width: 960px) {
   .top-bar-primary { justify-content: space-between; }
@@ -377,4 +388,95 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
 
 @media (prefers-reduced-motion: reduce) {
   .arena-card .hud-bar-fill, .arena-card .hud-unit-box { transition: none; }
+}
+
+@media screen and (max-width: 720px) {
+  html { scroll-padding-block-end: calc(70px + env(safe-area-inset-bottom, 0px)); }
+  .app-shell { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .mobile-bottom-nav {
+    padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+  }
+  :is(.app-shell, .modal-panel, .unit-inspect-dialog, .obs-overlay-stage) :is(button, summary, .btn, .chk-inline) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    max-inline-size: 100%;
+    touch-action: manipulation;
+  }
+  :is(.app-shell, .modal-panel, .obs-overlay-stage) :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+    font-size: 16px;
+    min-block-size: 44px;
+    max-inline-size: 100%;
+  }
+  :is(.app-shell, .modal-panel, .unit-inspect-dialog, .obs-overlay-stage) :is(.btn-xs, .btn-sm, .tab-btn, .phase-btn, .vm-btn) {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .chk-inline :is(input[type="checkbox"], input[type="radio"]) { width: 20px; height: 20px; }
+  .unit-reference-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; }
+  .unit-reference-links { gap: 0 10px; }
+  :is(a.th-box-chip, a.th-link-mini) { display: inline-flex; align-items: center; min-height: 44px; }
+  .th-kpi-starter a { display: inline-flex; align-items: center; min-height: 44px; }
+  .modal-backdrop { padding: 8px; }
+  .modal-panel { max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .modal-body { min-height: 0; overscroll-behavior: contain; }
+  .modal-header, .modal-body { padding-inline: 10px; }
+  .picker-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 132px); }
+  .picker-toolbar { gap: 4px 8px; }
+  .cmd-pal-item { flex-wrap: wrap; }
+  .cmd-pal-copy { flex-basis: calc(100% - 44px); }
+  .cmd-pal-copy small { white-space: normal; }
+
+  .top-utility-actions .btn { padding-inline: 8px; font-size: 12px; }
+  .brand-sub { display: none; }
+  #btnRollDice { min-height: 44px; }
+  #arenaPhaseSwitcher { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #arenaPhaseSwitcher button { white-space: normal; }
+  .top-actions { display: grid; grid-template-columns: 1fr auto; }
+  .top-actions .view-mode-switcher { justify-self: start; }
+  .dist-slider { grid-column: 1 / -1; font-size: 13px; }
+  .dist-slider input { flex: 1; min-width: 0; }
+  .hud-side-tag, .hud-telemetry-chip, .hud-meter-label { font-size: 11px; }
+  .hud-inspect-button { align-content: center; }
+  .arena-transport { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  .arena-transport .btn { justify-content: center; }
+  .arena-controls .btn-sm { padding-inline: 7px; }
+  .arena-controls > .console-menu { position: static; }
+  .arena-controls > .console-menu > .console-menu-panel { inset-inline: 0; max-width: 100%; }
+  .console-menu:not([open]) > .console-menu-panel { display: none; }
+  #arenaAttackSetup > div { flex: 1 1 100%; }
+  #arenaAttackSetup .btn { flex: 1; }
+  .arena-presets > span { display: block; }
+
+  .table-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #btnTableUseDefender { grid-column: 1 / -1; justify-content: center; }
+  .table-distance { justify-content: flex-end; }
+  .table-distance input { width: 56px; }
+  .table-unit .unit-reference-links { margin-block: 0 4px; }
+
+  .ab-subnav > .tab-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .ab-subnav .tab-btn { text-align: start; white-space: normal; padding-inline: 7px; }
+  #armyWorkspace .ab-header-row > .inline-controls { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #armyWorkspace .ab-header-row :is(select, input) { width: 100%; min-width: 0; }
+  :is(#abSavedSelect, #abArmyName, #abStarterSelect, #abFactionSelect, #abFormatSelect) { grid-column: 1 / -1; }
+  .ab-list-settings summary { padding-block: 10px; font-size: 14px; }
+  .ab-list-settings summary span { display: block; font-size: 13px; margin-top: 4px; margin-inline-start: 0; }
+  #abSeedImportInp { flex-basis: 100%; min-width: 0; }
+  :is(.price-grid, .catalog-grid, .missions-grid, .deploy-grid, .roster-card-grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+  #armyWorkspace .card-head .inline-controls { min-width: 0; max-width: 100%; }
+  :is(#abCompareListSel, #abClashOppSel) { width: 100%; }
+
+  .map-tool-buttons { display: none; }
+  .map-editor > .card-head > .inline-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; min-width: 0; }
+  .map-editor > .card-head :is(select, #btnMapSendArena) { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .map-editor > .card-head .btn { justify-content: center; padding-inline: 5px; }
+  .map-tool-select { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; font-size: 13px; }
+  .map-tool-select select { flex: 1; min-width: 0; }
+  .map-selection span { flex-basis: 100%; }
+  .map-toolbar .chk-inline { margin-inline-end: 6px; }
+  #scMissionCreatorForm :is(.form-row-2, .form-row-3) { grid-template-columns: minmax(0, 1fr); }
+
+  .sb-counter { flex-direction: row; align-items: center; gap: 6px; text-align: start; }
+  .sb-counter > span { margin: 0; font-size: 13px; }
+  .sb-step-row .btn { justify-content: center; font-size: 20px; }
+  .sb-round-bar .tab-strip { max-width: 100%; }
 }

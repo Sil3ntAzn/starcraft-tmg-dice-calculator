@@ -495,8 +495,8 @@
               <span class="tag-pill ${pool !== Infinity && teamSupply > pool ? 'txt-danger' : ''}">Team Supply: <strong>${teamSupply}/${pool === Infinity ? '∞' : pool}</strong></span>
             </div>` : ''}
           <div class="sb-player-head">
-            <input type="text" class="input-sm sb-name-inp" data-sb-field="${key}.name" value="${esc(p.name)}" />
-            <select class="input-sm" data-sb-field="${key}.faction">
+            <input type="text" class="input-sm sb-name-inp" data-sb-field="${key}.name" value="${esc(p.name)}" aria-label="${tag} name" />
+            <select class="input-sm" data-sb-field="${key}.faction" aria-label="${tag} faction">
               ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${p.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
             </select>
             ${state.firstPlayer === tag ? `<span class="unique-pill">⭐ ${is2v2 ? `${teamLabel.toUpperCase()} 1ST` : 'FIRST PLAYER'}</span>` : `<button type="button" class="btn btn-xs" data-sb-first="${tag}">Take 1st</button>`}
@@ -507,25 +507,25 @@
             <div class="sb-counter">
               <span>🏆 ${is2v2 ? `${teamLabel} Shared VP` : 'Victory Points'}</span>
               <div class="sb-step-row">
-                <button type="button" class="btn btn-sm" data-sb-delta="${key}.vp|-1">−</button>
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.vp|-1" aria-label="Subtract a victory point for ${tag}">−</button>
                 <strong class="sb-val-big">${p.vp}</strong>
-                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.vp|1">+</button>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.vp|1" aria-label="Add a victory point for ${tag}">+</button>
               </div>
             </div>
             <div class="sb-counter">
               <span>⚡ ${RES_LABELS[p.faction] || 'Resource'}</span>
               <div class="sb-step-row">
-                <button type="button" class="btn btn-sm" data-sb-delta="${key}.resource|-1">−</button>
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.resource|-1" aria-label="Subtract a resource for ${tag}">−</button>
                 <strong class="sb-val-big">${p.resource}</strong>
-                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.resource|1">+</button>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.resource|1" aria-label="Add a resource for ${tag}">+</button>
               </div>
             </div>
             <div class="sb-counter ${pool !== Infinity && teamSupply > pool ? 'sb-over-supply' : ''}">
               <span>📦 ${is2v2 ? `${tag} Supply` : 'Supply On Board'} (${is2v2 ? 'Team' : 'Avail'}: <b>${avail}</b>)${pool !== Infinity && teamSupply > pool ? ' <strong class="txt-danger">OVER!</strong>' : ''}</span>
               <div class="sb-step-row">
-                <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1">−</button>
+                <button type="button" class="btn btn-sm" data-sb-delta="${key}.supplyOnBoard|-1" aria-label="Subtract a supply on board for ${tag}">−</button>
                 <strong class="sb-val-big">${p.supplyOnBoard}</strong>
-                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.supplyOnBoard|1">+</button>
+                <button type="button" class="btn btn-sm btn-primary" data-sb-delta="${key}.supplyOnBoard|1" aria-label="Add a supply on board for ${tag}">+</button>
               </div>
             </div>
           </div>

@@ -2400,43 +2400,11 @@
     const facUnits = getAllUnits().filter((u) => u.faction === activeArmy.faction && (roleFilter === 'All' || u.unitType === roleFilter) && (!searchQuery || u.name.toLowerCase().includes(searchQuery.toLowerCase())));
 
     const paintReadyCount = activeArmy.units.filter((r) => (paintProgress[r.uid] || 'Unbuilt') === 'Battle Ready').length;
+    const listSettings = container.querySelector('.ab-list-settings');
+    const listSettingsOpen = listSettings?.open ?? !root.matchMedia?.('(max-width: 720px)').matches;
 
     container.innerHTML = `
       <div class="ab-header-bar card">
-        <div class="ab-header-row">
-          <div class="inline-controls">
-            <select id="abSavedSelect" class="input-sm" aria-label="Saved Armies">
-              ${savedArmies.map((a) => `<option value="${esc(a.id)}" ${a.id === activeArmy.id ? 'selected' : ''}>${esc(a.name)} (${esc(a.faction)})</option>`).join('')}
-            </select>
-            <input type="text" id="abArmyName" class="input-sm" value="${esc(activeArmy.name)}" aria-label="Army Name" />
-            <select id="abFactionSelect" class="input-sm" aria-label="Race">
-              ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${activeArmy.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
-            </select>
-            <select id="abFormatSelect" class="input-sm" aria-label="Format Limit">
-              <option value="1000|100" ${activeArmy.mineralLimit === 1000 ? 'selected' : ''}>Skirmish (1,000 Min / 100 Gas)</option>
-              <option value="2000|200" ${activeArmy.mineralLimit === 2000 ? 'selected' : ''}>Standard (2,000 Min / 200 Gas)</option>
-              <option value="3000|300" ${activeArmy.mineralLimit === 3000 ? 'selected' : ''}>Grand Offensive (3,000 Min / 300 Gas)</option>
-              <option value="0|0" ${activeArmy.mineralLimit === 0 ? 'selected' : ''}>Unlimited Sandbox</option>
-            </select>
-          </div>
-          <div class="inline-controls">
-            <button type="button" id="btnAbNewArmy" class="btn btn-sm">+ New List</button>
-            ${savedArmies.length > 1 ? '<button type="button" id="btnAbDeleteArmy" class="btn btn-sm btn-danger" title="Delete current saved army">🗑️</button>' : ''}
-            <select id="abStarterSelect" class="input-sm" aria-label="Load Official Starter">
-              <option value="">⚡ Load Starter List...</option>
-              ${getStarterLists().map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
-            </select>
-            <button type="button" id="btnAbImportSeed" class="btn btn-sm ${showSeedImportBar ? 'btn-primary' : ''}">🔑 Open Seed</button>
-            <button type="button" id="btnAbShareSeed" class="btn btn-sm btn-primary">📱 Share / QR</button>
-          </div>
-        </div>
-        ${showSeedImportBar ? `
-          <div class="inline-controls" id="abSeedImportBar" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
-            <input type="text" id="abSeedImportInp" class="input-sm" style="flex:1;min-width:200px;" placeholder="Paste StarCraft TMG Army Seed Code (SC1-...)..." />
-            <button type="button" id="btnAbApplySeed" class="btn btn-sm btn-primary">📥 Load Seed</button>
-            <button type="button" id="btnAbCancelSeed" class="btn btn-xs">✕</button>
-          </div>` : ''}
-
         <div class="ab-subnav">
           <div class="tab-strip">
             <button type="button" class="tab-btn ${subTab === 'builder' ? 'active' : ''}" data-ab-tab="builder">🛡️ Army Builder</button>
@@ -2452,6 +2420,42 @@
             ${val.valid ? '✅ Valid StarCraft TMG List' : `⚠️ ${val.errors.length} Issue${val.errors.length > 1 ? 's' : ''}`}
           </div>
         </div>
+        <details class="ab-list-settings" ${listSettingsOpen ? 'open' : ''}>
+          <summary>Manage army lists <span class="muted" id="abCurrentListName">${esc(activeArmy.name)}</span></summary>
+          <div class="ab-header-row">
+            <div class="inline-controls">
+              <select id="abSavedSelect" class="input-sm" aria-label="Saved Armies">
+                ${savedArmies.map((a) => `<option value="${esc(a.id)}" ${a.id === activeArmy.id ? 'selected' : ''}>${esc(a.name)} (${esc(a.faction)})</option>`).join('')}
+              </select>
+              <input type="text" id="abArmyName" class="input-sm" value="${esc(activeArmy.name)}" aria-label="Army Name" />
+              <select id="abFactionSelect" class="input-sm" aria-label="Race">
+                ${['Terran', 'Zerg', 'Protoss'].map((f) => `<option value="${f}" ${activeArmy.faction === f ? 'selected' : ''}>${f}</option>`).join('')}
+              </select>
+              <select id="abFormatSelect" class="input-sm" aria-label="Format Limit">
+                <option value="1000|100" ${activeArmy.mineralLimit === 1000 ? 'selected' : ''}>Skirmish (1,000 Min / 100 Gas)</option>
+                <option value="2000|200" ${activeArmy.mineralLimit === 2000 ? 'selected' : ''}>Standard (2,000 Min / 200 Gas)</option>
+                <option value="3000|300" ${activeArmy.mineralLimit === 3000 ? 'selected' : ''}>Grand Offensive (3,000 Min / 300 Gas)</option>
+                <option value="0|0" ${activeArmy.mineralLimit === 0 ? 'selected' : ''}>Unlimited Sandbox</option>
+              </select>
+            </div>
+            <div class="inline-controls">
+              <select id="abStarterSelect" class="input-sm" aria-label="Load Official Starter">
+                <option value="">⚡ Load Starter List...</option>
+                ${getStarterLists().map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
+              </select>
+              <button type="button" id="btnAbNewArmy" class="btn btn-sm">+ New List</button>
+              ${savedArmies.length > 1 ? '<button type="button" id="btnAbDeleteArmy" class="btn btn-sm btn-danger" aria-label="Delete current saved army">🗑️</button>' : ''}
+              <button type="button" id="btnAbImportSeed" class="btn btn-sm ${showSeedImportBar ? 'btn-primary' : ''}">🔑 Open Seed</button>
+              <button type="button" id="btnAbShareSeed" class="btn btn-sm btn-primary">📱 Share / QR</button>
+            </div>
+          </div>
+          ${showSeedImportBar ? `
+            <div class="inline-controls" id="abSeedImportBar" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+              <input type="text" id="abSeedImportInp" class="input-sm" placeholder="Paste an army seed (SC1-…)" aria-label="Army seed" />
+              <button type="button" id="btnAbApplySeed" class="btn btn-sm btn-primary">📥 Load Seed</button>
+              <button type="button" id="btnAbCancelSeed" class="btn btn-xs">✕</button>
+            </div>` : ''}
+        </details>
       </div>
 
       ${subTab === 'prices' ? renderPriceExplorer() : (
@@ -2642,7 +2646,11 @@
       const found = savedArmies.find((a) => a.id === e.target.value);
       if (found) { activeArmy = found; abCompareUserPicked = false; clashOppUserPicked = false; lastAbDiff = null; lastClashResult = null; persist(); render(); }
     });
-    on('abArmyName', 'input', (e) => { activeArmy.name = e.target.value; persist(); });
+    on('abArmyName', 'input', (e) => {
+      activeArmy.name = e.target.value;
+      container.querySelector('#abCurrentListName').textContent = activeArmy.name;
+      persist();
+    });
     on('abFactionSelect', 'change', (e) => {
       const fac = e.target.value;
       const fc = getFactionCards().find((c) => c.faction === fac);
