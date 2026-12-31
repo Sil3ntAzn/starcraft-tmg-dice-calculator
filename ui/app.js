@@ -16,11 +16,12 @@
   const APP_VIEWS = ['arena', 'army', 'map', 'scoreboard', 'overlay', 'table'];
 
   const QUICK_DUELS = [
-    { label: '🛡️ Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
-    { label: '🔥 Siege Tank vs Stalkers', a: 'siege_tank', b: 'stalker', mode: 'shoot-duel' },
-    { label: '💠 Zealots vs Hydralisks', a: 'zealot', b: 'hydralisk', mode: 'duel' },
-    { label: '⭐ Raynor vs Kerrigan', a: 'jim_raynor', b: 'kerrigan', mode: 'duel' },
-    { label: '⚡ Artanis vs Immortal', a: 'artanis', b: 'immortal', mode: 'duel' },
+    { label: 'Marines vs Zerglings', a: 'marine', b: 'zergling', mode: 'duel' },
+    { label: 'Tank Mode · Twin Cannon', a: 'siege_tank', b: 'stalker', mode: 'shooting', distance: 10 },
+    { label: 'Siege Mode · Shock Cannon', a: 'siege_tank', b: 'stalker', mode: 'shooting', distance: 16, aOpts: { siegeMode: true } },
+    { label: 'Zealots vs Hydralisks', a: 'zealot', b: 'hydralisk', mode: 'duel' },
+    { label: 'Raynor vs Kerrigan', a: 'jim_raynor', b: 'kerrigan', mode: 'duel' },
+    { label: 'Artanis vs Immortal', a: 'artanis', b: 'immortal', mode: 'duel' },
   ];
 
   let appState = {
@@ -282,8 +283,8 @@
     const bAtk = appState.firstStrike === 'B';
     const revBtn = document.getElementById('btnReverseFirst');
     if (revBtn) {
-      revBtn.textContent = bAtk ? '⚔️ Attacker: Unit B ←' : '⚔️ Attacker: Unit A →';
-      revBtn.classList.toggle('btn-primary', bAtk);
+      revBtn.textContent = `${bAtk ? 'B' : 'A'} attacks first`;
+      revBtn.setAttribute('aria-label', `Unit ${bAtk ? 'B' : 'A'} attacks first. Switch opening attacker.`);
     }
     const headA = document.getElementById('unitACardHead');
     const headB = document.getElementById('unitBCardHead');
@@ -472,12 +473,12 @@
       const uCnt = getUnits().length;
       const pCnt = root.SCTMG_PRICES ? root.SCTMG_PRICES.TOTAL_KITS_SCANNED : 25;
       const ver = (root.SCTMG_UNITS && root.SCTMG_UNITS.UNITS_VERSION) || 100;
-      pill.textContent = `${uCnt} Official Units (v${ver}) · 3 Races · ${pCnt} ThriftHammer SKUs`;
+      pill.textContent = `${uCnt} units · data v${ver} · ${pCnt} price listings`;
     }
     const rulesBtn = document.getElementById('btnRulesGlossary');
     if (rulesBtn && root.SCTMG_ENGINE) {
       const diffs = Object.keys(root.SCTMG_ENGINE.DEFAULT_OVERRIDES).filter((k) => appState.overrides[k] !== root.SCTMG_ENGINE.DEFAULT_OVERRIDES[k]).length;
-      rulesBtn.textContent = diffs > 0 ? `📖 Rules ⚡${diffs}` : '📖 Rules';
+      rulesBtn.textContent = diffs > 0 ? `Rules · ${diffs} overrides` : 'Rules';
     }
   }
 
@@ -1572,9 +1573,10 @@
       guideTrigger = null;
     }
     if (id === 'unitPickerModal' && unitPickerTrigger) {
-      const { openPicker, tablePick } = unitPickerTrigger.dataset;
-      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger : document.querySelector(tablePick
-        ? `[data-table-pick="${tablePick}"]` : `.unit-selector-row [data-open-picker="${openPicker}"]`);
+      const { openPicker, tablePick, hudUnit } = unitPickerTrigger.dataset;
+      const selector = hudUnit ? `[data-hud-unit="${hudUnit}"]`
+        : (tablePick ? `[data-table-pick="${tablePick}"]` : `.unit-selector-row [data-open-picker="${openPicker}"]`);
+      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger : document.querySelector(selector);
       trigger?.focus();
       unitPickerTrigger = null;
     }
@@ -2245,15 +2247,20 @@
             <button type="button" class="saved-preset-del" data-sm-del="${esc(sm.id)}" title="Remove saved matchup" aria-label="Remove">×</button>
           </span>
         `).join('')
-      + '<button type="button" id="btnRandomDuel" class="preset-pill preset-random">🎲 Random Duel</button>'
-      + '<button type="button" id="btnSaveMatchup" class="preset-pill preset-save" title="Pin current Unit A vs Unit B (with upgrades, abilities &amp; distance) as a 1-click preset!">⭐ Save</button>';
+      + '<button type="button" id="btnRandomDuel" class="preset-pill preset-random">Random duel</button>'
+      + '<button type="button" id="btnSaveMatchup" class="preset-pill preset-save" title="Save this matchup as a preset">Save preset</button>';
 
     quickHost.querySelectorAll('[data-qd]').forEach((b) => b.addEventListener('click', () => {
       const q = QUICK_DUELS[Number(b.dataset.qd)];
       appState.unitAId = q.a; appState.unitBId = q.b; appState.combatMode = q.mode;
       appState.firstStrike = 'A';
-      appState.aOpts = makeCleanUnitOpts();
+      appState.aOpts = makeCleanUnitOpts(q.aOpts);
       appState.bOpts = makeCleanUnitOpts();
+      if (q.distance) {
+        appState.distance = q.distance;
+        document.getElementById('rngCombatDist').value = String(q.distance);
+        document.getElementById('lblCombatDist').textContent = `${q.distance}"`;
+      }
       document.querySelectorAll('#arenaPhaseSwitcher .phase-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === q.mode));
       recomputeAndRender(true);
     }));
@@ -2452,7 +2459,8 @@
     const vBtn = document.getElementById('btnArenaVoiceToggle');
     if (!vBtn || !root.SCTMG_SFX) return;
     const on = root.SCTMG_SFX.isVoiceEnabled();
-    vBtn.textContent = on ? '🎙️ Voice: ON' : '🎙️ Voice: OFF';
+    vBtn.textContent = on ? 'Voice on' : 'Voice off';
+    vBtn.setAttribute('aria-pressed', String(on));
     vBtn.classList.toggle('btn-primary', on);
   }
 
@@ -2980,6 +2988,14 @@
   }
 
   function wireGlobalEvents() {
+    const consoleMenus = [...document.querySelectorAll('.console-menu')];
+    document.addEventListener('click', (event) => {
+      for (const menu of consoleMenus) {
+        if (menu.open && (!menu.contains(event.target) || event.target.closest?.('[data-close-console-menu]'))) {
+          menu.open = false;
+        }
+      }
+    });
     document.querySelectorAll('.app-view-tab, .mob-nav-btn').forEach((b) => b.addEventListener('click', () => {
       switchView(b.dataset.appView);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3082,6 +3098,20 @@
     on('btnArenaStep', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.advanceStep());
     on('btnArenaReplay', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.replay());
     on('btnArenaSkip', 'click', () => root.SCTMG_ARENA && root.SCTMG_ARENA.skipToEnd());
+    on('arenaWoundsHud', 'click', (event) => {
+      const pick = event.target.closest('[data-hud-unit]');
+      if (pick) {
+        if (root.SCTMG_ARENA?.getPlaybackState().playing) root.SCTMG_ARENA.togglePlay();
+        openUnitPickerModal(pick.dataset.hudUnit, pick);
+      }
+      const siege = event.target.closest('[data-hud-siege]');
+      if (!siege) return;
+      const side = siege.dataset.hudSiege;
+      const opts = side === 'A' ? appState.aOpts : appState.bOpts;
+      opts.siegeMode = !opts.siegeMode;
+      recomputeAndRender(false);
+      document.querySelector(`[data-hud-siege="${side}"]`)?.focus({ preventScroll: true });
+    });
     const setActiveAttackerSide = (side, announce) => {
       appState.firstStrike = side === 'B' ? 'B' : 'A';
       syncAttackerRoleUi();
@@ -3139,15 +3169,26 @@
     });
     on('selArenaBiome', 'change', (e) => root.SCTMG_ARENA && root.SCTMG_ARENA.setBiome(e.target.value));
     document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((b) => b.addEventListener('click', () => {
-      document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((x) => x.classList.toggle('active', x === b));
+      document.querySelectorAll('#arenaSpeedTabs [data-speed]').forEach((x) => {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
+      });
       if (root.SCTMG_ARENA) root.SCTMG_ARENA.setSpeed(Number(b.dataset.speed));
     }));
     on('btnArenaSfxToggle', 'click', () => {
       if (!root.SCTMG_SFX) return;
       const next = !root.SCTMG_SFX.isEnabled();
       root.SCTMG_SFX.setEnabled(next);
-      document.getElementById('btnArenaSfxToggle').textContent = next ? '🔊 SFX' : '🔇 Muted';
+      updateArenaSoundButton();
     });
+    function updateArenaSoundButton() {
+      const button = document.getElementById('btnArenaSfxToggle');
+      const on = root.SCTMG_SFX?.isEnabled();
+      if (!button) return;
+      button.textContent = on ? 'Sound on' : 'Sound off';
+      button.setAttribute('aria-pressed', String(Boolean(on)));
+    }
+    updateArenaSoundButton();
     on('btnArenaVoiceToggle', 'click', () => {
       if (!root.SCTMG_SFX) return;
       const next = !root.SCTMG_SFX.isVoiceEnabled();
@@ -3231,6 +3272,12 @@
         const openModals = document.querySelectorAll('.modal-backdrop.open');
         if (openModals.length) {
           openModals.forEach((m) => closeModal(m.id));
+          return;
+        }
+        const openMenu = consoleMenus.find((menu) => menu.open);
+        if (openMenu) {
+          openMenu.open = false;
+          openMenu.querySelector('summary')?.focus();
           return;
         }
         if (obsOverlayActive && closeObsOverlayFn) {
@@ -3317,11 +3364,25 @@
     loadPersistedSettings();
 
     if (root.SCTMG_ARENA) {
+      const woundsHud = document.getElementById('arenaWoundsHud');
       root.SCTMG_ARENA.init(document.getElementById('arenaCanvas'), {
+        onImpact: () => root.SCTMG_ARENA.renderWoundsHud(woundsHud),
         onStepChange: (pb) => {
           const playBtn = document.getElementById('btnArenaPlay');
-          if (playBtn) playBtn.textContent = pb.playing ? '⏸ Pause' : '▶ Play';
-          root.SCTMG_ARENA.renderWoundsHud(document.getElementById('arenaWoundsHud'));
+          if (playBtn) playBtn.textContent = pb.playing && !pb.finished ? 'Ⅱ Pause' : '▶ Play';
+          const runState = document.getElementById('arenaRunState');
+          if (runState) {
+            runState.dataset.state = !pb.totalSteps ? 'ready' : pb.finished ? 'complete' : pb.playing ? 'playing' : 'ready';
+            runState.textContent = !pb.totalSteps ? 'No valid attacks' : pb.finished ? 'Complete'
+              : pb.playing ? 'Playing' : pb.activeStep ? 'Paused' : 'Ready';
+          }
+          const shot = document.getElementById('arenaShotLabel');
+          if (shot) {
+            const step = pb.activeStep;
+            shot.hidden = !step;
+            shot.textContent = step ? `${pb.unitNames[step.attackerSide]} · ${step.weaponName} → ${pb.unitNames[step.defenderSide]}` : '';
+          }
+          root.SCTMG_ARENA.renderWoundsHud(woundsHud);
           root.SCTMG_ARENA.renderDiceConsole(document.getElementById('arenaDiceConsole'));
           if (root.SCTMG_ARENA.renderBattleHistory) {
             root.SCTMG_ARENA.renderBattleHistory(document.getElementById('arenaBattleHistory'), toast);

@@ -4,8 +4,8 @@
  *   - Renders 256px transparent HD-2D sprites with visual swaps for Siege Mode and Winged Speedling
  *   - Accurate 32mm-scale miniature sizing (`heightMm`) & proportional official base rings (`32mm` -> `150mm` / `40x100mm Oval`)
  *   - 12 Weapon & Ability-Matched Combat Animations:
- *       Gauss Bursts, Perdition Flamethrower Cone, Siege/Bile Blast Artillery + Crater Shockwave,
- *       Hellfire/Rocket Missiles, Nova/Pinpoint Sniper Beam, Psionic Storm Sky-Lightning,
+   *       Gauss Bursts, Perdition Flamethrower Cone, Siege/Bile Artillery and impact rings,
+   *       Hellfire/Rocket Missiles, Nova's precision rifle and shotgun, Psionic Storm,
  *       Psi Blade / Warp Blade Melee Slash Arcs (Cyan/Emerald/Crimson), Plasma Disruptor / Glaive Discs,
  *       Reaver Scarab Run + Plasma Detonation, Acid Spit Splash, Hydralisk Needle Spines,
  *       Zerg Claw-Pounce Rake, IMPACT Charge Lunge, Surge Golden Arc & Protoss Shield Hex-Ripple / Shatter!
@@ -26,6 +26,7 @@
   const BIOMES = {
     marsara: {
       name: '🏜️ Mar Sara Badlands',
+      backdrop: 'assets/arena/frontier-refinery.webp',
       skyTop: '#161b2a',
       skyBot: '#35261e',
       groundTop: '#4a3525',
@@ -98,11 +99,16 @@
   let chargeProgressA = 0; // 0 = at starting tabletop distance, 1 = dashed right up to Unit B (1" Engaged)
   let chargeProgressB = 0;
   let chargeAnim = null;   // { side: 'A'|'B', fromFrac, toFrac, t, duration, color, dustAcc, impacted, succeeded }
+  let pendingScene = null;
+  let impactCue = null;
   let liveDist = 10;
   let shake = 0;
-  let flashAlpha = 0;
+  let backdropImage = null;
+  let motionPreference = null;
+  let canvasObserver = null;
   const spriteCache = new Map();
   let onStepChange = null;
+  let onImpact = null;
   let onDistanceChange = null;
   let showAllHistorySteps = false;
   let historyDrawerOpen = true;
@@ -243,9 +249,17 @@
     if (!canvas) return;
     ctx = canvas.getContext('2d');
     onStepChange = callbacks && callbacks.onStepChange;
+    onImpact = callbacks && callbacks.onImpact;
     onDistanceChange = callbacks && callbacks.onDistanceChange;
+    backdropImage = getSpriteImage(BIOMES.marsara.backdrop);
+    motionPreference = root.matchMedia?.('(prefers-reduced-motion: reduce)');
     resize();
     bindInteractiveDrag();
+    if (root.ResizeObserver) {
+      canvasObserver?.disconnect();
+      canvasObserver = new root.ResizeObserver(resize);
+      canvasObserver.observe(canvas);
+    }
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', resize);
     }
@@ -259,16 +273,31 @@
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    const w = Math.max(320, Math.round(rect.width || 900));
-    const h = Math.max(240, Math.round(rect.height || 310));
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    if (!rect.width || !rect.height) return;
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
   }
 
   function setBiome(key) { if (BIOMES[key]) biomeKey = key; }
   function setSpeed(sp) { speed = Math.max(1, Math.min(4, Number(sp) || 1)); }
+
+  function clearBattleEffects() {
+    particles = [];
+    projectiles = [];
+    beams = [];
+    shockwaves = [];
+    slashes = [];
+    floatTexts = [];
+    lungeA = 0; lungeB = 0; recoilA = 0; recoilB = 0;
+    chargeAnim = null;
+    impactCue = null;
+    pendingScene = null;
+    shake = 0;
+  }
 
   function loadDuel(uA, uB, duelResult, optsA, optsB, autoPlay) {
     unitA = uA;
@@ -278,16 +307,9 @@
     duel = duelResult;
     stepIdx = -1;
     stepTimer = 0;
-    particles = [];
-    projectiles = [];
-    beams = [];
-    shockwaves = [];
-    slashes = [];
-    floatTexts = [];
-    lungeA = 0; lungeB = 0; recoilA = 0; recoilB = 0;
+    clearBattleEffects();
     chargeProgressA = (duelResult && duelResult.mode === 'fighting') ? 0.5 : 0;
     chargeProgressB = (duelResult && duelResult.mode === 'fighting') ? 0.5 : 0;
-    chargeAnim = null;
     liveDist = (duelResult && duelResult.mode === 'fighting') ? 1 : distanceInches;
     playing = Boolean(autoPlay);
     if (root.SCTMG_MODELS) {
@@ -312,13 +334,14 @@
       stepIdx,
       totalSteps: duel ? duel.steps.length : 0,
       finished: duel ? stepIdx >= duel.steps.length - 1 : true,
+      unitNames: { A: unitA?.name, B: unitB?.name },
       ...cur,
       duel,
     };
   }
 
   /**
-   * Maps EVERY official StarCraft TMG weapon & ability to its signature animation style!
+   * Select the effect for the weapon fired in this step.
    */
   function classifyWeaponVfx(step, atkUnit) {
     const wName = String((step && step.weaponName) || '').toLowerCase();
@@ -326,7 +349,6 @@
     const fac = String((atkUnit && atkUnit.faction) || 'Terran').toLowerCase();
     const phase = (step && step.phase) || 'assault';
     const wObj = step && step.batch && step.batch.ctx && step.batch.ctx.weapon;
-    const effRaw = String((wObj && wObj.effectsRaw) || '').toLowerCase();
     const rType = (wObj && wObj.rangeType) || '';
 
     if (phase === 'charge') {
@@ -361,16 +383,19 @@
     if (/rocket|missile|punisher|grenade|scatter|haywire|quad k12/i.test(wName) || uId === 'infested_missile_turret') {
       const isGrenade = /quad k12|punisher|grenade/i.test(wName);
       const col = fac === 'zerg' ? '#a3e635' : '#fb923c';
-      return { kind: 'missiles', color: col, label: isGrenade ? 'PUNISHER GRENADES' : 'MISSILE SALVO' };
+      return { kind: 'missiles', color: col, trajectory: isGrenade ? 'grenade' : 'missile', label: isGrenade ? 'GRENADE SALVO' : 'MISSILE SALVO' };
     }
     if (rType === 'flamer' || /flamethrower|perdition|incinerat|flame/i.test(wName) || uId === 'firebat') {
       return { kind: 'flamethrower', color: '#f97316', label: 'FLAMETHROWER' };
     }
-    if (/shock cannon|twin cannon|bile|corrosive|mortar|artillery|arclite|crucio/i.test(wName) || rType === 'blast' || uId === 'bile_launcher' || uId === 'ravager') {
+    if (/corrosive blast/i.test(wName)) return { kind: 'acid_spit', color: '#a3e635', label: 'CORROSIVE BLAST' };
+    if (/plasma discharge/i.test(wName)) return { kind: 'plasma_disruptor', trajectory: 'plasma', color: '#ffb134', label: 'PLASMA DISCHARGE' };
+    if (/shock cannon|twin cannon|bile|mortar|artillery|arclite|crucio/i.test(wName) || rType === 'blast') {
       const isAcid = fac === 'zerg';
-      const lbl = uId === 'infested_siege_tank' ? 'INFESTED ARTILLERY'
-        : (uId === 'ravager' ? 'PLASMA DISCHARGE' : (isAcid ? 'CORROSIVE BILE' : 'ARTILLERY BLAST'));
-      return { kind: 'artillery_blast', color: isAcid ? '#a3e635' : '#fb923c', label: lbl };
+      const trajectory = /twin cannon/.test(wName) ? 'twin' : (isAcid ? 'bile' : 'shell');
+      const lbl = trajectory === 'twin' ? 'TWIN CANNON'
+        : (/shock cannon/.test(wName) ? 'SHOCK CANNON' : (isAcid ? 'CORROSIVE BILE' : 'ARTILLERY BLAST'));
+      return { kind: 'artillery_blast', trajectory, color: isAcid ? '#a3e635' : '#fb923c', label: lbl };
     }
     if (/scarab/i.test(wName) || /scarab|reaver/.test(uId)) {
       const col = uId.includes('solarite') ? '#f59e0b' : (uId.includes('phasing') ? '#67e8f9' : '#38bdf8');
@@ -379,10 +404,9 @@
     if (/overcharged pylon/i.test(wName)) return { kind: 'sniper_beam', color: '#ef4444', label: 'PYLON OVERCHARGE' };
     if (/disruption beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'DISRUPTION BEAM' };
     if (/resonance beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'RESONANCE BEAM' };
-    if (/railgun/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'RAILGUN BEAM' };
-    if (/sniper|canister|agg-12|laser/i.test(wName)) {
-      return { kind: 'sniper_beam', color: '#38bdf8', label: 'SNIPER BEAM' };
-    }
+    if (/laser/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'LASER BURST' };
+    if (/sniper|canister|c[- ]?20|agg[- ]?12/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'precision', color: '#fce6a6', label: 'PRECISION SHOT' };
+    if (/railgun/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'precision', color: '#e0ebff', label: 'RAILGUN SHOT' };
     if (/destruction wave/i.test(wName)) return { kind: 'psionic_storm', color: '#ef4444', label: 'DESTRUCTION WAVE' };
     if (/bio-kill switch/i.test(wName)) return { kind: 'psionic_storm', color: '#a3e635', label: 'BIO-KILL SWITCH' };
     if (/storm|psionic|lightning|psi blast|energy blast|feedback|mind|plague|dark swarm/i.test(wName) || /templar|tassadar/.test(uId)) {
@@ -392,7 +416,8 @@
     }
     if (fac === 'protoss') {
       const col = uId === 'slayer__stalker_' || uId === 'alarak' ? '#f97316' : (uId.includes('nerazim') ? '#2dd4bf' : '#38bdf8');
-      return { kind: 'plasma_disruptor', color: col, label: /glaive/i.test(wName) ? 'GLAIVE VOLLEY' : 'PLASMA DISRUPTOR' };
+      const isGlaive = /glaive/i.test(wName);
+      return { kind: 'plasma_disruptor', trajectory: isGlaive ? 'glaive' : 'plasma', color: col, label: isGlaive ? 'GLAIVE VOLLEY' : 'PLASMA DISRUPTOR' };
     }
     if (fac === 'zerg') {
       if (/spine|needle|barb|talon/i.test(wName) || uId === 'hydralisk') {
@@ -403,12 +428,76 @@
         return { kind: 'acid_spit', color: col, label: uId === 'vile__roach_' ? 'FROST ACID' : 'ACID SALIVA' };
       }
     }
-    if (/shotgun/i.test(wName)) return { kind: 'gauss_burst', color: '#fb923c', label: 'HELLFIRE SHOTGUN' };
+    if (/shotgun/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'spread', color: '#fb923c', label: 'SHOTGUN BLAST' };
     if (/revolver/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'REVOLVER SHOT' };
     if (/machine gun/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'MACHINE GUN' };
     if (/autocannon/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'AUTOCANNON' };
     if (/gauss cannon/i.test(wName)) return { kind: 'gauss_burst', color: '#fde047', label: 'GAUSS CANNON' };
     return { kind: 'gauss_burst', color: '#fde047', label: 'GAUSS BURST' };
+  }
+
+  function previousSquadStates() {
+    const prior = stepIdx > 0 ? duel?.steps[stepIdx - 1] : null;
+    return { A: prior?.stateA || duel?.initialA, B: prior?.stateB || duel?.initialB };
+  }
+
+  function squadLayout(size) {
+    const cols = size <= 2 ? size : (size <= 6 ? 3 : (size <= 12 ? 4 : 6));
+    return {
+      cols,
+      rows: Math.ceil(size / cols),
+      spacingX: size >= 12 ? 28 : (size >= 6 ? 40 : (size >= 3 ? 52 : 68)),
+      spacingY: size >= 12 ? 22 : (size >= 6 ? 28 : 34),
+    };
+  }
+
+  function standOffset(i, layout) {
+    return {
+      x: (i % layout.cols - (layout.cols - 1) / 2) * layout.spacingX,
+      y: (Math.floor(i / layout.cols) - (layout.rows - 1) / 2) * layout.spacingY,
+    };
+  }
+
+  function modelDrawHeight(heightMm, size) {
+    const crowdScale = size >= 12 ? 0.64 : (size >= 6 ? 0.78 : (size >= 3 ? 0.92 : 1.15));
+    return Math.max(36, Math.min(138, heightMm * 1.55 * crowdScale));
+  }
+
+  // Approximate muzzle positions in the bundled, right-facing Tank and Siege artwork.
+  const TANK_MUZZLES = [[0.86, 0.34], [0.80, 0.40]];
+  const SIEGE_MUZZLES = [[0.84, 0.07]];
+
+  function getFiringStands(unit, opts, state, groundY, dir) {
+    const size = Math.max(1, state?.modelsMax || 1);
+    const alive = Math.max(1, state?.modelsAlive || 1);
+    const layout = squadLayout(size);
+    const stands = Array.from({ length: alive }, (_, i) => standOffset(Math.max(0, size - alive) + i, layout));
+    stands.sort((a, b) => (b.x - a.x) * dir || Math.abs(a.y) - Math.abs(b.y));
+    const meta = root.SCTMG_MODELS?.getModelMeta(unit, opts);
+    const height = modelDrawHeight(meta?.heightMm || 38, size);
+    const flying = meta?.flying || unit?.tags?.some((tag) => /flying/i.test(tag));
+    const base = groundY - (opts.highGround ? 22 : 0) - (flying ? 14 : 0);
+    return { stands, height, base };
+  }
+
+  function findMuzzles(unit, opts, state, centerX, groundY, dir) {
+    const { stands, height, base } = getFiringStands(unit, opts, state, groundY, dir);
+    const model = root.SCTMG_MODELS?.getSpritePath(unit, opts);
+    const sprite = unit?.id === 'siege_tank' && model === root.SCTMG_MODELS?.getBundledSpritePath(unit, opts)
+      ? getSpriteImage(model) : null;
+    if (sprite?.naturalHeight) {
+      const aspect = sprite.naturalWidth / sprite.naturalHeight;
+      const width = height * Math.min(2.5, aspect);
+      const spriteHeight = width / aspect;
+      return (opts.siegeMode ? SIEGE_MUZZLES : TANK_MUZZLES).map(([x, y]) => ({
+        x: centerX + (x - 0.5) * width * dir,
+        y: base + 6 - spriteHeight * (1 - y),
+      }));
+    }
+    return stands.slice(0, 4).map(({ x, y }) => ({
+      x: centerX + x + dir * Math.min(26, height * 0.28),
+      y: base + y - height * 0.52,
+    }));
   }
 
   function triggerStepVfx(step) {
@@ -417,77 +506,36 @@
     const W = canvas.width / dpr;
     const H = canvas.height / dpr;
     const isA = step.attackerSide === 'A';
-    const pos = getSquadPositions(W);
-    const sx = isA ? pos.xA : pos.xB;
-    const tx = isA ? pos.xB : pos.xA;
-    const sy = H * 0.62 - ((isA ? aOpts.highGround : bOpts.highGround) ? 20 : 0);
-    const ty = H * 0.62 - ((isA ? bOpts.highGround : aOpts.highGround) ? 20 : 0);
     const atkUnit = isA ? unitA : unitB;
     const defUnit = isA ? unitB : unitA;
-    const fac = (atkUnit && atkUnit.faction) || 'Terran';
-    const defFac = (defUnit && defUnit.faction) || 'Terran';
+    const atkOpts = isA ? aOpts : bOpts;
+    const defOpts = isA ? bOpts : aOpts;
+    const fac = atkUnit?.faction || 'Terran';
+    const defFac = defUnit?.faction || 'Terran';
     const vfx = classifyWeaponVfx(step, atkUnit);
-    const isHeavy = vfx.kind === 'artillery_blast' || vfx.kind === 'missiles' || vfx.kind === 'scarab_strike';
+    const batch = step.batch || {};
+    const outcome = batch.outcome || {};
+    const dir = isA ? 1 : -1;
 
-    if (root.SCTMG_SFX) {
-      if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx(vfx.kind, fac, step.phase);
-      else root.SCTMG_SFX.playAttack(fac, step.phase, isHeavy);
-      if (step.batch && step.batch.bypassCount > 0) root.SCTMG_SFX.playSurge();
-      if (step.batch && step.batch.outcome) {
-        if (step.batch.outcome.shieldBroken) {
-          root.SCTMG_SFX.playShieldBreak();
-          if (root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert(defFac, 'shield_break');
-        } else if (step.batch.outcome.wiped && root.SCTMG_SFX.playTacticalAlert) {
-          root.SCTMG_SFX.playTacticalAlert(defFac, 'unit_wiped');
-        } else if (step.batch.outcome.supplyLost > 0 && root.SCTMG_SFX.playTacticalAlert) {
-          root.SCTMG_SFX.playTacticalAlert(defFac, 'supply_drop');
-        }
-      }
-    }
-
-    // Handle dedicated physical CHARGE RUSH step — sprint squad right across the arena!
     if (step.phase === 'charge') {
-      const ci = step.chargeInfo || {};
-      const startD = Math.max(1, Number(distanceInches) || 10);
-      const stepStartD = Math.max(1, Number(ci.startDist != null ? ci.startDist : (liveDist != null ? liveDist : startD)));
-      const endD = Math.max(1, Number(ci.endDist != null ? ci.endDist : (step.distanceAfter || 1)));
-      const deltaFrac = startD > 1 ? Math.max(0, Math.min(1, (stepStartD - endD) / Math.max(1, startD - 1))) : 1;
-      const otherFrac = isA ? chargeProgressB : chargeProgressA;
-      const fromFrac = isA ? chargeProgressA : chargeProgressB;
-      const clampedTo = ci.succeeded
-        ? Math.max(fromFrac, 1 - otherFrac)
-        : Math.max(fromFrac, Math.min(1 - otherFrac, fromFrac + deltaFrac));
-
+      const charge = step.chargeInfo || {};
+      const start = Math.max(1, Number(distanceInches) || 10);
+      const current = Math.max(1, charge.startDist ?? liveDist ?? start);
+      const end = Math.max(1, charge.endDist ?? step.distanceAfter ?? current);
+      const delta = Math.max(0, (current - end) / Math.max(1, start - 1));
+      const other = isA ? chargeProgressB : chargeProgressA;
+      const from = isA ? chargeProgressA : chargeProgressB;
       chargeAnim = {
-        side: isA ? 'A' : 'B',
-        fromFrac,
-        toFrac: clampedTo,
-        t: 0,
-        duration: 0.62,
-        color: vfx.color,
-        dustAcc: 0,
-        impacted: false,
-        succeeded: Boolean(ci.succeeded),
-        endDist: endD,
-        startDist: ci.startDist != null ? ci.startDist : liveDist,
+        side: step.attackerSide, fromFrac: from,
+        toFrac: Math.max(from, charge.succeeded ? 1 - other : Math.min(1 - other, from + delta)),
+        t: 0, duration: 0.58, color: vfx.color, dustAcc: 0, impacted: false,
+        succeeded: Boolean(charge.succeeded), endDist: end, startDist: current,
       };
-
-      if (root.SCTMG_SFX) {
-        if (root.SCTMG_SFX.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx('impact_charge', fac, 'impact');
-        else root.SCTMG_SFX.playAttack(fac, 'combat', false);
-      }
-
-      const rollTxt = ci.diceRolled && ci.diceRolled.length
-        ? (ci.is2D6High ? `2D6[${ci.diceRolled.join(',')}]→${ci.dieUsed}` : `D6[${ci.dieUsed}]`)
-        : '';
-      const lbl = ci.succeeded
-        ? `⚡ CHARGE! SPD ${ci.speed || 4} + ${rollTxt} + 1" = ${ci.totalReach || '?'}" → ENGAGED!`
-        : `💨 CHARGE RUSH! Closed to ${endD}"`;
-      floatTexts.push({ x: (sx + tx) * 0.5, y: sy - 58, text: lbl, color: vfx.color, life: 1.5 });
+      root.SCTMG_SFX?.playWeaponVfx?.(vfx.kind, fac, step.phase);
+      floatTexts.push({ x: W / 2, y: H * 0.35, text: charge.succeeded ? 'Charge connects' : `Charge falls short · ${end}" left`, color: vfx.color, life: 1.05 });
       return;
     }
 
-    // Sync live distance if this step happened in melee / engaged state (e.g. Skip to End)
     if (step.engaged) {
       liveDist = 1;
       if (chargeProgressA + chargeProgressB < 0.95) {
@@ -498,155 +546,131 @@
       liveDist = step.distanceAfter;
     }
 
-    // Attacker animation recoil / melee lunge
-    if (['psi_blade_melee', 'claw_pounce', 'melee_strike', 'impact_charge'].includes(vfx.kind)) {
-      if (isA) lungeA = 1.0; else lungeB = 1.0;
-    } else {
-      if (isA) recoilA = 1.0; else recoilB = 1.0;
-    }
+    const pos = getSquadPositions(W);
+    const previous = previousSquadStates();
+    const firing = findMuzzles(atkUnit, atkOpts, previous[step.attackerSide], isA ? pos.xA : pos.xB, H * 0.72, dir);
+    const origin = firing[0];
+    const defender = getFiringStands(defUnit, defOpts, previous[step.defenderSide], H * 0.72, -dir);
+    const stand = defender.stands[0];
+    const damage = Number(outcome.damageDealt) || 0;
+    const kills = Number(outcome.kills) || 0;
+    const hits = Number(batch.hits) || 0;
+    const missed = hits === 0 && damage === 0;
+    const targetCenter = (isA ? pos.xB : pos.xA) + stand.x;
+    const tx = Math.max(16, Math.min(W - 16, targetCenter + (missed ? dir * 30 : 0)));
+    const ty = defender.base + stand.y - (missed ? 0 : defender.height * 0.42);
+    const intensity = Math.min(8, Math.max(2, Math.ceil(hits / 2)));
+    const scatter = (span) => (Math.random() - 0.5) * span;
+    let arrival = Infinity;
+    let blast = 0;
+    let spray = false;
 
-    const hitScale = Math.min(14, Math.max(3, Math.ceil(((step.batch && step.batch.hits) || 2) / 1.8)));
+    const fire = (kind, spec = {}) => {
+      const i = spec.source ?? 0;
+      const point = firing[i % firing.length];
+      const delay = spec.delay ?? 0;
+      const speedMul = spec.speed ?? 3;
+      projectiles.push({
+        kind, x: point.x, y: point.y,
+        tx: tx + scatter(spec.spread ?? 18), ty: ty + scatter(spec.spread ?? 12),
+        progress: -delay * speedMul, speedMul,
+        arcHeight: spec.arc ?? 0, color: spec.color || vfx.color,
+        radius: spec.radius ?? 2.5, flash: spec.flash ?? false,
+      });
+      arrival = Math.min(arrival, delay + 1 / speedMul);
+    };
 
     if (vfx.kind === 'flamethrower') {
-      for (let i = 0; i < 34; i++) {
-        const tDelay = (i / 34) * 0.45;
-        projectiles.push({
-          kind: 'flame', x: sx + (isA ? 16 : -16), y: sy - 6 + (Math.random() - 0.5) * 14,
-          tx: tx + (Math.random() - 0.5) * 58, ty: ty + (Math.random() - 0.5) * 46,
-          progress: -tDelay, speedMul: 2.2,
-          color: i % 3 === 0 ? '#fef08a' : (i % 3 === 1 ? '#f97316' : '#ef4444'),
-          radius: 5 + Math.random() * 9,
-        });
+      spray = true;
+      for (let i = 0; i < 24; i++) {
+        fire('flame', { source: i % firing.length, delay: i * 0.018, speed: 3.8, spread: 38, radius: 4 + Math.random() * 6, color: i % 3 === 0 ? '#ffe69c' : '#f87334' });
       }
     } else if (vfx.kind === 'artillery_blast') {
-      for (let i = 0; i < Math.min(4, Math.max(1, Math.ceil(hitScale / 3))); i++) {
-        projectiles.push({
-          kind: 'shell', x: sx, y: sy - 22,
-          tx: tx + (Math.random() - 0.5) * 44, ty: ty + (Math.random() - 0.5) * 24,
-          progress: -i * 0.16, speedMul: 1.7, arcHeight: 92, color: vfx.color, radius: 6,
-        });
+      const twin = vfx.trajectory === 'twin';
+      const bile = vfx.trajectory === 'bile';
+      blast = twin ? 36 : 67;
+      for (let i = 0; i < (twin ? 2 : 1); i++) {
+        fire(bile ? 'acid' : 'shell', { source: i, delay: i * 0.09, speed: twin ? 3.8 : 1.95, arc: twin ? 2 : (bile ? 70 : 86), radius: bile ? 8 : (twin ? 4 : 6), flash: !bile });
       }
-      shockwaves.push({ x: tx, y: ty, radius: 8, maxRadius: 74, color: vfx.color, life: 0.72, maxLife: 0.72, delay: 0.35 });
     } else if (vfx.kind === 'missiles') {
-      for (let i = 0; i < Math.min(8, Math.max(3, hitScale)); i++) {
-        projectiles.push({
-          kind: 'missile', x: sx, y: sy - 16 + (Math.random() - 0.5) * 18,
-          tx: tx + (Math.random() - 0.5) * 50, ty: ty + (Math.random() - 0.5) * 32,
-          progress: -i * 0.08, speedMul: 2.3, arcHeight: 35 + Math.random() * 45, color: vfx.color, radius: 3.5,
-        });
+      const grenade = vfx.trajectory === 'grenade';
+      blast = grenade ? 32 : 48;
+      for (let i = 0; i < Math.min(6, intensity + 1); i++) {
+        fire(grenade ? 'shell' : 'missile', { source: i, delay: i * 0.055, speed: grenade ? 2.6 : 2.9, arc: 24 + Math.random() * 24, radius: grenade ? 3 : 4, flash: grenade });
       }
-      shockwaves.push({ x: tx, y: ty, radius: 6, maxRadius: 48, color: vfx.color || '#fb923c', life: 0.55, maxLife: 0.55, delay: 0.25 });
     } else if (vfx.kind === 'sniper_beam') {
-      const bCol = vfx.color || '#38bdf8';
-      beams.push({ x1: sx + (isA ? 18 : -18), y1: sy - 12, x2: tx, y2: ty - 8, color: bCol, width: 3.5, life: 0.65, maxLife: 0.65, reticle: true });
-      shockwaves.push({ x: tx, y: ty - 8, radius: 18, maxRadius: 4, color: bCol, life: 0.45, maxLife: 0.45, delay: 0 });
+      arrival = 0.08;
+      beams.push({ x1: origin.x, y1: origin.y, x2: tx, y2: ty, color: vfx.color, width: 3, life: 0.30, maxLife: 0.30 });
     } else if (vfx.kind === 'psionic_storm') {
-      for (let i = 0; i < 6; i++) {
-        const bx = tx + (Math.random() - 0.5) * 70;
-        beams.push({ x1: bx + (Math.random() - 0.5) * 20, y1: 14, x2: bx, y2: ty + (Math.random() - 0.5) * 28, color: vfx.color, width: 2.8, life: 0.72, maxLife: 0.72, jagged: true, delay: i * 0.07 });
+      arrival = 0.21;
+      blast = 48;
+      for (let i = 0; i < 5; i++) {
+        const x = tx + scatter(44);
+        beams.push({ x1: x + scatter(17), y1: H * 0.12, x2: x, y2: ty + scatter(18), color: vfx.color, width: 2.2, life: 0.32, maxLife: 0.32, jagged: true, delay: arrival + i * 0.06 });
       }
-      shockwaves.push({ x: tx, y: ty, radius: 10, maxRadius: 68, color: vfx.color, life: 0.78, maxLife: 0.78, delay: 0.08 });
-    } else if (vfx.kind === 'psi_blade_melee' || vfx.kind === 'claw_pounce' || vfx.kind === 'melee_strike') {
-      const cnt = vfx.kind === 'claw_pounce' ? 3 : 2;
-      for (let i = 0; i < cnt; i++) {
-        slashes.push({
-          x: tx + (Math.random() - 0.5) * 36, y: ty - 6 + (Math.random() - 0.5) * 24,
-          color: vfx.color, isClaw: vfx.kind === 'claw_pounce',
-          angle: (isA ? -0.5 : 0.5) + (i - 1) * 0.25, radius: 34 + i * 5, life: 0.52, maxLife: 0.52, delay: i * 0.08,
-        });
-      }
-    } else if (vfx.kind === 'impact_charge') {
-      shockwaves.push({ x: tx, y: ty, radius: 10, maxRadius: 64, color: '#facc15', life: 0.6, maxLife: 0.6, delay: 0.05 });
-      slashes.push({ x: tx, y: ty, color: '#facc15', isClaw: false, angle: 0, radius: 42, life: 0.48, maxLife: 0.48, delay: 0.05 });
-    } else if (vfx.kind === 'scarab_strike') {
-      projectiles.push({ kind: 'scarab', x: sx, y: sy + 8, tx, ty: ty + 4, progress: 0, speedMul: 2.1, arcHeight: 6, color: vfx.color, radius: 6.5 });
-      shockwaves.push({ x: tx, y: ty, radius: 8, maxRadius: 72, color: vfx.color, life: 0.72, maxLife: 0.72, delay: 0.35 });
-    } else if (vfx.kind === 'acid_spit') {
-      for (let i = 0; i < hitScale; i++) {
-        projectiles.push({
-          kind: 'acid', x: sx, y: sy - 6,
-          tx: tx + (Math.random() - 0.5) * 48, ty: ty + (Math.random() - 0.5) * 32,
-          progress: -i * 0.07, speedMul: 2.4, arcHeight: 38, color: vfx.color, radius: 4.5,
-        });
-      }
-    } else if (vfx.kind === 'needle_spines') {
-      for (let i = 0; i < hitScale + 4; i++) {
-        projectiles.push({
-          kind: 'spine', x: sx + (Math.random() - 0.5) * 20, y: sy - 10 + (Math.random() - 0.5) * 24,
-          tx: tx + (Math.random() - 0.5) * 44, ty: ty + (Math.random() - 0.5) * 30,
-          progress: -i * 0.05, speedMul: 3.5, arcHeight: 6, color: '#e2e8f0', radius: 2,
-        });
-      }
-    } else if (vfx.kind === 'plasma_disruptor') {
-      for (let i = 0; i < hitScale; i++) {
-        projectiles.push({
-          kind: 'plasma', x: sx + (Math.random() - 0.5) * 20, y: sy - 8 + (Math.random() - 0.5) * 24,
-          tx: tx + (Math.random() - 0.5) * 44, ty: ty + (Math.random() - 0.5) * 30,
-          progress: -i * 0.08, speedMul: 2.8, arcHeight: 10, color: vfx.color, radius: 4.5,
-        });
-      }
-    } else {
-      // Gauss Rifle / Auto-Turret rapid kinetic tracers!
-      for (let i = 0; i < hitScale + 5; i++) {
-        projectiles.push({
-          kind: 'tracer', x: sx + (Math.random() - 0.5) * 28, y: sy - 8 + (Math.random() - 0.5) * 28,
-          tx: tx + (Math.random() - 0.5) * 48, ty: ty + (Math.random() - 0.5) * 32,
-          progress: -i * 0.045, speedMul: 3.8, arcHeight: 4, color: vfx.color || '#fde047', radius: 2,
-        });
-      }
-    }
-
-    // Golden Surge / Critical Hit lightning arc across the battlefield!
-    if (step.batch && step.batch.bypassCount > 0) {
-      beams.push({ x1: sx, y1: sy - 16, x2: tx, y2: ty - 14, color: '#facc15', width: 2.4, life: 0.58, maxLife: 0.58, jagged: true, delay: 0.05 });
-    }
-
-    // Protoss Shield impact ripple!
-    const defSt = isA ? step.stateB : step.stateA;
-    if (defSt && (defSt.shielded || (step.batch && step.batch.outcome && step.batch.outcome.shieldBroken))) {
-      shockwaves.push({ x: tx, y: ty - 8, radius: 14, maxRadius: 46, color: '#38bdf8', life: 0.55, maxLife: 0.55, delay: 0.12 });
-    }
-
-    const dmg = (step.batch && step.batch.outcome && step.batch.outcome.damageDealt) || 0;
-    const kills = (step.batch && step.batch.outcome && step.batch.outcome.kills) || 0;
-    if (dmg > 0) {
-      shake = Math.min(11, 3 + dmg * 0.55 + (isHeavy ? 3 : 0));
-      const pCount = Math.min(34, 10 + dmg * 2);
-      for (let i = 0; i < pCount; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 45 + Math.random() * 150;
-        particles.push({
-          x: tx + (Math.random() - 0.5) * 32, y: ty + (Math.random() - 0.5) * 26,
-          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 45,
-          life: 0.65 + Math.random() * 0.45, maxLife: 1.1,
-          color: step.batch.outcome.shieldBroken ? '#38bdf8' : (kills > 0 ? '#fb7185' : vfx.color),
-          size: 2.5 + Math.random() * 3.8,
-        });
-      }
-      floatTexts.push({
-        x: tx, y: ty - 42,
-        text: kills > 0 ? `-${dmg} DMG · ${kills} SLAIN!` : `-${dmg} DMG`,
-        color: kills > 0 ? '#fb7185' : '#fbbf24',
-        life: 1.4,
-      });
-      if (step.batch.bypassCount > 0) {
-        floatTexts.push({ x: (sx + tx) * 0.5, y: sy - 64, text: `⚡ ${vfx.label} · SURGE ×${step.batch.bypassCount}`, color: '#facc15', life: 1.3 });
+    } else if (['psi_blade_melee', 'claw_pounce', 'melee_strike', 'impact_charge'].includes(vfx.kind)) {
+      arrival = 0.12;
+      if (isA) lungeA = 0.65; else lungeB = 0.65;
+      if (vfx.kind === 'impact_charge' || vfx.label === 'HEAVY CRUSH') {
+        blast = 43;
       } else {
-        floatTexts.push({ x: (sx + tx) * 0.5, y: sy - 60, text: `${vfx.label}`, color: vfx.color, life: 1.0 });
+        slashes.push({ x: tx, y: ty, color: vfx.color, isClaw: vfx.kind === 'claw_pounce', angle: dir * -0.4, radius: 29, life: 0.33, maxLife: 0.33, delay: arrival });
       }
-      if (step.batch.outcome.shieldBroken) {
-        floatTexts.push({ x: tx, y: ty - 68, text: '💠 SHIELD SHATTERED!', color: '#38bdf8', life: 1.35 });
-        const defUnit = isA ? unitB : unitA;
-        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert((defUnit && defUnit.faction) || 'Protoss', 'shield_break');
-      }
-      if (step.batch.outcome.wiped) {
-        const defUnit = isA ? unitB : unitA;
-        if (root.SCTMG_SFX && root.SCTMG_SFX.playTacticalAlert) root.SCTMG_SFX.playTacticalAlert((defUnit && defUnit.faction) || 'Terran', 'unit_wiped');
-      }
+    } else if (vfx.kind === 'scarab_strike') {
+      blast = 62;
+      if (step.phase === 'combat') arrival = 0.10;
+      else fire('scarab', { speed: 2.4, arc: 4, radius: 6 });
+    } else if (vfx.kind === 'acid_spit') {
+      for (let i = 0; i < intensity; i++) fire('acid', { source: i, delay: i * 0.055, speed: 2.8, arc: 32, radius: 5 });
+    } else if (vfx.kind === 'needle_spines') {
+      for (let i = 0; i < intensity + 2; i++) fire('spine', { source: i, delay: i * 0.042, speed: 4.8, arc: 5, radius: 2 });
+    } else if (vfx.kind === 'plasma_disruptor') {
+      for (let i = 0; i < intensity; i++) fire(vfx.trajectory === 'glaive' ? 'glaive' : 'plasma', { source: i, delay: i * 0.075, speed: 3.1, arc: 6, radius: 5 });
     } else {
-      floatTexts.push({ x: tx, y: ty - 38, text: 'SAVED / EVADED', color: '#60a5fa', life: 1.05 });
+      const precision = vfx.trajectory === 'precision';
+      const spread = vfx.trajectory === 'spread';
+      const count = precision ? 1 : (spread ? 12 : intensity + 3);
+      for (let i = 0; i < count; i++) {
+        fire('tracer', { source: spread ? 0 : i, delay: i * (spread ? 0.003 : 0.055), speed: precision ? 7.5 : (spread ? 5.5 : 4.6), radius: spread ? 1.4 : 2, spread: spread ? 44 : 12, flash: !spread || i === 0 });
+      }
     }
-    flashAlpha = isHeavy ? 0.22 : 0.12;
+
+    if (!['psi_blade_melee', 'claw_pounce', 'melee_strike', 'impact_charge'].includes(vfx.kind)) {
+      if (isA) recoilA = blast ? 0.85 : 0.35;
+      else recoilB = blast ? 0.85 : 0.35;
+    }
+
+    if (!Number.isFinite(arrival)) arrival = 0.12;
+    if (root.SCTMG_SFX?.playWeaponVfx) root.SCTMG_SFX.playWeaponVfx(vfx.kind, fac, step.phase);
+    else root.SCTMG_SFX?.playAttack(fac, step.phase, vfx.kind === 'artillery_blast');
+    const color = outcome.shieldBroken ? '#85d9ff' : vfx.color;
+    const shielded = previous[step.defenderSide]?.shielded && damage > 0;
+    if (blast || shielded) {
+      shockwaves.push({ x: tx, y: ty + (blast ? 10 : 0), radius: 6, maxRadius: blast || 46, color: shielded ? '#85d9ff' : color, life: 0.43, maxLife: 0.43, delay: arrival });
+    }
+    if (damage > 0 || blast) {
+      const count = Math.min(24, (blast ? 12 : 6) + damage);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const force = (blast ? 62 : 38) + Math.random() * 85;
+        particles.push({
+          x: tx + scatter(16), y: ty + scatter(14), vx: Math.cos(angle) * force,
+          vy: Math.sin(angle) * force - 34, life: 0.38 + Math.random() * 0.25, maxLife: 0.64,
+          color: spray ? '#fcb052' : color, size: 1.5 + Math.random() * 2.8, delay: arrival,
+        });
+      }
+    }
+    const result = damage > 0 ? `${damage} damage${kills ? ` · ${kills} lost` : ''}` : (missed ? 'Missed' : 'Saved or evaded');
+    floatTexts.push({ x: tx, y: Math.max(88, ty - 24), text: result, color: damage > 0 ? '#ffd596' : '#b7d0e3', life: 1.05, delay: arrival });
+    if (outcome.shieldBroken || batch.bypassCount > 0) {
+      floatTexts.push({
+        x: tx, y: Math.max(69, ty - 47), text: outcome.shieldBroken ? 'Shield broken' : `Surge ×${batch.bypassCount}`,
+        color: outcome.shieldBroken ? '#85d9ff' : '#ffd596', life: 1.05, delay: arrival,
+      });
+    }
+
+    pendingScene = { stateA: previous.A, stateB: previous.B, delay: arrival };
+    impactCue = { delay: arrival, magnitude: damage > 0 ? Math.min(5, damage * 0.22 + (blast ? 2.1 : 0.6)) : 0, batch, defFac };
   }
 
   function recordCompletedDuel() {
@@ -675,7 +699,8 @@
     const idx = Math.max(-1, Math.min(duel.steps.length - 1, Math.floor(raw)));
     playing = false;
     stepIdx = idx;
-    chargeAnim = null;
+    stepTimer = 0;
+    clearBattleEffects();
     // Reconstruct physical battlefield distance & charge offset up to targetIdx
     chargeProgressA = duel.mode === 'fighting' ? 0.5 : 0;
     chargeProgressB = duel.mode === 'fighting' ? 0.5 : 0;
@@ -716,11 +741,7 @@
       if (stepIdx === duel.steps.length - 1) {
         playing = false;
         recordCompletedDuel();
-        if (root.SCTMG_SFX) {
-          root.SCTMG_SFX.playVictory();
-          const winFac = duel.winner === 'B' ? (unitB && unitB.faction) : (unitA && unitA.faction);
-          if (winFac && root.SCTMG_SFX.speakRaceVoice) root.SCTMG_SFX.speakRaceVoice(winFac, 'victory', false);
-        }
+        playVictoryAfterImpact();
       }
       if (onStepChange) onStepChange(getPlaybackState());
     } else {
@@ -731,7 +752,7 @@
 
   function togglePlay() {
     if (!duel || !duel.steps.length) return;
-    if (stepIdx >= duel.steps.length - 1) { stepIdx = -1; stepTimer = 0; }
+    if (stepIdx >= duel.steps.length - 1) { replay(); return; }
     playing = !playing;
     if (playing && stepIdx < 0) advanceStep();
     if (onStepChange) onStepChange(getPlaybackState());
@@ -740,9 +761,9 @@
   function replay() {
     if (!duel) return;
     stepIdx = -1; stepTimer = 0; playing = true;
+    clearBattleEffects();
     chargeProgressA = duel.mode === 'fighting' ? 0.5 : 0;
     chargeProgressB = duel.mode === 'fighting' ? 0.5 : 0;
-    chargeAnim = null;
     liveDist = duel.mode === 'fighting' ? 1 : distanceInches;
     advanceStep();
   }
@@ -753,7 +774,6 @@
     recordCompletedDuel();
     if (duel.steps && duel.steps.length > 0) {
       goToStep(duel.steps.length - 1);
-      triggerStepVfx(duel.steps[duel.steps.length - 1]);
     } else {
       stepIdx = -1;
       if (onStepChange) onStepChange(getPlaybackState());
@@ -763,12 +783,12 @@
   function drawUnitModel(c, x, y, unit, side, isFirstModel, shielded, opts, time, squadCount) {
     const fc = FACTION_COLORS[(unit && unit.faction) || 'Terran'] || FACTION_COLORS.Terran;
     const meta = root.SCTMG_MODELS ? root.SCTMG_MODELS.getModelMeta(unit, opts) : { sprite: null, heightMm: 38, baseWidthMm: 32, baseMm: '32mm' };
-    const isFlying = Boolean(meta.flying) || (unit && unit.tags || []).some((t) => /flying/i.test(t));
+    const isFlying = Boolean(meta.flying) || unit?.tags?.some((t) => /flying/i.test(t));
     const dir = side === 'A' ? 1 : -1;
 
     // Scale HD-2D sprite height cleanly by true 32mm physical heightMm & squad crowding
     const crowdScale = squadCount >= 12 ? 0.64 : (squadCount >= 6 ? 0.78 : (squadCount >= 3 ? 0.92 : 1.15));
-    const drawH = Math.max(36, Math.min(138, (meta.heightMm || 38) * 1.55 * crowdScale));
+    const drawH = modelDrawHeight(meta.heightMm || 38, squadCount);
     const baseRx = Math.max(12, Math.min(48, (meta.baseWidthMm || 32) * 0.34 * crowdScale));
     const baseRy = Math.max(5, baseRx * 0.34);
 
@@ -1111,10 +1131,8 @@
     const alive = Math.max(0, state.modelsAlive || 0);
     const maxM = Math.max(1, state.modelsMax || 1);
     const dead = Math.max(0, maxM - alive);
-    const cols = maxM <= 2 ? maxM : (maxM <= 6 ? 3 : (maxM <= 12 ? 4 : 6));
-    const rows = Math.ceil(maxM / cols);
-    const spacingX = maxM >= 12 ? 28 : (maxM >= 6 ? 40 : (maxM >= 3 ? 52 : 68));
-    const spacingY = maxM >= 12 ? 22 : (maxM >= 6 ? 28 : 34);
+    const layout = squadLayout(maxM);
+    const { cols, rows, spacingX, spacingY } = layout;
     const squadHalfW = ((cols - 1) * spacingX) * 0.5 + 16;
     const squadHalfH = ((rows - 1) * spacingY) * 0.5 + 8;
 
@@ -1122,10 +1140,7 @@
 
     // Draw back-to-front by row for proper HD-2D depth overlap!
     for (let i = 0; i < maxM; i++) {
-      const row = Math.floor(i / cols);
-      const col = i % cols;
-      const ox = (col - (cols - 1) / 2) * spacingX;
-      const oy = (row - Math.floor((maxM - 1) / cols) / 2) * spacingY;
+      const { x: ox, y: oy } = standOffset(i, layout);
       const mx = cx + ox;
       const my = squadY + oy;
       if (i < dead) {
@@ -1156,12 +1171,69 @@
     }
   }
 
+  function celebrateWinner(side) {
+    const faction = (side === 'A' ? unitA : unitB)?.faction;
+    root.SCTMG_SFX?.playVictory?.();
+    if (faction) root.SCTMG_SFX?.speakRaceVoice?.(faction, 'victory', false);
+  }
+
+  function playVictoryAfterImpact() {
+    const winner = duel?.winner;
+    if (winner !== 'A' && winner !== 'B') return;
+    if (impactCue) impactCue.winner = winner;
+    else celebrateWinner(winner);
+  }
+
+  function updateImpact(elapsed, reducedMotion) {
+    if (pendingScene && (pendingScene.delay -= elapsed) <= 0) {
+      pendingScene = null;
+      onImpact?.();
+    }
+    if (!impactCue || (impactCue.delay -= elapsed) > 0) return;
+    const { magnitude, batch, defFac, winner } = impactCue;
+    impactCue = null;
+    if (!reducedMotion) shake = Math.max(shake, magnitude);
+    const sfx = root.SCTMG_SFX;
+    const outcome = batch.outcome || {};
+    if (batch.bypassCount > 0) sfx?.playSurge?.();
+    if (outcome.shieldBroken) {
+      sfx?.playShieldBreak?.();
+      sfx?.playTacticalAlert?.(defFac, 'shield_break');
+    } else if (outcome.wiped) {
+      sfx?.playTacticalAlert?.(defFac, 'unit_wiped');
+    } else if (outcome.supplyLost > 0) {
+      sfx?.playTacticalAlert?.(defFac, 'supply_drop');
+    }
+    if (winner) celebrateWinner(winner);
+  }
+
+  function drawArenaTerrain(W, H, bm) {
+    if (bm.backdrop && backdropImage?.naturalWidth) {
+      const scale = Math.max(W / backdropImage.naturalWidth, H / backdropImage.naturalHeight);
+      const width = backdropImage.naturalWidth * scale;
+      const height = backdropImage.naturalHeight * scale;
+      ctx.drawImage(backdropImage, (W - width) / 2, (H - height) * 0.43, width, height);
+      return;
+    }
+
+    // Sky and ground for the remaining battlegrounds and as the image loads.
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.46);
+    sky.addColorStop(0, bm.skyTop);
+    sky.addColorStop(1, bm.skyBot);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H * 0.46);
+    drawProceduralTerrain(W, H, bm);
+  }
+
   function renderFrame(dt, timeSec) {
     if (!canvas || !ctx) return;
     const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     const W = canvas.width / dpr;
     const H = canvas.height / dpr;
     const bm = BIOMES[biomeKey] || BIOMES.marsara;
+    const reducedMotion = Boolean(motionPreference?.matches);
+    const elapsed = dt * speed;
+    updateImpact(elapsed, reducedMotion);
 
     lungeA = Math.max(0, lungeA - dt * 3.2 * speed);
     lungeB = Math.max(0, lungeB - dt * 3.2 * speed);
@@ -1181,7 +1253,7 @@
 
       // Spawn dust/energy footstep particles while sprinting across the floor
       chargeAnim.dustAcc += dt * speed;
-      if (rawP < 0.92 && chargeAnim.dustAcc >= 0.03) {
+      if (!reducedMotion && rawP < 0.92 && chargeAnim.dustAcc >= 0.03) {
         chargeAnim.dustAcc = 0;
         const pNow = getSquadPositions(W);
         const cx = chargeAnim.side === 'A' ? pNow.xA : pNow.xB;
@@ -1205,8 +1277,7 @@
           const pNow = getSquadPositions(W);
           const ix = chargeAnim.side === 'A' ? (pNow.xA + pNow.xB) * 0.5 + 14 : (pNow.xA + pNow.xB) * 0.5 - 14;
           shockwaves.push({ x: ix, y: H * 0.72, radius: 10, maxRadius: 68, color: chargeAnim.color, life: 0.55, maxLife: 0.55, delay: 0 });
-          shake = Math.max(shake, 7);
-          flashAlpha = Math.max(flashAlpha, 0.14);
+          if (!reducedMotion) shake = Math.max(shake, 4);
         }
       }
       if (rawP >= 1) {
@@ -1220,19 +1291,18 @@
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    if (shake > 0.1) {
+    drawArenaTerrain(W, H, bm);
+
+    if (!reducedMotion && shake > 0.1) {
       ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
       shake *= Math.pow(0.04, dt);
     }
 
-    // Sky & Koprulu Sector Atmosphere
-    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.46);
-    sky.addColorStop(0, bm.skyTop);
-    sky.addColorStop(1, bm.skyBot);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H * 0.46);
+    drawArenaBattle(W, H, reducedMotion ? 0 : timeSec, elapsed);
+    ctx.restore();
+  }
 
-    // Distant Koprulu Planet / Moon & Horizon Nebula Glow
+  function drawProceduralTerrain(W, H, bm) {
     const planetCfg = biomeKey === 'char'
       ? { x: W * 0.78, y: H * 0.19, r: 34, c1: 'rgba(249,115,22,0.55)', c2: 'rgba(124,45,18,0.12)', glow: 'rgba(239,68,68,0.2)' }
       : (biomeKey === 'aiur'
@@ -1309,12 +1379,15 @@
     };
     drawCrystal(42, H * 0.46, bm.crystals);
     drawCrystal(W - 54, H * 0.46, bm.crystals);
+  }
 
+  function drawArenaBattle(W, H, timeSec, elapsed) {
     // Draw Squads (HD-2D Sprites dynamically positioned by tabletop range!)
     const pos = getSquadPositions(W);
     const cur = getCurrentStates();
-    if (unitA && cur.stateA) drawSquad(ctx, pos.xA, H * 0.72, unitA, cur.stateA, 'A', aOpts, timeSec);
-    if (unitB && cur.stateB) drawSquad(ctx, pos.xB, H * 0.72, unitB, cur.stateB, 'B', bOpts, timeSec);
+    const scene = pendingScene || cur;
+    if (unitA && scene.stateA) drawSquad(ctx, pos.xA, H * 0.72, unitA, scene.stateA, 'A', aOpts, timeSec);
+    if (unitB && scene.stateB) drawSquad(ctx, pos.xB, H * 0.72, unitB, scene.stateB, 'B', bOpts, timeSec);
 
     // Interactive Tabletop Range Tape-Measure & Bracket Overlay
     drawRangeTapeMeasure(ctx, W, H, pos, timeSec);
@@ -1338,42 +1411,24 @@
     drawCorner(W - padB, H - padB, -1, -1);
     ctx.restore();
 
-    // Chamfered StarCraft Tactical Top-Center Banner
-    ctx.save();
-    const bw = Math.min(W - 60, 326);
-    const bx = W * 0.5 - bw * 0.5;
-    const by = 9;
-    const bh = 28;
-    const ch = 9;
-    ctx.fillStyle = 'rgba(7, 13, 26, 0.88)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.58)';
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(bx + ch, by);
-    ctx.lineTo(bx + bw - ch, by);
-    ctx.lineTo(bx + bw, by + ch);
-    ctx.lineTo(bx + bw, by + bh - ch);
-    ctx.lineTo(bx + bw - ch, by + bh);
-    ctx.lineTo(bx + ch, by + bh);
-    ctx.lineTo(bx, by + bh - ch);
-    ctx.lineTo(bx, by + ch);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.font = '700 11.5px Bahnschrift, "Segoe UI", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    const bannerTxt = cur.activeStep
-      ? `RD ${cur.activeStep.round} · ${cur.activeStep.phase.toUpperCase()} · ${cur.activeStep.weaponName}`
-      : (duel ? `KOPRULU HD-2D ARENA · ${duel.steps.length} VOLLEYS READY` : 'KOPRULU HD-2D ARENA');
-    ctx.fillText(bannerTxt.slice(0, 48), W * 0.5, by + 18);
-    ctx.restore();
+    // The on-screen caption is HTML. A canvas-only export needs its own caption.
+    if (activeVideoRecorder && cur.activeStep) {
+      const width = Math.min(W - 24, 330);
+      ctx.save();
+      ctx.fillStyle = '#0d1520';
+      ctx.fillRect((W - width) / 2, 8, width, 25);
+      ctx.fillStyle = '#f1f5fb';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Round ${cur.activeStep.round} · ${cur.activeStep.weaponName}`, W * 0.5, 25, width - 12);
+      ctx.restore();
+    }
 
     // Shockwave rings (Blast Template / Psionic Storm / Impact / Shield Ripple)
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i];
-      if (sw.delay > 0) { sw.delay -= dt * speed; continue; }
-      sw.life -= dt * speed;
+      if (sw.delay > 0 && (sw.delay -= elapsed) > 0) continue;
+      sw.life -= elapsed;
       if (sw.life <= 0) { shockwaves.splice(i, 1); continue; }
       const p = 1 - sw.life / sw.maxLife;
       const rad = sw.radius + (sw.maxRadius - sw.radius) * p;
@@ -1390,8 +1445,8 @@
     // Beams (Sniper Laser / Psionic Storm Sky-Lightning / Surge Lightning Arc)
     for (let i = beams.length - 1; i >= 0; i--) {
       const bmItem = beams[i];
-      if (bmItem.delay > 0) { bmItem.delay -= dt * speed; continue; }
-      bmItem.life -= dt * speed;
+      if (bmItem.delay > 0 && (bmItem.delay -= elapsed) > 0) continue;
+      bmItem.life -= elapsed;
       if (bmItem.life <= 0) { beams.splice(i, 1); continue; }
       const a = Math.max(0, bmItem.life / bmItem.maxLife);
       ctx.save();
@@ -1421,11 +1476,11 @@
     // Projectiles (Flamethrower, Shells, Missiles, Scarabs, Acid, Spines, Plasma, Gauss Tracers)
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
-      p.progress += dt * (p.speedMul || 2.8) * speed;
+      p.progress += elapsed * p.speedMul;
       if (p.progress > 1.05) { projectiles.splice(i, 1); continue; }
       if (p.progress < 0) continue;
       const t = Math.min(1, p.progress);
-      const arc = p.arcHeight || 12;
+      const arc = p.arcHeight;
       const px = p.x + (p.tx - p.x) * t;
       const py = p.y + (p.ty - p.y) * t - Math.sin(t * Math.PI) * arc;
       const prevT = Math.max(0, t - 0.14);
@@ -1433,6 +1488,22 @@
       const oy = p.y + (p.ty - p.y) * prevT - Math.sin(prevT * Math.PI) * arc;
 
       ctx.save();
+      if (p.flash && t < 0.16) {
+        const theta = Math.atan2(p.ty - p.y - arc * Math.PI, p.tx - p.x);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(theta);
+        ctx.globalAlpha = 1 - t / 0.16;
+        ctx.fillStyle = '#fff1c4';
+        ctx.beginPath();
+        ctx.moveTo(-3, 0);
+        ctx.lineTo(5, -5);
+        ctx.lineTo(19, 0);
+        ctx.lineTo(5, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       if (p.kind === 'flame') {
         ctx.globalAlpha = Math.max(0, 1 - t * 0.75);
         ctx.fillStyle = p.color;
@@ -1441,27 +1512,53 @@
         ctx.beginPath();
         ctx.arc(px, py, (p.radius || 7) * (0.6 + t * 1.1), 0, Math.PI * 2);
         ctx.fill();
-      } else if (p.kind === 'shell' || p.kind === 'acid' || p.kind === 'plasma' || p.kind === 'scarab') {
+      } else if (p.kind === 'glaive') {
+        ctx.translate(px, py);
+        ctx.rotate(t * Math.PI * 3);
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = p.kind === 'shell' ? 4 : 2.8;
-        ctx.globalAlpha = 0.55;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 7;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, -2.5, 1.9);
+        ctx.stroke();
+      } else if (p.kind === 'shell' || p.kind === 'missile' || p.kind === 'scarab') {
+        const scarab = p.kind === 'scarab';
+        const missile = p.kind === 'missile';
+        if (!scarab) {
+          ctx.strokeStyle = missile ? '#a6b0b8' : p.color;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = missile ? 3 : p.radius * 0.65;
+          ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        const heading = Math.atan2(p.ty - p.y - Math.PI * Math.cos(t * Math.PI) * arc, p.tx - p.x);
+        ctx.translate(px, py);
+        ctx.rotate(heading);
+        ctx.fillStyle = scarab ? p.color : '#fff0bf';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.radius * 1.45, p.radius * 0.66, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (missile) {
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.radius * 2.6, -1.6, p.radius * 1.5, 3.2);
+        }
+      } else if (p.kind === 'acid' || p.kind === 'plasma') {
+        const plasma = p.kind === 'plasma';
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = plasma ? 2 : 3;
+        ctx.globalAlpha = 0.42;
         ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
         ctx.globalAlpha = 1;
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = plasma ? 11 : 4;
         ctx.beginPath();
-        ctx.arc(px, py, p.radius || 4.5, 0, Math.PI * 2);
+        ctx.ellipse(px, py, p.radius, p.radius * (plasma ? 1 : 0.68), 0, 0, Math.PI * 2);
         ctx.fill();
-      } else if (p.kind === 'missile') {
-        ctx.strokeStyle = 'rgba(226,232,240,0.45)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
-        ctx.fillStyle = '#fb923c';
-        ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill();
       } else {
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = p.kind === 'spine' ? 2.6 : 2.2;
+        ctx.lineWidth = p.radius;
         ctx.shadowColor = p.color;
         ctx.shadowBlur = 6;
         ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
@@ -1472,8 +1569,8 @@
     // Melee Slashes (Psi Blades / Warp Blade / Zerg Claw Rakes)
     for (let i = slashes.length - 1; i >= 0; i--) {
       const sl = slashes[i];
-      if (sl.delay > 0) { sl.delay -= dt * speed; continue; }
-      sl.life -= dt * speed;
+      if (sl.delay > 0 && (sl.delay -= elapsed) > 0) continue;
+      sl.life -= elapsed;
       if (sl.life <= 0) { slashes.splice(i, 1); continue; }
       const a = Math.max(0, sl.life / sl.maxLife);
       ctx.save();
@@ -1503,9 +1600,10 @@
     // Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
-      pt.life -= dt;
+      if (pt.delay > 0 && (pt.delay -= elapsed) > 0) continue;
+      pt.life -= elapsed;
       if (pt.life <= 0) { particles.splice(i, 1); continue; }
-      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 220 * dt;
+      pt.x += pt.vx * elapsed; pt.y += pt.vy * elapsed; pt.vy += 220 * elapsed;
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
       ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
@@ -1515,9 +1613,10 @@
     // Floating combat numbers
     for (let i = floatTexts.length - 1; i >= 0; i--) {
       const ft = floatTexts[i];
-      ft.life -= dt;
+      if (ft.delay > 0 && (ft.delay -= elapsed) > 0) continue;
+      ft.life -= elapsed;
       if (ft.life <= 0) { floatTexts.splice(i, 1); continue; }
-      ft.y -= 24 * dt;
+      ft.y = Math.max(59, ft.y - 24 * elapsed);
       ctx.globalAlpha = Math.min(1, ft.life * 1.4);
       ctx.font = '800 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -1531,13 +1630,6 @@
     }
     ctx.globalAlpha = 1;
 
-    if (flashAlpha > 0.01) {
-      ctx.fillStyle = `rgba(255,255,255,${flashAlpha.toFixed(3)})`;
-      ctx.fillRect(0, 0, W, H);
-      flashAlpha *= Math.pow(0.02, dt);
-    }
-
-    ctx.restore();
   }
 
   function loop(ts) {
@@ -1556,55 +1648,79 @@
 
   function renderWoundsHud(containerEl) {
     if (!containerEl || !unitA || !unitB || !duel) return;
-    const { stateA, stateB } = getCurrentStates();
-    const renderSide = (u, st, opts, sideLabel, cls) => {
-      const hpPer = st.hpPerModel || (u.stats && u.stats.hp) || 1;
-      const totalHullMax = st.modelsMax * hpPer;
-      const remShld = st.remainingShield || 0;
-      const dmgMark = st.damageMarker || 0;
-      const liveShield = (st.modelsAlive > 0 && st.shielded) ? Math.max(0, remShld - dmgMark) : 0;
-      const dmgIntoHull = Math.max(0, dmgMark - remShld);
-      const curHullHp = st.modelsAlive > 0 ? Math.max(0, st.modelsAlive * hpPer - dmgIntoHull) : 0;
-      const hpPct = totalHullMax > 0 ? Math.round((curHullHp / totalHullMax) * 100) : 0;
-      const hpStateCls = hpPct <= 30 ? 'hp-critical' : (hpPct <= 60 ? 'hp-wounded' : 'hp-healthy');
-      const shPct = st.shieldMax > 0 ? Math.round((liveShield / st.shieldMax) * 100) : 0;
-      const baseStr = root.SCTMG_MODELS ? root.SCTMG_MODELS.getBaseSize(u, opts) : '32mm';
-      const sprPath = root.SCTMG_MODELS?.getSpritePath(u, opts);
-      const variantLabel = root.SCTMG_MODELS?.getModelMeta(u, opts).variantLabel;
-      const facCls = `hud-faction-${String(u.faction || 'Terran').toLowerCase()}`;
-      const safeName = escHtml(u.name);
+    const current = getCurrentStates();
+    const { stateA, stateB } = pendingScene || current;
+    const { activeStep } = current;
+    const firingSide = activeStep?.attackerSide || duel.firstStrike || 'A';
+    const focusSide = typeof document !== 'undefined' && containerEl.contains?.(document.activeElement)
+      ? document.activeElement.dataset.hudUnit : null;
+
+    const renderSide = (unit, state, opts, side) => {
+      const hpPer = state.hpPerModel || unit.stats?.hp || 1;
+      const maxHP = state.modelsMax * hpPer;
+      const shield = state.remainingShield || 0;
+      const damage = state.damageMarker || 0;
+      const remainingShield = state.modelsAlive > 0 && state.shielded ? Math.max(0, shield - damage) : 0;
+      const hull = state.modelsAlive > 0 ? Math.max(0, state.modelsAlive * hpPer - Math.max(0, damage - shield)) : 0;
+      const hpPct = maxHP ? Math.min(100, Math.round(hull / maxHP * 100)) : 0;
+      const shieldPct = state.shieldMax ? Math.min(100, Math.round(remainingShield / state.shieldMax * 100)) : 0;
+      const hpColor = hpPct <= 30 ? 'hp-critical' : (hpPct <= 60 ? 'hp-wounded' : 'hp-healthy');
+      const art = root.SCTMG_MODELS?.getSpritePath(unit, opts);
+      const meta = root.SCTMG_MODELS?.getModelMeta(unit, opts);
+      const tank = unit.id === 'siege_tank' || unit.id === 'infested_siege_tank';
+      const variant = meta?.variantLabel || (tank ? 'Tank Mode' : '');
+      const faction = unit.faction || 'Terran';
+      const facClass = `hud-faction-${escHtml(faction.toLowerCase())}`;
+      const active = firingSide === side;
+      const role = state.modelsAlive <= 0 ? 'Eliminated' : (active ? 'Attacker' : 'Defender');
+      const safeName = escHtml(unit.name);
 
       return `
-        <div class="hud-unit-box ${cls} ${facCls} ${st.modelsAlive <= 0 ? 'hud-eliminated' : ''}">
+        <article class="hud-unit-box hud-${side.toLowerCase()} ${facClass} ${active ? 'hud-current' : ''} ${state.modelsAlive <= 0 ? 'hud-eliminated' : ''}" aria-label="Unit ${side}, ${safeName}">
           <div class="hud-console-grid">
-            ${sprPath ? `<div class="hud-portrait-frame ${facCls}" title="${safeName} (${escHtml(baseStr)} Base)"><img src="${escHtml(sprPath)}" alt="${safeName}" class="hud-portrait-img" /></div>` : ''}
+            <button type="button" class="hud-portrait-frame ${facClass}" data-hud-unit="${side}" aria-label="Choose Unit ${side}. Current unit is ${safeName}." title="Choose Unit ${side}">
+              ${art ? `<img src="${escHtml(art)}" alt="" class="hud-portrait-img" />` : '<span aria-hidden="true">+</span>'}
+            </button>
             <div class="hud-console-main">
-              <div class="hud-unit-top">
-                <div class="hud-title-cluster">
-                  <span class="hud-side-tag">${sideLabel}</span>
-                  <strong class="hud-unit-name">${safeName}</strong>
-                  ${variantLabel ? `<span class="tag-pill">${escHtml(variantLabel)}</span>` : ''}
-                  <span class="faction-pill faction-${u.faction.toLowerCase()}">${escHtml(u.faction)}</span>
-                  <span class="base-size-pill" title="Official Archon Studio Base Size">⭕ ${escHtml(baseStr)}</span>
-                </div>
-                <div class="hud-stats-right">
-                  <span class="hud-telemetry-chip">MODELS <strong>${st.modelsAlive}/${st.modelsMax}</strong></span>
-                  <span class="hud-telemetry-chip">SUPPLY <strong>${st.supplyCurrent}/${st.supplyMax}</strong></span>
-                </div>
-              </div>
-              <div class="hud-bar-track hud-bar-segmented"><div class="hud-bar-fill hp-fill ${hpStateCls}" style="width:${hpPct}%"></div></div>
-              ${st.shieldMax > 0 ? `<div class="hud-bar-track shield-track" title="Protoss Plasma Shields (${liveShield}/${st.shieldMax})"><div class="hud-bar-fill shield-fill" style="width:${shPct}%"></div></div>` : ''}
-              <div class="hud-sub-meta">
-                <span>HP <strong>${curHullHp}/${totalHullMax}</strong>${dmgMark > 0 ? ` <em class="txt-danger">(${dmgMark} Dmg)</em>` : ''}</span>
-                ${st.shieldMax > 0 ? `<span class="shield-badge">${st.shielded ? `💠 Shielded (${liveShield}/${st.shieldMax})` : '💠 Shield Broken'}</span>` : ''}
-                <span class="hud-def-chips">ARM <b>${escHtml(u.stats.armorRaw)}</b> · EVA <b>${escHtml(u.stats.evadeRaw)}</b> · SIZ <b>${escHtml(u.stats.sizeRaw)}</b></span>
+              <p class="hud-side-tag"><span>${side}</span> ${escHtml(faction)} <span class="hud-role">${role}</span></p>
+              <strong class="hud-unit-name">${safeName}</strong>
+              ${variant ? `<span class="hud-variant">${escHtml(variant)}</span>` : ''}
+              <div class="hud-stats-right">
+                <span class="hud-telemetry-chip">Models <strong>${state.modelsAlive}/${state.modelsMax}</strong></span>
+                <span class="hud-telemetry-chip">Supply <strong>${state.supplyCurrent}/${state.supplyMax}</strong></span>
               </div>
             </div>
           </div>
-        </div>
+          <div class="hud-meter">
+            <span class="hud-meter-label">HP <strong>${hull}/${maxHP}</strong></span>
+            <div class="hud-bar-track hud-bar-segmented" role="progressbar" aria-label="${safeName} health" aria-valuenow="${hull}" aria-valuemax="${maxHP}">
+              <div class="hud-bar-fill hp-fill ${hpColor}" style="width:${hpPct}%"></div>
+            </div>
+          </div>
+          ${state.shieldMax > 0 ? `
+            <div class="hud-meter">
+              <span class="hud-meter-label">${state.shielded ? `Shielded (${remainingShield}/${state.shieldMax})` : 'Shields broken'}</span>
+              <div class="hud-bar-track shield-track" role="progressbar" aria-label="${safeName} shields" aria-valuenow="${remainingShield}" aria-valuemax="${state.shieldMax}">
+                <div class="hud-bar-fill shield-fill" style="width:${shieldPct}%"></div>
+              </div>
+            </div>` : ''}
+          ${tank ? `<button type="button" class="btn btn-xs hud-siege-toggle" data-hud-siege="${side}" aria-pressed="${Boolean(opts.siegeMode)}">${opts.siegeMode ? 'Return to tank mode' : 'Deploy siege mode'}</button>` : ''}
+        </article>
       `;
     };
-    containerEl.innerHTML = renderSide(unitA, stateA, aOpts, 'UNIT A', 'hud-a') + renderSide(unitB, stateB, bOpts, 'UNIT B', 'hud-b');
+
+    const total = duel.steps.length;
+    const count = activeStep ? stepIdx + 1 : 0;
+    const round = activeStep?.round || (total ? 1 : 0);
+    containerEl.innerHTML = renderSide(unitA, stateA, aOpts, 'A') + `
+      <div class="hud-round">
+        <span>${round ? 'Round' : 'Battle'}</span>
+        <strong>${round || '—'}</strong>
+        <span class="hud-step">${total ? `${count}/${total} steps` : 'No actions'}</span>
+        <div class="hud-round-bar" aria-hidden="true"><span style="width:${total ? count / total * 100 : 0}%"></span></div>
+      </div>
+    ` + renderSide(unitB, stateB, bOpts, 'B');
+    if (focusSide) containerEl.querySelector(`[data-hud-unit="${focusSide}"]`)?.focus({ preventScroll: true });
   }
 
   function renderDiceConsole(containerEl) {

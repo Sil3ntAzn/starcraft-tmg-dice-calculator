@@ -2044,4 +2044,22 @@ test('Shared portraits retain bundled offline URLs and every roster unit has an 
   }
 });
 
+test('Siege Tank modes use distinct cached art and the active weapon drives its projectile', () => {
+  const tank = UNITS_MOD.OFFICIAL_UNITS.find((unit) => unit.id === 'siege_tank');
+  assert.equal(MODELS_MOD.getBundledSpritePath(tank), 'assets/sprites/siege_tank.png?v=8');
+  assert.equal(MODELS_MOD.getBundledSpritePath(tank, { siegeMode: true }), 'assets/sprites/siege_tank_siege_mode.png?v=8');
+  assert.equal(MODELS_MOD.getBundledSpritePath('siege_tank_siege_mode'), MODELS_MOD.getBundledSpritePath(tank, { siegeMode: true }));
+  const effect = (weaponName, id = 'siege_tank') => ARENA.classifyWeaponVfx(
+    { weaponName, phase: 'assault' },
+    UNITS_MOD.OFFICIAL_UNITS.find((unit) => unit.id === id),
+  );
+  assert.equal(effect('Twin Cannon').trajectory, 'twin');
+  assert.equal(effect('Shock Cannon').trajectory, 'shell');
+  assert.equal(effect('C-20A Canister Rifle', 'nova_stealth_mode').trajectory, 'precision');
+  assert.equal(effect('Hellfire Shotgun', 'nova_assault_mode').trajectory, 'spread');
+  assert.equal(effect('Railguns', 'raven').kind, 'gauss_burst');
+  assert.equal(effect('Plasma Discharge', 'ravager').trajectory, 'plasma');
+  assert.equal(effect('Bile Bomb', 'bile_launcher').trajectory, 'bile');
+});
+
 console.log(`\n✅ ALL ${passed} AUTOMATED STARCRAFT TMG VERIFICATION TESTS PASSED!\n`);

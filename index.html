@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#070c18" />
+  <meta name="theme-color" content="#0a1018" />
   <meta name="description" content="StarCraft: Tabletop Miniatures Game HD-2D Visual Dice Arena, Three-Pool Surge Math Calculator, Command Center Army Builder, Tools of War Map Editor, Live Phone-to-Phone Scoreboard, Real-Time sc.starcraft-tmg.com Sync &amp; Live ThriftHammer Model Pricing." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -23,142 +23,158 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=5.4.0" />
+  <link rel="stylesheet" href="styles.css?v=5.5.0" />
+  <link rel="stylesheet" href="command-console.css?v=5.5.0" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- ==================== KOPRULU COMMAND TOP BAR ==================== -->
     <header class="top-bar">
       <div class="top-bar-primary">
         <div class="brand-group">
           <div class="brand-emblem" aria-hidden="true">
             <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-              <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.8"/>
-              <circle cx="16" cy="16" r="5" fill="rgba(250,204,21,0.28)" stroke="#facc15" stroke-width="1.5"/>
-              <path d="M16 6V10M16 22V26M6 16H10M22 16H26" stroke="#c084fc" stroke-width="1.6" stroke-linecap="round"/>
+              <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="rgba(56,189,248,0.12)" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M16 6v5m0 10v5M6 16h5m10 0h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <circle cx="16" cy="16" r="4" fill="rgba(251,192,114,0.18)" stroke="#fbc072" stroke-width="1.5"/>
             </svg>
           </div>
           <div>
-            <h1 class="brand-title">
-              <span>StarCraft TMG Dice Arena</span>
-              <span class="edition-pill">LIVE SYNC</span>
-            </h1>
-            <div class="brand-sub"><span id="catalogCountPill">59 Official Units · 3 Races · 25 ThriftHammer SKUs</span></div>
+            <h1 class="brand-title">StarCraft <span>TMG</span></h1>
+            <div class="brand-sub">Tabletop Command Center</div>
           </div>
         </div>
 
-        <nav class="app-view-tabs" role="tablist" aria-label="Main Workspace">
-          <button type="button" class="app-view-tab active" data-app-view="arena" role="tab" aria-selected="true">
-            ⚔️ Dice Arena
-          </button>
+        <nav class="app-view-tabs" role="tablist" aria-label="Main workspace">
+          <button type="button" class="app-view-tab active" data-app-view="arena" role="tab" aria-selected="true">Arena</button>
           <button type="button" class="app-view-tab" data-app-view="table" role="tab" aria-selected="false">Table View</button>
-          <button type="button" class="app-view-tab" data-app-view="army" role="tab" aria-selected="false">
-            <span>🛡️ Army Builder &amp; Prices</span>
-            <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span>
-          </button>
-          <button type="button" class="app-view-tab" data-app-view="map" role="tab" aria-selected="false">
-            <span>🗺️ Tools of War</span>
-            <span class="view-tab-pts">Maps &amp; Missions</span>
-          </button>
-          <button type="button" class="app-view-tab" data-app-view="scoreboard" role="tab" aria-selected="false">
-            <span>🏆 Scoreboard &amp; Live</span>
-            <span id="scoreTabBadge" class="view-tab-pts">Rd 1 · 0–0</span>
-          </button>
+          <button type="button" class="app-view-tab" data-app-view="army" role="tab" aria-selected="false">Armies <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span></button>
+          <button type="button" class="app-view-tab" data-app-view="map" role="tab" aria-selected="false">Maps</button>
+          <button type="button" class="app-view-tab" data-app-view="scoreboard" role="tab" aria-selected="false">Live <span id="scoreTabBadge" class="view-tab-pts">Rd 1 · 0–0</span></button>
         </nav>
 
         <div class="top-utility-actions">
-          <button type="button" id="btnLiveSyncNow" class="btn btn-live-sync" title="Pull real-time updates directly from sc.starcraft-tmg.com">
-            <span id="liveFeedBadge">🟢 Live</span> Sync
-          </button>
-          <label class="chk-watch" title="Automatically check sc.starcraft-tmg.com every 60 seconds for balance/card updates">
-            <input type="checkbox" id="chkLiveWatch" /> 60s
-          </label>
-          <button type="button" id="btnCommandPalette" class="btn" title="Universal Quick Search — Jump to any Unit, Matchup, Rule, Card, Price or Tool (Ctrl+K)">🔍 Search</button>
-          <button type="button" id="btnTacticalPuzzles" class="btn" title="Play 6 StarCraft TMG Commander Tactical Puzzles &amp; earn Grand Admiral rank!">🧩 Puzzles</button>
-          <button type="button" id="btnProxyPrinter" class="btn" title="Print true-scale 1:1 mm Archon Studio Proxy Miniatures, Templates &amp; 1-Page Rules Cheat Sheet!">🖨️ Print Studio</button>
-          <button type="button" id="btnBalanceLab" class="btn" title="What-If Balance &amp; Homebrew Unit Lab + 59-Unit Meta Efficiency Leaderboard!">🧪 Lab &amp; Meta</button>
-          <button type="button" id="btnNewcomerTour" class="btn btn-guide" title="Brand new to StarCraft TMG? Full How-to-Play Beginner Guide + 60-Second Live App Tour!">🧭 How to Play</button>
-          <button type="button" id="btnBaseGuide" class="btn" title="Interactive Official Archon Studio Base Size Scale Chart (25mm–150mm) &amp; Magnet Guide">⭕ Bases</button>
-          <button type="button" id="btnRulesGlossary" class="btn" title="Searchable 15-part Official Rulebook, 76 Keywords &amp; Day-0 Overrides">📖 Rules</button>
-          <button type="button" id="btnShareApp" class="btn" title="Offline QR Share &amp; Full Profile Backup / PC ↔ Phone Transfer">🔗 Share &amp; Backup</button>
-          <button type="button" id="btnInstallPwa" class="btn btn-primary" style="display:none;" title="Install StarCraft TMG Arena onto your Phone or PC Home Screen">📲 Install</button>
-          <button type="button" id="btnWakeLock" class="btn btn-icon" title="Keep Phone Screen Awake during Tabletop Games" aria-label="Toggle Screen Wake Lock" aria-pressed="false">💡</button>
-          <button type="button" id="btnColorblindToggle" class="btn btn-icon" title="Toggle Colorblind-Safe Palette" aria-label="Colorblind Palette">👁️</button>
-          <button type="button" id="btnThemeToggle" class="btn btn-icon" title="Theme: Dark (click to cycle Dark / OLED / Light)" aria-label="Theme: Dark — click to switch">🌙</button>
-        </div>
-      </div>
-
-      <!-- Arena Sub-Toolbar -->
-      <div id="arenaCommandRow" class="top-bar-arena">
-        <div id="arenaPhaseSwitcher" class="phase-switcher" role="tablist">
-          <button type="button" class="phase-btn active" data-mode="duel" title="Both units shoot, charge &amp; fight until one squad wins!">⚔️ Full Duel</button>
-          <button type="button" class="phase-btn" data-mode="shooting" title="Test a single Ranged shooting attack from Unit A onto Unit B">🎯 Shoot Only</button>
-          <button type="button" class="phase-btn" data-mode="fighting" title="Test a single Close Combat melee attack from Unit A onto Unit B">🗡️ Melee Only</button>
-          <button type="button" class="phase-btn pro-only" data-mode="shoot-duel" title="Multi-round ranged gunfight duel">🎯⚔️ Assault Duel</button>
-          <button type="button" class="phase-btn pro-only" data-mode="melee-duel" title="Multi-round close combat melee duel">🗡️⚔️ Combat Duel</button>
-          <button type="button" class="phase-btn pro-only" data-mode="both" title="Single activation: Shoot, then Charge (+ IMPACT) and fight in Melee">🎯→🗡️ Assault+Charge</button>
-          <button type="button" class="phase-btn pro-only" data-mode="shoot-wipe" title="Keep shooting round after round until Unit B is wiped">🎯☠️ Shoot to Wipe</button>
-          <button type="button" class="phase-btn beginner-only" id="btnUnlockProModes" title="Switch to Pro / Full Mode to unlock 4 extra duel modes &amp; all 9 math tabs">+ 4 Pro Modes</button>
-        </div>
-
-        <div class="top-actions">
-          <label class="dist-slider" title="How far apart the two units are on the table (checks Weapon Range, Burst Fire &amp; Long Range)">
-            Dist: <strong id="lblCombatDist">10"</strong>
-            <input type="range" id="rngCombatDist" min="1" max="24" step="0.1" value="10" />
-          </label>
-          <div class="view-mode-switcher" title="Beginner hides advanced wargaming clutter; Pro / Full shows every modifier &amp; math tab">
-            <button type="button" class="vm-btn active" data-ui-mode="beginner">🌱 Beginner</button>
-            <button type="button" class="vm-btn" data-ui-mode="full">⚙️ Pro / Full</button>
-          </div>
-          <button type="button" id="btnRollDice" class="btn btn-primary btn-cta-glow">▶ Roll a Battle</button>
-          <button type="button" id="btnSwapUnits" class="btn" title="Swap Unit A and Unit B">⇄ Swap</button>
+          <button type="button" id="btnCommandPalette" class="btn" title="Search units, matchups, rules, and tools (Ctrl+K)">Search <kbd>Ctrl K</kbd></button>
+          <button type="button" id="btnNewcomerTour" class="btn btn-guide">How to play</button>
+          <button type="button" id="btnShareApp" class="btn" title="Share this matchup or back up your profile">Share</button>
+          <details class="console-menu utility-menu">
+            <summary class="btn">Tools</summary>
+            <div class="console-menu-panel">
+              <div class="console-menu-grid">
+                <button type="button" id="btnTacticalPuzzles" class="btn" data-close-console-menu>Puzzles</button>
+                <button type="button" id="btnProxyPrinter" class="btn" data-close-console-menu>Print Studio</button>
+                <button type="button" id="btnBalanceLab" class="btn" data-close-console-menu>Balance Lab</button>
+                <button type="button" id="btnBaseGuide" class="btn" data-close-console-menu>Base Sizes</button>
+                <button type="button" id="btnRulesGlossary" class="btn" data-close-console-menu>Rules</button>
+                <button type="button" id="btnInstallPwa" class="btn btn-primary" style="display:none;">Install app</button>
+              </div>
+              <div class="console-menu-divider">
+                <button type="button" id="btnLiveSyncNow" class="btn btn-live-sync" title="Check for official unit and rule updates"><span id="liveFeedBadge">Live</span> Sync</button>
+                <label class="chk-watch"><input type="checkbox" id="chkLiveWatch" /> Every 60s</label>
+                <small id="catalogCountPill" class="muted">59 units</small>
+              </div>
+              <div class="console-menu-divider">
+                <button type="button" id="btnWakeLock" class="btn btn-icon" title="Keep screen awake" aria-label="Toggle screen wake lock" aria-pressed="false">☼</button>
+                <button type="button" id="btnColorblindToggle" class="btn btn-icon" title="Colorblind-safe palette" aria-label="Colorblind palette" aria-pressed="false">◉</button>
+                <button type="button" id="btnThemeToggle" class="btn btn-icon" title="Change color theme" aria-label="Change color theme">☾</button>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     </header>
 
-    <!-- ==================== WORKSPACE 1: HD-2D DICE ARENA ==================== -->
     <div id="arenaWorkspace" class="workspace-pane active">
       <p id="matchupVersionNotice" class="matchup-notice" role="status" hidden></p>
-      <section id="welcomeQuickStart" class="welcome-strip" hidden></section>
-      <section class="card arena-card">
-        <div class="arena-topbar">
-          <div class="preset-strip" id="quickDuelPills"></div>
-          <div class="arena-controls">
-            <button type="button" id="btnArenaPlay" class="btn btn-primary btn-sm">▶ Play</button>
-            <button type="button" id="btnArenaStep" class="btn btn-sm">⏭ Step</button>
-            <button type="button" id="btnArenaReplay" class="btn btn-sm">↺ Replay</button>
-            <button type="button" id="btnArenaSkip" class="btn btn-sm">⏩ Result</button>
-            <button type="button" id="btnReverseFirst" class="btn btn-sm" title="Switch which unit is the active attacker (Unit A → Unit B or Unit B ← Unit A)!">⚔️ Attacker: Unit A →</button>
-            <button type="button" id="btnCopySummary" class="btn btn-sm" title="Copy formatted matchup odds for Discord or chat">📋 Copy</button>
-            <button type="button" id="btnExportMatchupCard" class="btn btn-sm" title="Export a crisp 1200×630 Battle Odds PNG card with HD-2D sprites for Discord or Reddit!">🖼️ Card PNG</button>
-            <button type="button" id="btnExportArenaVideo" class="btn btn-sm" title="Record and download an animated WebM video clip of this HD-2D Arena battle!">🎬 Replay Clip</button>
-            <div class="tab-strip" id="arenaSpeedTabs">
-              <button type="button" class="tab-btn active" data-speed="1">1×</button>
-              <button type="button" class="tab-btn" data-speed="2">2×</button>
-              <button type="button" class="tab-btn" data-speed="4">4×</button>
+      <section class="card arena-card" aria-labelledby="arenaHeading">
+        <div class="arena-panel-head">
+          <div class="arena-heading-group">
+            <h2 id="arenaHeading">Battle Arena</h2>
+            <span class="arena-run-state" id="arenaRunState" data-state="ready">Ready</span>
+          </div>
+          <button type="button" id="btnRollDice" class="btn btn-primary btn-cta-glow">Roll battle</button>
+        </div>
+
+        <div id="arenaCommandRow" class="top-bar-arena">
+          <div id="arenaPhaseSwitcher" class="phase-switcher" role="group" aria-label="Battle mode">
+            <button type="button" class="phase-btn active" data-mode="duel" title="Simulate shooting, charges, and close combat">Full duel</button>
+            <button type="button" class="phase-btn" data-mode="shooting" title="Simulate a single ranged attack">Ranged only</button>
+            <button type="button" class="phase-btn" data-mode="fighting" title="Simulate a single close-combat attack">Melee only</button>
+            <button type="button" class="phase-btn pro-only" data-mode="shoot-duel">Assault duel</button>
+            <button type="button" class="phase-btn pro-only" data-mode="melee-duel">Combat duel</button>
+            <button type="button" class="phase-btn pro-only" data-mode="both">Assault + charge</button>
+            <button type="button" class="phase-btn pro-only" data-mode="shoot-wipe">Shoot to wipe</button>
+            <button type="button" class="phase-btn beginner-only" id="btnUnlockProModes">More modes</button>
+          </div>
+
+          <div class="top-actions">
+            <label class="dist-slider" title="Set the starting distance between the squads">
+              <span>Distance</span> <strong id="lblCombatDist">10"</strong>
+              <input type="range" id="rngCombatDist" min="1" max="24" step="0.1" value="10" aria-label="Starting distance in inches" />
+            </label>
+            <div class="view-mode-switcher" role="group" aria-label="Interface detail">
+              <button type="button" class="vm-btn active" data-ui-mode="beginner">Beginner</button>
+              <button type="button" class="vm-btn" data-ui-mode="full">Full</button>
             </div>
-            <button type="button" id="btnArenaSfxToggle" class="btn btn-sm">🔊 SFX</button>
-            <button type="button" id="btnArenaVoiceToggle" class="btn btn-sm" title="Toggle Race Voice Announcer (Adjutant / Overmind / Executor)">🎙️ Voice: OFF</button>
-            <button type="button" id="btnVoicePackModal" class="btn btn-sm" title="Import your own local StarCraft .mp3/.wav/.ogg voice clips into your browser!">🎵 Sound Pack</button>
-            <input type="range" id="rngArenaSfxVol" min="0" max="100" value="55" style="width:62px;" aria-label="SFX Volume" />
-            <select id="selArenaBiome" class="input-sm" aria-label="Koprulu Battlefield Biome">
-              <option value="marsara">🏜️ Mar Sara</option>
-              <option value="char">🌋 Char Wastes</option>
-              <option value="aiur">💠 Aiur Ruins</option>
-              <option value="korhal">🛰️ Korhal Deck</option>
-            </select>
+            <button type="button" id="btnSwapUnits" class="btn" title="Swap Unit A and Unit B">⇄ Swap</button>
           </div>
         </div>
 
+        <div id="arenaWoundsHud" class="arena-wounds-hud"></div>
         <div class="arena-canvas-wrap">
-          <canvas id="arenaCanvas"></canvas>
+          <canvas id="arenaCanvas" aria-label="Animated tabletop battlefield"></canvas>
+          <p id="arenaShotLabel" class="arena-shot-label" hidden></p>
         </div>
 
-        <div id="arenaWoundsHud" class="arena-wounds-hud"></div>
+        <div class="arena-topbar">
+          <div class="arena-controls">
+            <div class="arena-transport" role="group" aria-label="Battle playback">
+              <button type="button" id="btnArenaPlay" class="btn btn-primary btn-sm">▶ Play</button>
+              <button type="button" id="btnArenaStep" class="btn btn-sm">Step</button>
+              <button type="button" id="btnArenaReplay" class="btn btn-sm">Replay</button>
+              <button type="button" id="btnArenaSkip" class="btn btn-sm">Result</button>
+            </div>
+            <button type="button" id="btnReverseFirst" class="btn btn-sm" title="Switch the opening attacker">A attacks first</button>
+            <div class="tab-strip" id="arenaSpeedTabs" role="group" aria-label="Playback speed">
+              <button type="button" class="tab-btn active" data-speed="1" aria-pressed="true">1×</button>
+              <button type="button" class="tab-btn" data-speed="2" aria-pressed="false">2×</button>
+              <button type="button" class="tab-btn" data-speed="4" aria-pressed="false">4×</button>
+            </div>
+            <details class="console-menu">
+              <summary class="btn btn-sm">Display &amp; audio</summary>
+              <div class="console-menu-panel">
+                <label class="console-setting">Battlefield
+                  <select id="selArenaBiome" class="input-sm">
+                    <option value="marsara">Mar Sara</option>
+                    <option value="char">Char Wastes</option>
+                    <option value="aiur">Aiur Ruins</option>
+                    <option value="korhal">Korhal Deck</option>
+                  </select>
+                </label>
+                <div class="console-menu-grid">
+                  <button type="button" id="btnArenaSfxToggle" class="btn btn-sm">Sound on</button>
+                  <button type="button" id="btnArenaVoiceToggle" class="btn btn-sm">Voice off</button>
+                  <button type="button" id="btnVoicePackModal" class="btn btn-sm" data-close-console-menu>Sound pack</button>
+                  <label class="console-setting">Volume <input type="range" id="rngArenaSfxVol" min="0" max="100" value="55" /></label>
+                </div>
+              </div>
+            </details>
+            <details class="console-menu arena-export">
+              <summary class="btn btn-sm">Export</summary>
+              <div class="console-menu-panel">
+                <button type="button" id="btnCopySummary" class="btn btn-sm" data-close-console-menu>Copy odds</button>
+                <button type="button" id="btnExportMatchupCard" class="btn btn-sm" data-close-console-menu>Matchup PNG</button>
+                <button type="button" id="btnExportArenaVideo" class="btn btn-sm" data-close-console-menu>Replay clip</button>
+              </div>
+            </details>
+          </div>
+          <div class="arena-presets"><span>Presets</span><div class="preset-strip" id="quickDuelPills"></div></div>
+        </div>
+
         <div id="arenaDiceConsole" class="arena-dice-console"></div>
         <div id="arenaBattleHistory" class="arena-battle-history"></div>
       </section>
 
+      <section id="welcomeQuickStart" class="welcome-strip" hidden></section>
       <section id="beginnerMatchupBanner" class="beginner-insight-bar"></section>
       <section id="kpiStrip" class="kpi-strip"></section>
 
@@ -406,13 +422,13 @@
   <script src="data/sc-missions-maps.js?v=3.4.2"></script>
   <script src="data/sc-community.js?v=2.0.0"></script>
   <script src="data/sc-prices-thrifthammer.js?v=3.0.0"></script>
-  <script src="data/sc-unit-models.js?v=5.4.0"></script>
+  <script src="data/sc-unit-models.js?v=5.5.0"></script>
   <script src="data/sc-unit-references.js?v=5.4.0"></script>
   <script src="engine/sc-dice-engine.js?v=5.4.0"></script>
   <script src="ui/live-feed.js?v=3.4.2"></script>
   <script src="ui/sfx.js?v=3.1.0"></script>
   <script src="ui/qr.js?v=4.0.5"></script>
-  <script src="ui/arena.js?v=5.4.0"></script>
+  <script src="ui/arena.js?v=5.5.0"></script>
   <script src="ui/army-builder.js?v=4.0.2"></script>
   <script src="ui/tactical-map.js?v=5.4.0"></script>
   <script src="ui/skirmish-sandbox.js?v=5.4.0"></script>
@@ -424,6 +440,6 @@
   <script src="ui/balance-lab.js?v=5.1.0"></script>
   <script src="ui/command-hub.js?v=5.0.1"></script>
   <script src="ui/matchup-share.js?v=5.4.0"></script>
-  <script src="ui/app.js?v=5.4.0"></script>
+  <script src="ui/app.js?v=5.5.0"></script>
 </body>
 </html>

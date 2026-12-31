@@ -115,7 +115,8 @@
 
   function getBundledSpritePath(unitOrId, opts) {
     const p = getModelMeta(unitOrId, opts).sprite;
-    return p ? `${p}?v=${SPRITE_VERSION}` : p;
+    const isTankSprite = p === MODEL_META.siege_tank.sprite || p === MODEL_META.siege_tank_siege_mode.sprite;
+    return p ? `${p}?v=${isTankSprite ? '8' : SPRITE_VERSION}` : p;
   }
 
   function getSpritePath(unitOrId, opts) {

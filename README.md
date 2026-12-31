@@ -19,7 +19,8 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
   - The interactive Base Size and Magnet Guide covers `25mm`–`150mm` round bases and the `40×100mm` oval.
   - Official card sheets and model references are linked from the roster. Use **Add art** on a unit card to upload a miniature photo or transparent sprite for that unit throughout the app. Custom images stay on the device and are included in JSON profile backups.
   - **Share & Backup** builds a repeatable Arena link with squad sizes, combat settings, rule overrides, data versions, and the dice seed. Open the link on the same versions to reproduce the battle and main Arena odds. **Roll a Battle** starts a new seed, and **Replay** reuses the current roll.
-  - **12 Weapon & Ability-Matched Animations & Procedural SFX** + **🎙️ Race Voice Announcer** (Adjutant / Overmind / Executor sci-fi comms DSP, System Voice Picker, plus local browser IndexedDB **Custom StarCraft Audio Pack Importer & 1-Click Live Capture**).
+  - The Arena names the weapon and its target as it fires. The **Tank Mode** preset shows paired Twin Cannon shots, and the **Siege Mode** preset shows the elevated Shock Cannon and its blast. Health, shields, and model counts update on impact. [Archon Siege Tank reference](https://starcraft-tmg.com/news/rules/siege-tank-thunder-from-the-high-ground), [Blizzard StarCraft II reference](https://news.blizzard.com/en-gb/article/16280610/new-terran-tech-schematics).
+  - **Weapon and ability animations, procedural sound effects, and a race voice announcer**. Use **Display & audio** to change the battlefield or adjust volume, voice, and custom sound packs.
 - **Learn to play (`ui/how-to-play.js`)**
   - Follow a seven-step worked round from deployment through scoring, then try the Marine rifle attack in the Arena. Setup, dice, terrain, the rules quiz, and the official rulebook are available from the guide.
 - **Table View** combines the active matchup, unit search, official references, and the physical-roll helper in a compact layout for playing on a phone.
@@ -41,7 +42,16 @@ An interactive, offline-capable PC & Phone PWA for **StarCraft: Tabletop Miniatu
 - **Windows PC Local App Window**: Double-click `Start-StarCraft-Calculator.bat`
 - **Local Wi-Fi Phone Server**: Double-click `Start-StarCraft-Phone-Server.bat`
 - **Sync Latest Official Data & Prices**: Double-click `Sync-StarCraft-Now.bat`
-- **Run Automated Test Suite (68 Tests)**:
+- **Run the automated tests**
   ```bash
   node tests/engine.test.mjs
   ```
+
+<details>
+<summary>Mar Sara backdrop artwork</summary>
+
+The original [frontier refinery backdrop](assets/arena/frontier-refinery.webp) was made with the built-in ImageGen tool.
+
+> Use case: stylized-concept. Create an original wide battlefield background for a sci-fi tabletop simulator. An abandoned mineral refinery sits in a red-rock desert at dusk, with distant cliffs, dim blue equipment lights, and a broad, flat clearing for the miniatures. Render as richly textured, realistic matte-painted environment art from a low three-quarter camera looking across the ground. Keep the horizon near the upper quarter and the middle and lower foreground empty, dark charcoal and muted rust, with restrained dust and a violet-blue dusk sky. Design for an approximately 4:1 center crop as a shallow panoramic viewport; keep the most useful horizon and open terrain in the central horizontal band. Put machinery at the distant edges, no buildings breaking into the center. No units, vehicles, game interface, text, branded designs, logos, or watermarks.
+
+</details>
