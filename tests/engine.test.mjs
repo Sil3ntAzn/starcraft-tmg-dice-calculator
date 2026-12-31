@@ -312,7 +312,7 @@ test('HD-2D portraits use exact unit IDs and valid mode variants, with no substi
   const hashes = new Set();
   // 1. Every bespoke registered sprite in MODEL_META must exist on disk, be 256px tall, and have a unique MD5 hash
   const registeredKeys = Object.keys(MODELS_MOD.MODEL_META);
-  assert.ok(registeredKeys.length >= 61, `Expected >=61 registered sprites, got ${registeredKeys.length}`);
+  assert.equal(registeredKeys.length, UNITS_MOD.OFFICIAL_UNITS.length + 3);
   for (const key of registeredKeys) {
     const meta = MODELS_MOD.MODEL_META[key];
     assert.ok(meta && meta.sprite && meta.baseMm, `Missing model meta / base size for ${key}`);
@@ -334,8 +334,12 @@ test('HD-2D portraits use exact unit IDs and valid mode variants, with no substi
   // Display variants follow the mode toggles used by the engine.
   assert.equal(MODELS_MOD.getModelMeta({ id: 'siege_tank' }, { siegeMode: true }).sprite, 'assets/sprites/siege_tank_siege_mode.png');
   const infestedSiege = MODELS_MOD.getModelMeta('infested_siege_tank', { siegeMode: true });
-  assert.equal(infestedSiege.sprite, 'assets/sprites/infested_siege_tank.png');
+  assert.equal(infestedSiege.sprite, 'assets/sprites/infested_siege_tank_siege_mode.png');
   assert.equal(infestedSiege.variantLabel, 'Siege Mode');
+  assert.equal(MODELS_MOD.getBundledSpritePath('infested_siege_tank', { siegeMode: true }), `${infestedSiege.sprite}?v=9`);
+  for (const id of ['nova_assault_mode', 'raven', 'holo_decoy']) {
+    assert.equal(MODELS_MOD.getBundledSpritePath(id), `assets/sprites/${id}.png?v=9`);
+  }
   assert.equal(MODELS_MOD.getModelMeta({ id: 'zergling' }, { metabolicBoost: true }).sprite, 'assets/sprites/zergling_speedling.png');
   assert.equal(MODELS_MOD.getModelMeta('zergling', { upgrades: ['Adrenal Glands'] }).sprite, 'assets/sprites/zergling.png');
   assert.equal(MODELS_MOD.getBaseSize('defiler'), '40mm');

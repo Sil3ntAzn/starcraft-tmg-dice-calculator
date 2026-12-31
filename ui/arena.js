@@ -406,7 +406,7 @@
     if (/resonance beam/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'RESONANCE BEAM' };
     if (/laser/i.test(wName)) return { kind: 'sniper_beam', color: '#38bdf8', label: 'LASER BURST' };
     if (/sniper|canister|c[- ]?20|agg[- ]?12/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'precision', color: '#fce6a6', label: 'PRECISION SHOT' };
-    if (/railgun/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'precision', color: '#e0ebff', label: 'RAILGUN SHOT' };
+    if (/railgun/i.test(wName)) return { kind: 'gauss_burst', trajectory: 'railgun', color: '#e0ebff', label: 'RAILGUN SHOT' };
     if (/destruction wave/i.test(wName)) return { kind: 'psionic_storm', color: '#ef4444', label: 'DESTRUCTION WAVE' };
     if (/bio-kill switch/i.test(wName)) return { kind: 'psionic_storm', color: '#a3e635', label: 'BIO-KILL SWITCH' };
     if (/storm|psionic|lightning|psi blast|energy blast|feedback|mind|plague|dark swarm/i.test(wName) || /templar|tassadar/.test(uId)) {
@@ -463,10 +463,6 @@
     return Math.max(36, Math.min(138, heightMm * 1.55 * crowdScale));
   }
 
-  // Approximate muzzle positions in the bundled, right-facing Tank and Siege artwork.
-  const TANK_MUZZLES = [[0.86, 0.34], [0.80, 0.40]];
-  const SIEGE_MUZZLES = [[0.84, 0.07]];
-
   function getFiringStands(unit, opts, state, groundY, dir) {
     const size = Math.max(1, state?.modelsMax || 1);
     const alive = Math.max(1, state?.modelsAlive || 1);
@@ -477,22 +473,22 @@
     const height = modelDrawHeight(meta?.heightMm || 38, size);
     const flying = meta?.flying || unit?.tags?.some((tag) => /flying/i.test(tag));
     const base = groundY - (opts.highGround ? 22 : 0) - (flying ? 14 : 0);
-    return { stands, height, base };
+    return { stands, height, base, muzzles: meta?.muzzles };
   }
 
   function findMuzzles(unit, opts, state, centerX, groundY, dir) {
-    const { stands, height, base } = getFiringStands(unit, opts, state, groundY, dir);
+    const { stands, height, base, muzzles } = getFiringStands(unit, opts, state, groundY, dir);
     const model = root.SCTMG_MODELS?.getSpritePath(unit, opts);
-    const sprite = unit?.id === 'siege_tank' && model === root.SCTMG_MODELS?.getBundledSpritePath(unit, opts)
+    const sprite = muzzles && model === root.SCTMG_MODELS?.getBundledSpritePath(unit, opts)
       ? getSpriteImage(model) : null;
     if (sprite?.naturalHeight) {
       const aspect = sprite.naturalWidth / sprite.naturalHeight;
       const width = height * Math.min(2.5, aspect);
       const spriteHeight = width / aspect;
-      return (opts.siegeMode ? SIEGE_MUZZLES : TANK_MUZZLES).map(([x, y]) => ({
-        x: centerX + (x - 0.5) * width * dir,
-        y: base + 6 - spriteHeight * (1 - y),
-      }));
+      return stands.slice(0, 4).flatMap((stand) => muzzles.map(([x, y]) => ({
+        x: centerX + stand.x + (x - 0.5) * width * dir,
+        y: base + stand.y + 6 - spriteHeight * (1 - y),
+      })));
     }
     return stands.slice(0, 4).map(({ x, y }) => ({
       x: centerX + x + dir * Math.min(26, height * 0.28),
@@ -627,9 +623,10 @@
     } else if (vfx.kind === 'plasma_disruptor') {
       for (let i = 0; i < intensity; i++) fire(vfx.trajectory === 'glaive' ? 'glaive' : 'plasma', { source: i, delay: i * 0.075, speed: 3.1, arc: 6, radius: 5 });
     } else {
-      const precision = vfx.trajectory === 'precision';
+      const railgun = vfx.trajectory === 'railgun';
+      const precision = vfx.trajectory === 'precision' || railgun;
       const spread = vfx.trajectory === 'spread';
-      const count = precision ? 1 : (spread ? 12 : intensity + 3);
+      const count = precision ? (railgun ? Math.min(2, firing.length) : 1) : (spread ? 12 : intensity + 3);
       for (let i = 0; i < count; i++) {
         fire('tracer', { source: spread ? 0 : i, delay: i * (spread ? 0.003 : 0.055), speed: precision ? 7.5 : (spread ? 5.5 : 4.6), radius: spread ? 1.4 : 2, spread: spread ? 44 : 12, flash: !spread || i === 0 });
       }
