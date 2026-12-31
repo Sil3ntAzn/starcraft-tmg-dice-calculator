@@ -65,7 +65,7 @@
   let guidedTableRoll = null;
   let sharedMatchup = null;
   let invalidMatchupLink = false;
-  let guideTrigger = null;
+  const modalOpeners = new WeakMap();
   const portraitUploads = new Map();
   let toastTimer = null;
 
@@ -1737,26 +1737,47 @@
     }
   }
 
-  function openModal(id) {
+  function openModal(id, initialFocus, opener = document.activeElement) {
     const el = document.getElementById(id);
-    if (el) el.classList.add('open');
+    if (!el) return;
+    if (!el.classList.contains('open')) {
+      modalOpeners.set(el, opener);
+      el.classList.add('open');
+      el.querySelector('.modal-body')?.scrollTo(0, 0);
+    }
+    (initialFocus || el.querySelector(`[data-close-modal="${id}"]`))?.focus({ preventScroll: true });
   }
 
   function closeModal(id) {
     const el = document.getElementById(id);
     if (!el || !el.classList.contains('open')) return;
+    let trigger = modalOpeners.get(el);
+    modalOpeners.delete(el);
     el.classList.remove('open');
-    if (id === 'guideModal') {
-      if (guideTrigger?.isConnected) guideTrigger.focus();
-      guideTrigger = null;
-    }
     if (id === 'unitPickerModal' && unitPickerTrigger) {
       const { openPicker, tablePick, hudUnit } = unitPickerTrigger.dataset;
       const selector = hudUnit ? `[data-hud-unit="${hudUnit}"]`
         : (tablePick ? `[data-table-pick="${tablePick}"]` : `.unit-selector-row [data-open-picker="${openPicker}"]`);
-      const trigger = unitPickerTrigger.isConnected ? unitPickerTrigger : document.querySelector(selector);
-      trigger?.focus();
+      trigger = unitPickerTrigger.isConnected ? unitPickerTrigger : document.querySelector(selector);
       unitPickerTrigger = null;
+    }
+    const closedMenu = trigger?.closest('details:not([open])');
+    if (closedMenu) trigger = closedMenu.querySelector(':scope > summary');
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  }
+
+  function keepModalFocus(event, modal) {
+    const controls = [...modal.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')].filter((el) => {
+      if (el.tabIndex < 0 || el.matches(':disabled') || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return false;
+      const collapsed = el.closest('details:not([open])');
+      return !collapsed || collapsed.querySelector(':scope > summary')?.contains(el);
+    });
+    const first = controls[0];
+    const last = controls.at(-1);
+    const active = document.activeElement;
+    if (!modal.contains(active) || active === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
     }
   }
 
@@ -2213,7 +2234,6 @@
     });
     renderResults();
     openModal('unitPickerModal');
-    document.querySelector('[data-close-modal="unitPickerModal"]')?.focus();
   }
 
   function openCounterFinderModal() {
@@ -2493,9 +2513,8 @@
     });
   }
 
-  function openNewcomerModal(initialTab) {
+  function openNewcomerModal(initialTab, opener) {
     const body = document.getElementById('guideModalBody');
-    guideTrigger = document.activeElement;
     const tab = (typeof initialTab === 'string' && initialTab) ? initialTab : 'overview';
     if (root.SCTMG_HOW_TO_PLAY && root.SCTMG_HOW_TO_PLAY.renderInto) {
       root.SCTMG_HOW_TO_PLAY.renderInto(body, tab, {
@@ -2534,8 +2553,7 @@
         },
       });
     }
-    openModal('guideModal');
-    document.querySelector('[data-close-modal="guideModal"]')?.focus();
+    openModal('guideModal', null, opener);
   }
 
   function switchView(viewName) {
@@ -2544,7 +2562,10 @@
     document.querySelectorAll('.app-view-tab, .mob-nav-btn').forEach((b) => {
       const on = b.dataset.appView === viewName;
       b.classList.toggle('active', on);
-      if (b.hasAttribute('aria-selected')) b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (b.classList.contains('app-view-tab')) {
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+      }
       if (b.classList.contains('mob-nav-btn')) {
         if (on) b.setAttribute('aria-current', 'page');
         else b.removeAttribute('aria-current');
@@ -3169,6 +3190,22 @@
       switchView(b.dataset.appView);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }));
+    const workspaceTabs = [...document.querySelectorAll('.app-view-tab')];
+    document.querySelector('.app-view-tabs').addEventListener('keydown', (event) => {
+      const index = workspaceTabs.indexOf(event.target);
+      if (index < 0) return;
+      const count = workspaceTabs.length;
+      const next = {
+        ArrowLeft: (index + count - 1) % count,
+        ArrowRight: (index + 1) % count,
+        Home: 0,
+        End: count - 1,
+      }[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      if (next !== index) workspaceTabs[next].click();
+      workspaceTabs[next].focus({ preventScroll: true });
+    });
 
     // Installable Phone & PC PWA prompt
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -3413,7 +3450,7 @@
       recomputeAndRender(false);
     });
 
-    on('btnCommandPalette', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette());
+    on('btnCommandPalette', 'click', (event) => root.SCTMG_COMMAND_HUB?.openCommandPalette(event.currentTarget));
     on('btnTacticalPuzzles', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openPuzzlesModal());
     on('btnProxyPrinter', 'click', () => root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openProxyPrinterModal());
     on('btnBalanceLab', 'click', () => root.SCTMG_BALANCE_LAB && root.SCTMG_BALANCE_LAB.openModal('lab', {
@@ -3423,9 +3460,9 @@
     }));
     on('btnRulesGlossary', 'click', () => openRulesModal(''));
     on('btnBaseGuide', 'click', () => openBaseGuideModal(''));
-    on('btnNewcomerTour', 'click', openNewcomerModal);
+    on('btnNewcomerTour', 'click', (event) => openNewcomerModal('overview', event.currentTarget));
     on('btnShareApp', 'click', () => openShareModal());
-    on('btnTableHowTo', 'click', () => openNewcomerModal('overview'));
+    on('btnTableHowTo', 'click', (event) => openNewcomerModal('overview', event.currentTarget));
     on('btnColorblindToggle', 'click', () => {
       appState.colorblind = !appState.colorblind;
       document.documentElement.toggleAttribute('data-colorblind', appState.colorblind);
@@ -3467,20 +3504,28 @@
 
     // Keyboard shortcuts (Ctrl/Cmd+K opens Command Palette; Escape closes modals, OBS overlay, or tours; Arena hotkeys paused while overlay/modal is open)
     document.addEventListener('keydown', (e) => {
-      if (document.getElementById('unitInspectDialog').open) return;
+      if (e.defaultPrevented || document.getElementById('unitInspectDialog').open) return;
+      const openDialogs = [...document.querySelectorAll('.modal-backdrop.open')];
+      const activeDialog = openDialogs.find((modal) => modal.contains(document.activeElement)) || openDialogs.at(-1);
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
-        if (root.SCTMG_COMMAND_HUB && root.SCTMG_COMMAND_HUB.openCommandPalette) {
+        if (activeDialog?.id === 'commandPaletteModal') {
+          document.getElementById('cmdPalInput')?.focus();
+        } else if (root.SCTMG_COMMAND_HUB?.openCommandPalette) {
+          if (activeDialog) closeModal(activeDialog.id);
           root.SCTMG_COMMAND_HUB.openCommandPalette();
         }
         return;
       }
-      if (e.key === 'Escape') {
-        const openModals = document.querySelectorAll('.modal-backdrop.open');
-        if (openModals.length) {
-          openModals.forEach((m) => closeModal(m.id));
-          return;
+      if (activeDialog) {
+        if (e.key === 'Tab') keepModalFocus(e, activeDialog);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeModal(activeDialog.id);
         }
+        return;
+      }
+      if (e.key === 'Escape') {
         const openMenu = consoleMenus.find((menu) => menu.open);
         if (openMenu) {
           openMenu.open = false;
@@ -3497,8 +3542,8 @@
           return;
         }
       }
-      if (obsOverlayActive || document.querySelector('.modal-backdrop.open')) return;
-      if (e.target?.closest?.('input, textarea, select, button, a, [contenteditable]')) return;
+      if (obsOverlayActive || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target?.closest?.('input, textarea, select, button, a, summary, [contenteditable], [role="button"]')) return;
       if (e.code === 'Space' && appState.view === 'arena') { e.preventDefault(); root.SCTMG_ARENA && root.SCTMG_ARENA.togglePlay(); }
       else if (e.key === 'ArrowRight' && appState.view === 'arena') { root.SCTMG_ARENA?.stepOnce(); }
       else if (e.key.toLowerCase() === 'r' && appState.view === 'arena') { beginNewRoll(); }
@@ -3724,6 +3769,8 @@
 
     if (root.SCTMG_BALANCE_LAB) {
       root.SCTMG_BALANCE_LAB.init({
+        onOpenDialog: openModal,
+        onCloseDialog: closeModal,
         onToast: toast,
         onPatchApplied: (uid, defId) => {
           if (uid && uid !== appState.unitAId) {
@@ -3753,6 +3800,8 @@
 
     if (root.SCTMG_COMMAND_HUB) {
       root.SCTMG_COMMAND_HUB.init({
+        onOpenDialog: openModal,
+        onCloseDialog: closeModal,
         onToast: toast,
         onLaunchMatchup: (idA, idB, dist, mode) => {
           appState.unitAId = idA;

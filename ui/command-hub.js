@@ -16,6 +16,19 @@
   const PUZZLE_STORE_KEY = 'sctmg_puzzles_solved_v1';
   let callbacks = {};
 
+  function showDialog(modal, initialFocus, opener) {
+    if (callbacks.onOpenDialog) callbacks.onOpenDialog(modal.id, initialFocus, opener);
+    else {
+      modal.classList.add('open');
+      initialFocus?.focus();
+    }
+  }
+
+  function hideDialog(modal) {
+    if (callbacks.onCloseDialog) callbacks.onCloseDialog(modal.id);
+    else modal.classList.remove('open');
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -195,7 +208,7 @@
 
   let paletteActiveIdx = 0;
 
-  function openCommandPalette() {
+  function openCommandPalette(opener) {
     if (typeof document === 'undefined') return;
     const modal = document.getElementById('commandPaletteModal');
     const body = document.getElementById('commandPaletteBody');
@@ -204,7 +217,7 @@
 
     body.innerHTML = `
       <div class="cmd-pal-wrap">
-        <input type="search" id="cmdPalInput" class="input-full cmd-pal-input" placeholder="Type unit, 'Siege Tank vs Immortal', keyword ('Pierce'), card, '$40', or action..." autocomplete="off" />
+        <input type="search" id="cmdPalInput" class="input-full cmd-pal-input" aria-label="Search units, rules, cards, and tools" placeholder="Search units, rules, cards, and tools" autocomplete="off" />
         <div id="cmdPalList" class="cmd-pal-list"></div>
         <div class="cmd-pal-foot muted">
           <span>↑↓ Navigate</span> · <span>Enter Select</span> · <span>Esc Close</span> · <span>Tip: try <code>Siege Tank vs Immortal</code> or <code>Proxy</code></span>
@@ -218,7 +231,7 @@
 
     const executeItem = (item, secondarySideB) => {
       if (!item) return;
-      modal.classList.remove('open');
+      hideDialog(modal);
       if (item.kind === 'matchup' && callbacks.onLaunchMatchup) {
         callbacks.onLaunchMatchup(item.unitAId, item.unitBId, 10, 'duel');
       } else if (item.kind === 'unit' && callbacks.onSelectUnit) {
@@ -267,22 +280,28 @@
       `).join('');
 
       listEl.querySelectorAll('[data-pal-idx]').forEach((row) => {
+        const idx = Number(row.dataset.palIdx);
         row.addEventListener('click', (e) => {
           const sbBtn = e.target.closest('[data-pal-sideb]');
-          const idx = Number(row.dataset.palIdx);
           executeItem(curItems[idx], Boolean(sbBtn));
+        });
+        row.addEventListener('keydown', (e) => {
+          if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          executeItem(curItems[idx], e.shiftKey);
         });
       });
     };
 
     inp.addEventListener('input', () => { paletteActiveIdx = 0; renderList(inp.value); });
     inp.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        if (curItems.length) { paletteActiveIdx = (paletteActiveIdx + 1) % curItems.length; renderList(inp.value); }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (curItems.length) { paletteActiveIdx = (paletteActiveIdx - 1 + curItems.length) % curItems.length; renderList(inp.value); }
+        if (!curItems.length) return;
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        paletteActiveIdx = (paletteActiveIdx + delta + curItems.length) % curItems.length;
+        renderList(inp.value);
+        listEl.querySelector('.cmd-pal-item.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (curItems[paletteActiveIdx]) executeItem(curItems[paletteActiveIdx], e.shiftKey);
@@ -290,8 +309,7 @@
     });
 
     renderList('');
-    modal.classList.add('open');
-    setTimeout(() => inp.focus(), 40);
+    showDialog(modal, inp, opener);
   }
 
   // ==================== 2. TRUE-SCALE 1:1 PROXY MINIATURE & TEMPLATE PRINTER ====================
@@ -583,7 +601,7 @@
     };
 
     renderBody();
-    modal.classList.add('open');
+    showDialog(modal);
   }
 
   // ==================== 3. INTERACTIVE STARCRAFT COMMANDER TACTICAL PUZZLES ====================
@@ -951,7 +969,7 @@
       body.querySelectorAll('[data-puz-arena]').forEach((b) => b.addEventListener('click', () => {
         const p = allCards.find((x) => x.id === b.dataset.puzArena);
         if (!p || !p.arenaReplay) return;
-        modal.classList.remove('open');
+        hideDialog(modal);
         if (callbacks.onLaunchPuzzleArena) callbacks.onLaunchPuzzleArena(p.arenaReplay, p.title);
       }));
 
@@ -964,7 +982,7 @@
     };
 
     renderBody();
-    modal.classList.add('open');
+    showDialog(modal);
   }
 
   function init(cbs) {

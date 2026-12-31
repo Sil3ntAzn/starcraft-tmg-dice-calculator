@@ -24,7 +24,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css?v=5.7.3" />
-  <link rel="stylesheet" href="command-console.css?v=5.7.3" />
+  <link rel="stylesheet" href="command-console.css?v=5.7.4" />
   <link rel="stylesheet" href="attack-workflow.css?v=5.7.1" />
 </head>
 <body>
@@ -46,11 +46,11 @@
         </div>
 
         <nav class="app-view-tabs" role="tablist" aria-label="Main workspace">
-          <button type="button" class="app-view-tab active" data-app-view="arena" role="tab" aria-selected="true">Arena</button>
-          <button type="button" class="app-view-tab" data-app-view="table" role="tab" aria-selected="false">Table View</button>
-          <button type="button" class="app-view-tab" data-app-view="army" role="tab" aria-selected="false">Armies <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span></button>
-          <button type="button" class="app-view-tab" data-app-view="map" role="tab" aria-selected="false">Maps</button>
-          <button type="button" class="app-view-tab" data-app-view="scoreboard" role="tab" aria-selected="false">Live <span id="scoreTabBadge" class="view-tab-pts">Rd 1 · 0–0</span></button>
+          <button type="button" class="app-view-tab active" id="arenaTab" data-app-view="arena" role="tab" aria-selected="true" aria-controls="arenaWorkspace">Arena</button>
+          <button type="button" class="app-view-tab" id="tableTab" data-app-view="table" role="tab" aria-selected="false" aria-controls="tableWorkspace" tabindex="-1">Table View</button>
+          <button type="button" class="app-view-tab" id="armyTab" data-app-view="army" role="tab" aria-selected="false" aria-controls="armyWorkspace" tabindex="-1">Armies <span id="armyTabPtsBadge" class="view-tab-pts">0/1000 Min</span></button>
+          <button type="button" class="app-view-tab" id="mapTab" data-app-view="map" role="tab" aria-selected="false" aria-controls="mapWorkspace" tabindex="-1">Maps</button>
+          <button type="button" class="app-view-tab" id="scoreboardTab" data-app-view="scoreboard" role="tab" aria-selected="false" aria-controls="scoreboardWorkspace" tabindex="-1">Live <span id="scoreTabBadge" class="view-tab-pts">Rd 1 · 0–0</span></button>
         </nav>
 
         <div class="top-utility-actions">
@@ -84,7 +84,7 @@
       </div>
     </header>
 
-    <div id="arenaWorkspace" class="workspace-pane active">
+    <div id="arenaWorkspace" class="workspace-pane active" role="tabpanel" aria-labelledby="arenaTab">
       <p id="matchupVersionNotice" class="matchup-notice" role="status" hidden></p>
       <section class="card arena-card" aria-labelledby="arenaHeading">
         <div class="arena-panel-head">
@@ -168,10 +168,10 @@
               </div>
             </details>
           </div>
-          <div class="arena-presets"><span>Presets</span><div class="preset-strip" id="quickDuelPills"></div></div>
         </div>
 
         <section id="arenaAttackSetup" class="arena-attack-setup" aria-label="Opening attack"></section>
+        <div class="arena-presets"><span>Presets</span><div class="preset-strip" id="quickDuelPills"></div></div>
         <div id="arenaDiceConsole" class="arena-dice-console"></div>
         <div id="arenaBattleHistory" class="arena-battle-history"></div>
       </section>
@@ -253,7 +253,7 @@
     </div>
 
     <!-- ==================== WORKSPACE 2: ARMY BUILDER & THRIFTHAMMER PRICES ==================== -->
-    <div id="tableWorkspace" class="workspace-pane">
+    <div id="tableWorkspace" class="workspace-pane" role="tabpanel" aria-labelledby="tableTab">
       <section class="card" aria-labelledby="tableViewTitle">
         <div class="card-head">
           <h2 id="tableViewTitle" class="card-title">Table View</h2>
@@ -265,17 +265,17 @@
       <div id="tableRollHost"></div>
     </div>
 
-    <div id="armyWorkspace" class="workspace-pane">
+    <div id="armyWorkspace" class="workspace-pane" role="tabpanel" aria-labelledby="armyTab">
       <div id="armyBuilderRoot"></div>
     </div>
 
     <!-- ==================== WORKSPACE 3: TOOLS OF WAR (MISSIONS, DEPLOYMENTS, MAPS) ==================== -->
-    <div id="mapWorkspace" class="workspace-pane">
+    <div id="mapWorkspace" class="workspace-pane" role="tabpanel" aria-labelledby="mapTab">
       <div id="tacticalMapRoot"></div>
     </div>
 
     <!-- ==================== WORKSPACE 4: LIVE SCOREBOARD, PHONE SYNC & COMMUNITY ==================== -->
-    <div id="scoreboardWorkspace" class="workspace-pane">
+    <div id="scoreboardWorkspace" class="workspace-pane" role="tabpanel" aria-labelledby="scoreboardTab">
       <div id="scoreboardRoot"></div>
     </div>
   </div>
@@ -290,17 +290,17 @@
   </nav>
 
   <!-- MODALS -->
-  <div id="rulesModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="rulesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h3>📖 StarCraft TMG Official Rulebook, 76 Keywords &amp; Day-0 Overrides</h3>
+        <h3 id="rulesModalTitle">📖 StarCraft TMG Official Rulebook, 76 Keywords &amp; Day-0 Overrides</h3>
         <button type="button" class="btn btn-sm" data-close-modal="rulesModal">✕ Close</button>
       </div>
       <div class="modal-body" id="rulesModalBody"></div>
     </div>
   </div>
 
-  <div id="retailerModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="retailerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="retailerModalTitle">
     <div class="modal-panel">
       <div class="modal-header">
         <h3 id="retailerModalTitle">💰 ThriftHammer Retailer Breakdown</h3>
@@ -310,7 +310,7 @@
     </div>
   </div>
 
-  <div id="shareModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="shareModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
     <div class="modal-panel">
       <div class="modal-header">
         <h3 id="shareModalTitle">📱 Tabletop QR Share &amp; Profile Backup</h3>
@@ -340,7 +340,7 @@
     </div>
   </div>
 
-  <div id="counterFinderModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="counterFinderModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="counterFinderTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
         <h3 id="counterFinderTitle">🎯 Best Counters Finder</h3>
@@ -350,20 +350,20 @@
     </div>
   </div>
 
-  <div id="baseGuideModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="baseGuideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="baseGuideTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h3>⭕ Official StarCraft TMG Base Sizes (25mm–150mm) &amp; Magnet Guide</h3>
+        <h3 id="baseGuideTitle">⭕ Official StarCraft TMG Base Sizes (25mm–150mm) &amp; Magnet Guide</h3>
         <button type="button" class="btn btn-sm" data-close-modal="baseGuideModal">✕ Close</button>
       </div>
       <div class="modal-body" id="baseGuideBody"></div>
     </div>
   </div>
 
-  <div id="voicePackModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="voicePackModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="voicePackTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h3>🎙️ Race Voice Announcer &amp; Custom StarCraft Audio Pack Importer</h3>
+        <h3 id="voicePackTitle">🎙️ Race Voice Announcer &amp; Custom StarCraft Audio Pack Importer</h3>
         <button type="button" class="btn btn-sm" data-close-modal="voicePackModal">✕ Close</button>
       </div>
       <div class="modal-body" id="voicePackBody"></div>
@@ -449,9 +449,9 @@
   <script src="ui/tournament.js?v=4.0.5"></script>
   <script src="ui/scoreboard.js?v=5.7.2"></script>
   <script src="ui/how-to-play.js?v=5.4.0"></script>
-  <script src="ui/balance-lab.js?v=5.1.0"></script>
-  <script src="ui/command-hub.js?v=5.0.1"></script>
+  <script src="ui/balance-lab.js?v=5.7.4"></script>
+  <script src="ui/command-hub.js?v=5.7.4"></script>
   <script src="ui/matchup-share.js?v=5.4.0"></script>
-  <script src="ui/app.js?v=5.7.3"></script>
+  <script src="ui/app.js?v=5.7.4"></script>
 </body>
 </html>

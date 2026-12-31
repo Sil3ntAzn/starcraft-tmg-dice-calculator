@@ -324,3 +324,78 @@ test.describe('tablet and landscape touch layouts', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
   });
 });
+
+test.describe('compact desktop layout and keyboard', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('keeps playback and tabletop controls visible on a small laptop', async ({ page }) => {
+    await openArena(page, { a: 'nova_assault_mode', b: 'siege_tank', mode: 'shooting', dist: '5' });
+    await page.getByRole('button', { name: 'Full', exact: true }).click();
+    await page.evaluate(() => document.fonts.ready);
+    const play = page.locator('#btnArenaPlay');
+    const tabletop = page.getByRole('button', { name: 'Roll at the table' });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(tabletop).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('combobox', { name: 'Opening weapon' })).toHaveCSS('font-size', '14px');
+
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    const canvas = await page.locator('#arenaCanvas').boundingBox();
+    const hud = await page.locator('#arenaWoundsHud').boundingBox();
+    expect(canvas.x + canvas.width).toBeLessThanOrEqual(hud.x + 1);
+    await page.getByRole('button', { name: 'Step', exact: true }).click();
+    expect(await page.evaluate(() => SCTMG_ARENA.getPlaybackState().stepIdx)).toBeGreaterThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+  });
+
+  test('supports arrow navigation, modal focus, and keyboard search on a short desktop', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await openArena(page, { a: 'marine', b: 'stalker', mode: 'shooting', dist: '10' });
+    const arena = page.getByRole('tab', { name: 'Arena', exact: true });
+    await arena.focus();
+    await page.keyboard.press('ArrowRight');
+    const table = page.getByRole('tab', { name: 'Table View' });
+    await expect(table).toBeFocused();
+    await expect(table).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel', { name: 'Table View' })).toBeVisible();
+    await page.keyboard.press('Home');
+    await expect(arena).toBeFocused();
+
+    const howTo = page.locator('#btnNewcomerTour');
+    await howTo.press('Enter');
+    const guide = page.getByRole('dialog', { name: 'How to play StarCraft TMG' });
+    const closeGuide = guide.getByRole('button', { name: /Close/ });
+    await expect(closeGuide).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(guide.getByRole('button', { name: /Next: Practice a Round/ })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(closeGuide).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(guide).toBeHidden();
+    await expect(howTo).toBeFocused();
+
+    const exportDetails = page.locator('.arena-export');
+    await exportDetails.locator('summary').press('Space');
+    await expect(exportDetails).toHaveAttribute('open', '');
+    expect(await page.evaluate(() => SCTMG_ARENA.getPlaybackState().playing)).toBe(false);
+    await page.keyboard.press('Escape');
+
+    const search = page.locator('#btnCommandPalette');
+    await search.focus();
+    await page.keyboard.press('Control+k');
+    const query = page.getByRole('searchbox', { name: 'Search units, rules, cards, and tools' });
+    await expect(query).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    const selected = page.locator('.cmd-pal-item.active');
+    await expect(selected).toContainText('Cycle Visual Theme');
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(search).toBeFocused();
+
+    await search.press('Enter');
+    await query.fill('marauder');
+    const unitResult = page.locator('.cmd-pal-item').filter({ has: page.getByText('Marauder', { exact: true }) });
+    await unitResult.press('Enter');
+    await expect(page.locator('.hud-a .hud-unit-name')).toHaveText('Marauder');
+  });
+});

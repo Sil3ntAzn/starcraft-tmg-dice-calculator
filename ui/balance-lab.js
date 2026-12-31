@@ -408,14 +408,16 @@
         body.querySelectorAll('[data-ml-sort]').forEach((b) => b.addEventListener('click', () => { metaSort = b.dataset.mlSort; render(); }));
         body.querySelectorAll('[data-ml-arena]').forEach((b) => b.addEventListener('click', () => {
           const uid = b.dataset.mlArena;
-          modal.classList.remove('open');
+          if (callbacks.onCloseDialog) callbacks.onCloseDialog(modal.id);
+          else modal.classList.remove('open');
           if (callbacks.onLaunchUnit) callbacks.onLaunchUnit(uid, metaSort === 'antiLight' ? 'zergling' : 'immortal');
         }));
       }
     };
 
     render();
-    modal.classList.add('open');
+    if (callbacks.onOpenDialog) callbacks.onOpenDialog(modal.id);
+    else modal.classList.add('open');
   }
 
   function init(cbs) {

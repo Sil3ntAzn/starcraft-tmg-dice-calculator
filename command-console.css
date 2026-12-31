@@ -181,8 +181,9 @@ html[data-theme="light"] .btn-primary {
 .console-menu-divider { border-top: 1px solid var(--border); margin-top: 2px; padding-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .console-menu-divider small { flex-basis: 100%; }
 .console-setting { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
-.console-setting input[type="range"] { width: 58px; }
+.console-setting input[type="range"] { flex: 1; min-width: 0; width: 58px; }
 .console-setting select { flex: 1; min-width: 0; }
+.console-menu:not([open]) > .console-menu-panel { display: none; }
 .arena-export .console-menu-panel .btn { white-space: nowrap; }
 
 .arena-card { overflow: visible; box-shadow: 0 12px 36px rgb(0 0 0 / 20%); border-color: var(--border-strong); }
@@ -299,7 +300,11 @@ html[data-theme="light"] .hud-telemetry-chip { border: 0; padding: 0; background
 .arena-controls { gap: 6px 8px; }
 .arena-transport { display: flex; gap: 4px; }
 .arena-transport .btn, .arena-controls > .btn { min-height: 32px; }
-.arena-presets { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; color: var(--muted); font: 11px/1.25 var(--font-mono); }
+.arena-presets {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0;
+  padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg-panel);
+  color: var(--muted); font: 11px/1.25 var(--font-mono);
+}
 .arena-presets .preset-strip { flex: 1; min-width: 0; }
 .preset-pill { border-radius: 4px; white-space: nowrap; background: var(--well); }
 .arena-dice-console, .arena-battle-history { background: var(--bg-card); }
@@ -325,6 +330,7 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
 .map-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .map-selection span { margin-inline-end: 4px; font-weight: 700; }
 #scMapCanvas { touch-action: pinch-zoom; }
+.modal-body { min-height: 0; overscroll-behavior: contain; }
 
 @media (max-width: 960px) {
   .top-bar-primary { justify-content: space-between; }
@@ -420,8 +426,6 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
       max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
   .modal-panel { max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-  .modal-body { min-height: 0; overscroll-behavior: contain; }
-  .console-menu:not([open]) > .console-menu-panel { display: none; }
   #btnRollDice { min-height: 44px; }
   #tableRollHost .fr-controls-grid :is(input[type="number"], select) { min-height: 44px; }
   .table-actions .btn, .table-distance input { min-height: 44px; }
@@ -508,7 +512,8 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .arena-controls > .console-menu > .console-menu-panel { min-width: 240px; }
 }
 
-@media screen and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse) {
+@media screen and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse),
+       screen and (min-width: 520px) and (max-width: 720px) and (orientation: landscape) and (max-height: 540px) and (pointer: fine) {
   .app-shell { padding-top: max(6px, env(safe-area-inset-top)); }
   .top-bar, html[data-theme="light"] .top-bar { padding-block: 5px; margin-bottom: 8px; }
   .top-bar-primary { display: flex; gap: 4px 10px; }
@@ -521,7 +526,10 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .mob-nav-btn { flex-direction: row; justify-content: center; gap: 6px; }
   .mob-nav-btn small { font-size: 13px; }
   .utility-menu > .console-menu-panel { max-height: calc(100dvh - 130px); overflow: auto; }
+}
 
+@media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse),
+       screen and (min-width: 520px) and (orientation: landscape) and (max-height: 660px) and (pointer: fine) {
   .arena-panel-head { padding: 5px 10px; }
   .top-bar-arena { padding: 5px 8px; }
   .top-bar-arena #arenaPhaseSwitcher { display: flex; width: auto; flex: 1 1 auto; }
@@ -572,4 +580,41 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .picker-toolbar { gap: 4px 8px; margin-bottom: 5px; }
   .vut-sprite-box { width: 64px; height: 72px; flex-basis: 64px; }
   .inspect-portrait img, .inspect-modes img { max-height: 35dvh; }
+}
+
+@media screen and (min-width: 721px) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .btn, .tab-btn, .phase-btn, .vm-btn { min-height: 32px; }
+  :is(.btn-sm, .btn-xs, .top-utility-actions .btn, .tab-btn, .phase-btn, .vm-btn, .preset-pill) {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .arena-controls .btn-sm, .hud-siege-toggle, .table-actions .btn { min-height: 32px; font-size: 13px; }
+  .input-sm, .input-xs, .input-full, .arena-controls .input-sm { font-size: 14px; min-height: 32px; max-width: 100%; }
+  .kpi-tile > span, .field-lbl, .sb-counter > span { font-size: 13px; }
+  .hud-side-tag, .hud-telemetry-chip, .hud-meter-label, .dist-slider { font-size: 12px; }
+  .sb-step-row .btn { min-width: 32px; justify-content: center; }
+}
+
+@media screen and (min-width: 721px) and (max-width: 1240px) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .top-bar, html[data-theme="light"] .top-bar { padding: 8px 12px; margin-bottom: 10px; }
+  .top-bar-primary { gap: 6px 12px; }
+  .brand-title { font-size: 21px; }
+  .brand-emblem, html[data-theme="light"] .brand-emblem { width: 32px; height: 32px; }
+  .brand-sub, .view-tab-pts, .top-utility-actions kbd { display: none; }
+  .app-view-tab, html[data-theme="light"] .app-view-tab { padding-inline: 8px; font-size: 15px; }
+  .top-utility-actions .btn { padding-inline: 7px; }
+}
+
+@media screen and (min-width: 721px) and (max-height: 820px) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .arena-panel-head { padding: 6px 12px; }
+  .arena-canvas-wrap { height: clamp(196px, 32dvh, 284px); }
+  .arena-card .arena-wounds-hud { padding-block: 6px; }
+  .arena-card .hud-unit-box { padding-block: 5px; }
+  .hud-portrait-frame, .hud-portrait-frame.hud-faction-protoss, .hud-portrait-frame.hud-faction-zerg {
+    width: 54px; height: 49px; flex-basis: 54px;
+  }
+  .arena-topbar { padding-block: 6px; }
+  .modal-panel { max-height: calc(100dvh - 32px); }
+  .toast { left: auto; right: 16px; max-width: 400px; transform: translateY(20px); }
+  .toast.show { transform: translateY(0); }
 }
