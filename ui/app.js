@@ -3149,6 +3149,8 @@
       if (btn) { btn.disabled = true; btn.textContent = '⏺ Recording...'; }
       toast('🎬 Recording animated HD-2D battle replay clip (.webm)...');
       try {
+        // Let the export menu close and the canvas paint before starting capture.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         const res = await root.SCTMG_ARENA.recordReplayVideo();
         if (res && res.ok && res.blob) {
           const url = URL.createObjectURL(res.blob);

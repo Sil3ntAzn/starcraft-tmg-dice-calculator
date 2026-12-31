@@ -2112,7 +2112,7 @@
   /**
    * v4.0.0: Captures an animated 30fps WebM video clip of the active HD-2D Arena duel!
    */
-  function recordReplayVideo(onStatus) {
+  function recordReplayVideo(onStatus, retryEmpty = true) {
     return new Promise((resolve) => {
       if (!canRecordReplayVideo()) {
         resolve({ ok: false, reason: 'Video capture is not supported in this browser — use 🖼️ Card PNG instead.' });
@@ -2135,6 +2135,7 @@
         activeVideoRecorder = mimeType ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
       } catch (err) {
         activeVideoRecorder = null;
+        stream?.getTracks().forEach((track) => track.stop());
         resolve({ ok: false, reason: (err && err.message) || 'Could not start canvas video recorder.' });
         return;
       }
@@ -2167,6 +2168,13 @@
         settled = true;
         cleanup();
         const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+        if (!blob.size) {
+          // Retry once after the browser has initialized canvas capture.
+          resolve(retryEmpty ? recordReplayVideo(onStatus, false) : {
+            ok: false, reason: 'The browser did not capture any replay frames.',
+          });
+          return;
+        }
         const safeA = String((unitA && unitA.id) || 'unit_a').replace(/[^a-z0-9_-]/gi, '_');
         const safeB = String((unitB && unitB.id) || 'unit_b').replace(/[^a-z0-9_-]/gi, '_');
         resolve({ ok: true, blob, filename: `sctmg-${safeA}-vs-${safeB}-replay.webm`, size: blob.size });
