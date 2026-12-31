@@ -595,7 +595,7 @@ html[data-theme="light"] .pool-box, html[data-theme="light"] .kpi-tile { backgro
   .sb-step-row .btn { min-width: 32px; justify-content: center; }
 }
 
-@media screen and (min-width: 721px) and (max-width: 1240px) and (pointer: fine) and (not (any-pointer: coarse)) {
+@media screen and (min-width: 721px) and (max-width: 1366px) and (pointer: fine) and (not (any-pointer: coarse)) {
   .top-bar, html[data-theme="light"] .top-bar { padding: 8px 12px; margin-bottom: 10px; }
   .top-bar-primary { gap: 6px 12px; }
   .brand-title { font-size: 21px; }
