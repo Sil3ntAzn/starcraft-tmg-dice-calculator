@@ -52,8 +52,11 @@
       if (viewer) {
         if (!revision) return isOffline() ? 'Offline · waiting for the scorekeeper' : 'Waiting for the scorekeeper';
         const time = lastReceived ? ' at ' + new Date(lastReceived).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-        if (isOffline()) return `Offline · showing saved update ${revision}${time}`;
-        if (!viewerIsCurrent()) return `Waiting for the scorekeeper · showing saved update ${revision}${time}`;
+        if (!viewerIsCurrent()) {
+          const minutes = Math.floor(Math.max(0, Date.now() - lastReceived) / 60000);
+          const age = !lastReceived ? '' : ` · last update ${minutes ? `${minutes} min ago` : 'less than 1 min ago'}`;
+          return `${isOffline() ? 'Offline' : 'Waiting for the scorekeeper'} · showing saved update ${revision}${time}${age}`;
+        }
         return `Received update ${revision}${time}`;
       }
       if (confirmed !== revision || !lastReceived) return `Update ${revision} pending viewer confirmation${confirmed ? ` · Last confirmed: ${confirmed}` : ''}`;
@@ -88,9 +91,10 @@
         lastReceived = Date.now();
         fresh = true;
         if (msg.revision > revision) {
+          const missed = revision > 0 && msg.revision > revision + 1;
           revision = msg.revision;
           lastSample = sampledAt;
-          onSnapshot(msg.state);
+          onSnapshot(msg.state, missed);
           cacheSnapshot(code, msg, lastReceived);
         } else if (sampledAt > lastSample) {
           lastSample = sampledAt;

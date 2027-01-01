@@ -250,7 +250,11 @@
         : options.message || (attacker ? 'Enter the measured distance to check available weapons.' : 'Select the attacking squad.');
       const draftHint = attack && setup.dice?.fields?.some((value) => value !== '' && value != null) && !resume
         ? ' The attack setup changed. Check the new pool before entering dice.' : '';
-      body.querySelector('[data-weapon-preview]').textContent = description + draftHint;
+      const repeatHint = !setup.repeatWeapon ? ''
+        : attack && attack.ctx.weapon.name !== setup.repeatWeapon
+          ? ` ${setup.repeatWeapon} is unavailable with this setup. Check the selected weapon.`
+          : ranged ? ' Confirm the measured distance and cover before entering dice.' : '';
+      body.querySelector('[data-weapon-preview]').textContent = description + draftHint + repeatHint;
       const begin = form.querySelector('[type="submit"]');
       begin.disabled = !attack;
       begin.textContent = resume ? 'Resume physical dice' : 'Enter physical dice';
@@ -303,8 +307,8 @@
     else status('The defender is no longer deployed. Close this panel and choose a squad in Live.');
   }
 
-  function finish(entry, correction, activateAt) {
-    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry, { activateAt });
+  function finish(entry, correction, activateAt, pass = false) {
+    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry, { activateAt, pass });
     if (result.error) {
       status(result.error);
       return false;
@@ -327,6 +331,7 @@
       setupLabel: 'Attack setup',
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       canActivate: Boolean(activateAt),
+      canPass: Boolean(activateAt && score().attackCanPass(attacker)),
       fastEntry: true,
       onStep: revealGuidedStep,
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
@@ -337,7 +342,7 @@
         if (correction) saveCorrection(correction, { dice });
         else saveAttack({ ...setup, dice });
       },
-      onApply: (roll, draft, activate) => {
+      onApply: (roll, draft, action) => {
         const { outcome, armorSaved, evadeSaved } = roll.result;
         const before = attack.defenderBefore;
         const snapshot = { attack, attacker, draft };
@@ -349,7 +354,7 @@
           nextState: { modelsAlive: outcome.modelsAlive, shielded: outcome.shielded,
             damageMarker: Math.max(0, outcome.damageMarker - (outcome.shielded ? 0 : outcome.remainingShield)) },
         }, correction?.entry.id || setup.id);
-        finish(entry, correction, activate ? activateAt : null);
+        finish(entry, correction, action === 'apply' ? null : activateAt, action === 'pass');
       },
     }, saved);
     dialog.scrollTop = 0;
@@ -383,6 +388,10 @@
     };
     body.innerHTML = `
       <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
+      ${correction ? `<div class="inline-controls guided-correction-counts" role="group" aria-label="Correct a dice count">
+        ${[['hits', 'Hits'], ['bypass', 'Bypass'], ['armorSaved', 'Armour'], ['evadeSaved', 'Evade'], ['dmgPerHit', 'Damage per hit']]
+          .map(([key, label]) => `<button type="button" class="btn btn-sm" data-edit-count="${key}">Edit ${label}</button>`).join('')}
+      </div>` : ''}
       <form class="live-manual">
         <div class="live-manual-fields">
           <div class="live-manual-counts">
@@ -408,12 +417,19 @@
           <div class="inline-controls">
             <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
             ${correction ? '' : '<button type="submit" class="btn" data-live-activate hidden>Apply and mark squad activated</button>'}
+            ${correction ? '' : '<button type="submit" class="btn" data-live-pass hidden>Finish activation and pass</button>'}
             ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
           </div>
         </div>
       </form>`;
     const form = body.querySelector('form');
+    body.querySelectorAll('[data-edit-count]').forEach((button) => button.addEventListener('click', () => {
+      const field = form.elements[button.dataset.editCount];
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'nearest' });
+    }));
     const activate = form.querySelector('[data-live-activate]');
+    const pass = form.querySelector('[data-live-pass]');
     let activateAt = null;
     const read = (property = 'valueAsNumber') => ({
       weapon: form.elements.weapon.value.trim(),
@@ -437,9 +453,12 @@
       const apply = form.querySelector('[type="submit"]');
       apply.disabled = Boolean(message) || !form.checkValidity();
       if (activate) {
-        activateAt = score().attackActivationPhase(attackers.find((row) => squadKey(row) === counts.attackerKey));
+        const actor = attackers.find((row) => squadKey(row) === counts.attackerKey);
+        activateAt = score().attackActivationPhase(actor);
         activate.hidden = !activateAt;
         activate.disabled = apply.disabled || !activateAt;
+        pass.hidden = !score().attackCanPass(actor);
+        pass.disabled = apply.disabled || pass.hidden;
       }
       const draft = read('value');
       if (correction) saveCorrection(correction, { manual: draft });
@@ -474,7 +493,8 @@
         before: log().squadCondition(before), after: log().squadCondition(after, target.shieldMax),
         damage: outcome.totalIncomingDmg, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
         counts: `${counts.hits} hits · ${counts.bypass} bypass · ${counts.armorSaved} Armour · ${counts.evadeSaved} Evade`,
-        nextState: outcome.nextState }, correction?.entry.id || id), correction, event.submitter === activate ? activateAt : null);
+        nextState: outcome.nextState }, correction?.entry.id || id), correction,
+      event.submitter === activate || event.submitter === pass ? activateAt : null, Boolean(pass && event.submitter === pass));
     });
     body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
       refreshSetup(target, { ...setup, started: true, manual: { ...read('value'), open: false } });
@@ -553,21 +573,28 @@
         <legend>Recent targets</legend>
         <div class="inline-controls" data-recent-targets></div>
       </fieldset>
+      <button type="button" class="btn live-repeat-setup" data-repeat-matchup hidden></button>
       <p class="muted" data-existing-attack role="status" hidden></p>
       <button type="submit" class="btn btn-primary">Choose weapon</button>
     </form>`;
     const form = body.querySelector('form');
     const hint = form.querySelector('[data-existing-attack]');
     const recent = form.querySelector('[data-recent-targets]');
+    const repeat = form.querySelector('[data-repeat-matchup]');
     const next = form.querySelector('button[type="submit"]');
     const selectedTarget = () => defenders.find((row) => squadKey(row) === form.elements.defender.value);
     const selectedAttacker = () => attackers.find((row) => squadKey(row) === form.elements.attacker.value);
     const matchingDraft = (drafts, attacker) => attacker && drafts.find((draft) => draftAttacker(draft, [attacker]));
     function updateRecentTargets() {
-      const targets = score().recentAttackTargets(selectedAttacker(), defenders);
+      const attacker = selectedAttacker();
+      const targets = score().recentAttackTargets(attacker, defenders);
       recent.parentElement.hidden = !targets.length;
       recent.innerHTML = targets.map((target) =>
         `<button type="button" class="btn" data-recent-target="${escape(squadKey(target))}">${escape(target.label)}</button>`).join('');
+      const last = attacker && score().recentAttackSetup(attacker);
+      const target = last && defenders.find((row) => score().sameTableSquad(row, last.target));
+      repeat.hidden = !target || Boolean(matchingDraft(savedAttacks(target), attacker));
+      repeat.textContent = target ? `Repeat last matchup · ${target.label} · ${last.weapon}` : '';
     }
     function refreshSquadChoices(current, attacker, target) {
       attackers = current.filter((row) => row.playerKey === side);
@@ -603,6 +630,24 @@
       if (!button) return;
       form.elements.defender.value = button.dataset.recentTarget;
       form.requestSubmit();
+    });
+    repeat.addEventListener('click', () => {
+      const current = score().getTableTargets();
+      const attacker = current.find((row) => score().sameTableSquad(row, selectedAttacker()));
+      const last = attacker && score().recentAttackSetup(attacker);
+      const target = last && current.find((row) => score().sameTableSquad(row, last.target));
+      if (!target) {
+        refreshSquadChoices(current, attacker, null);
+        return;
+      }
+      const draft = matchingDraft(savedAttacks(target), attacker);
+      if (draft) {
+        showAttack(target, draft, true);
+        return;
+      }
+      const { mode, weapon, distance, cover, siege } = last;
+      showSetup(target, { attacker: squadKey(attacker), attackerRef: squadRef(attacker), started: true,
+        mode, weapon, distance, cover, siege, repeatWeapon: weapon });
     });
     form.addEventListener('submit', (event) => {
       event.preventDefault();

@@ -249,6 +249,10 @@
             <ol class="guided-progress" aria-label="Roll progress">
               ${Object.entries(stages).map(([key, label]) => `<li data-roll-progress="${key}">${label}</li>`).join('')}
             </ol>
+            ${callbacks.originalResult ? `<div class="inline-controls guided-correction-counts" role="group" aria-label="Correct a dice count">
+              ${['Hits', ...(surgeProfile.min != null ? ['Surge'] : []), 'Armour', 'Evade'].map((count) =>
+                `<button type="button" class="btn btn-sm" data-correct-count="${count.toLowerCase()}">Edit ${count}</button>`).join('')}
+            </div>` : ''}
             <div class="guided-pools">
               <fieldset data-roll-stage="attack">
                 <legend tabindex="-1">Attack dice</legend>
@@ -280,6 +284,7 @@
               <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnNextGuided">Next</button>
               <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnApplyGuided" hidden disabled>${callbacks.applyLabel || 'Apply result'}</button>
               ${callbacks.canActivate ? '<button type="submit" class="btn btn-sm" id="btnApplyAndActivate" hidden disabled>Apply and mark squad activated</button>' : ''}
+              ${callbacks.canPass ? '<button type="submit" class="btn btn-sm" id="btnApplyAndPass" hidden disabled>Finish activation and pass</button>' : ''}
               <button type="button" class="btn btn-sm" id="btnBackGuided" hidden>Previous step</button>
               <button type="button" class="btn btn-sm" id="btnEditGuided" hidden>Edit rolls</button>
               <button type="button" class="btn btn-primary btn-sm guided-primary" id="btnCarryGuided" hidden>Continue in Roll Helper</button>
@@ -305,6 +310,7 @@
     const back = get('btnBackGuided');
     const apply = get('btnApplyGuided');
     const applyAndActivate = get('btnApplyAndActivate');
+    const applyAndPass = get('btnApplyAndPass');
     const edit = get('btnEditGuided');
     const carry = get('btnCarryGuided');
     const trail = saved?.trail?.length ? [...saved.trail] : ['attack'];
@@ -332,9 +338,21 @@
       return { hitsValue, surgeValue, hitsReady, needsSurge, surgeReady, attackReady, armourReady, ready, result };
     }
 
+    function correctionTrail(count, roll) {
+      const stages = ['attack'];
+      if (count === 'hits') return stages;
+      if (count === 'surge') return roll.needsSurge ? stages : null;
+      if (!roll.attackReady || `${roll.hitsValue}:${roll.surgeValue ?? ''}` !== confirmedAttack) return null;
+      if (roll.result.armorPool > 0) stages.push('armour');
+      if (count === 'armour') return roll.result.armorPool > 0 ? stages : null;
+      if (!roll.armourReady || (roll.result.armorPool > 0 && read(armour) !== confirmedArmour)) return null;
+      return roll.result.evadePool > 0 ? [...stages, 'evade'] : null;
+    }
+
     function update() {
       const stage = trail.at(-1);
-      const { hitsReady, needsSurge, surgeReady, attackReady, armourReady, ready, result } = getRollState();
+      const roll = getRollState();
+      const { hitsReady, needsSurge, surgeReady, attackReady, armourReady, ready, result } = roll;
       const nextStage = stage === 'attack' && result.armorPool > 0 ? 'armour'
         : (stage !== 'evade' && result.evadePool > 0 ? 'evade' : 'result');
       form.querySelectorAll('[data-roll-stage]').forEach((panel) => { panel.hidden = panel.dataset.rollStage !== stage; });
@@ -374,10 +392,13 @@
       back.hidden = trail.length === 1 || Boolean(applied);
       apply.hidden = stage !== 'result' || Boolean(applied);
       apply.disabled = apply.hidden || !ready;
-      if (applyAndActivate) {
-        applyAndActivate.hidden = apply.hidden;
-        applyAndActivate.disabled = apply.disabled;
+      for (const button of [applyAndActivate, applyAndPass].filter(Boolean)) {
+        button.hidden = apply.hidden;
+        button.disabled = apply.disabled;
       }
+      form.querySelectorAll('[data-correct-count]').forEach((button) => {
+        button.disabled = !correctionTrail(button.dataset.correctCount, roll);
+      });
       edit.hidden = !applied;
       carry.hidden = !applied;
       if (stage === 'result' && ready) {
@@ -418,6 +439,18 @@
       update();
       callbacks.onDraft?.(snapshot());
     });
+    const correctionFields = { hits, surge, armour, evade };
+    form.querySelectorAll('[data-correct-count]').forEach((button) => button.addEventListener('click', () => {
+      const count = button.dataset.correctCount;
+      const path = correctionTrail(count, getRollState());
+      if (!path) return;
+      trail.splice(0, trail.length, ...path);
+      update();
+      callbacks.onDraft?.(snapshot());
+      if (root.matchMedia('(pointer: fine)').matches) correctionFields[count].focus({ preventScroll: true });
+      else form.querySelector(`[data-roll-stage="${trail.at(-1)}"] legend`).focus({ preventScroll: true });
+      callbacks.onStep?.();
+    }));
     form.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.isComposing || ![hits, surge, armour, evade].includes(event.target)) return;
       const roll = getRollState();
@@ -461,7 +494,9 @@
         if (!roll.ready) { evade.focus(); return; }
         trail.push('result');
       } else if (roll.ready) {
-        appliedId = callbacks.onApply?.(roll, snapshot(), event.submitter === applyAndActivate && Boolean(applyAndActivate)) || null;
+        const action = event.submitter === applyAndPass && applyAndPass ? 'pass'
+          : event.submitter === applyAndActivate && applyAndActivate ? 'activate' : 'apply';
+        appliedId = callbacks.onApply?.(roll, snapshot(), action) || null;
         if (callbacks.onApply && !appliedId) return;
         applied = roll.result.outcome;
       }

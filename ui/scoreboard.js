@@ -31,6 +31,11 @@
   let viewerLarge = false;
   let viewerExpanded = false;
   let viewerDetails = false;
+  let viewerCatchup = [];
+  let wakeRequested = false;
+  let wakePending = false;
+  let wakeLock = null;
+  let wakeStatus = '';
   let clockTimer = null;
   let undoStack = [];
   let history = [];
@@ -55,6 +60,7 @@
     phaseIdx: 0,
     firstPlayer: 'P1',
     activeSide: 'P1',
+    handoffRollId: null,
     missionId: '',
     missionName: 'Standard Skirmish',
     deploymentName: 'GAUNTLET',
@@ -322,7 +328,7 @@
   function publicAttack(receipt) {
     if (!receipt?.entry) return null;
     const { attacker, defender, weapon, damage, kills } = receipt.entry;
-    return { attacker, defender, weapon, damage, kills, previous: receipt.previousResult || null };
+    return { id: receipt.entry.id || receipt.id || null, attacker, defender, weapon, damage, kills, previous: receipt.previousResult || null };
   }
 
   function recentAttackSetup(attacker) {
@@ -335,6 +341,8 @@
       weapon: attack.ctx.weapon.name,
       distance: attack.distance,
       cover: Boolean(attack.rollOpts?.defenderOpts?.evadeGranted),
+      target: receipt.entry.live,
+      siege: Boolean(attack.rollOpts?.attackerOpts?.siegeMode),
     };
   }
 
@@ -372,7 +380,12 @@
     return unit && unit.activatedFor !== phase ? phase : null;
   }
 
-  function applyTableRoll(entry, { activateAt } = {}) {
+  function attackCanPass(attacker) {
+    return state.phaseIdx < 3 && attacker?.playerKey === (state.activeSide || state.firstPlayer).toLowerCase()
+      && Boolean(attackActivationPhase(attacker));
+  }
+
+  function applyTableRoll(entry, { activateAt, pass = false } = {}) {
     const expected = entry.live;
     if (roomRole === 'viewer') return { error: 'This is a read-only view. Ask the scorekeeper to record the roll.' };
     if (!loadLatestTableState()) return { error: 'The Live room changed. Reopen the intended room in Live.' };
@@ -389,6 +402,9 @@
     if (activateAt && (activateAt !== activationPhase() || !attacker || attacker.playerKey === expected.playerKey)) {
       return { error: 'The activation phase changed. Review the squad or apply the result on its own.' };
     }
+    if (pass && (!activateAt || !attackCanPass(attacker))) {
+      return { error: 'The active side or squad changed. Review the match or apply the result on its own.' };
+    }
     const previousRollId = state.lastTableRollId;
     pushUndo(entry.id);
     let activation;
@@ -398,18 +414,37 @@
       actor.activatedFor = activateAt;
       actor.tableActivationRollId = entry.id;
     }
+    const handoff = pass ? { side: state.activeSide || state.firstPlayer, to: attacker.playerKey === 'p1' ? 'P2' : 'P1',
+      previousRollId: state.handoffRollId } : null;
+    if (handoff) {
+      state.activeSide = handoff.to;
+      state.handoffRollId = entry.id;
+    }
     setTableCondition(unit, target, entry.nextState, (unit.tableRevision || 0) + 1);
     recalcSupplyFromRoster(expected.playerKey);
     const after = tableTarget(expected.playerKey, unit);
     state.tableRollReceipts = [...receipts, {
-      id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry, activation,
+      id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry, activation, handoff,
     }].slice(-100);
     state.pinnedAttackId = entry.id;
     state.undoneAttack = null;
-    logTimeline(tableRollText(entry, target), entry.id);
+    logTimeline(recordedAttackText(entry, target, handoff), entry.id);
     saveState(true);
     render();
     return { target: after };
+  }
+
+  function recordedAttackText(entry, target, handoff) {
+    return tableRollText(entry, target) + (handoff ? ` · Passed to ${handoff.to}` : '');
+  }
+
+  function undoAttackHandoff(receipt) {
+    if (!receipt.handoff) return;
+    const later = state.tableRollReceipts.find((row) => row.handoff?.previousRollId === receipt.id);
+    if (later) Object.assign(later.handoff, { side: receipt.handoff.side, previousRollId: receipt.handoff.previousRollId });
+    if (state.handoffRollId !== receipt.id) return;
+    state.activeSide = receipt.handoff.side;
+    state.handoffRollId = receipt.handoff.previousRollId;
   }
 
   function undoAttackActivation(receipt, entry) {
@@ -439,6 +474,7 @@
     if (!receipt && recordedTargetStamp(target, expected) === targetStamp(expected)) return {};
     if (state.lastTableRollId !== entry.id || !receipt || recordedTargetStamp(target, expected) !== receipt.after) return stale;
     undoAttackActivation(receipt, receipt.entry || entry);
+    undoAttackHandoff(receipt);
     state.undoneAttack = publicAttack(receipt.entry ? receipt : { entry });
     unit.modelsAlive = expected.modelsAlive;
     unit.status = expected.status;
@@ -509,9 +545,10 @@
       receipt.editVersion = root.SCTMG_TABLE_ROLL_LOG.newId();
       state.pinnedAttackId = id;
       const event = state.timeline.find((row) => row.rollId === id);
-      if (event) event.text = tableRollText(replacement, target) + ' · Corrected';
+      if (event) event.text = recordedAttackText(replacement, target, receipt.handoff) + ' · Corrected';
     } else {
       undoAttackActivation(receipt, entry);
+      undoAttackHandoff(receipt);
       state.undoneAttack = publicAttack({ entry });
       state.tableRollReceipts = state.tableRollReceipts.filter((row) => row.id !== id);
       if (state.pinnedAttackId === id) state.pinnedAttackId = null;
@@ -656,6 +693,7 @@
       p4: { ...state.p4, ...parsed.p4 },
       mode: parsed.mode === '2v2' ? '2v2' : '1v1',
       activeSide: (parsed.activeSide || parsed.firstPlayer) === 'P2' ? 'P2' : 'P1',
+      handoffRollId: parsed.handoffRollId || null,
       timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
       tableRollReceipts: Array.isArray(parsed.tableRollReceipts) ? parsed.tableRollReceipts : [],
       pinnedAttackId: parsed.pinnedAttackId || null,
@@ -819,10 +857,20 @@
     });
     const relay = container?.querySelector('[data-sb-relay]');
     if (relay) relay.textContent = syncSession?.connectionStatus() || 'local';
+    if (roomRole === 'viewer') {
+      for (const clock of container.querySelectorAll('[data-sb-viewer-clock]')) {
+        const running = !stale && clock.dataset.sbViewerClock === state.activeClock;
+        clock.toggleAttribute('data-running', running);
+        if (running) clock.setAttribute('aria-description', 'Running clock');
+        else clock.removeAttribute('aria-description');
+      }
+    }
   }
 
   function disconnectRoom() {
     if (roomRole === 'viewer') rememberViewerFullscreen(false);
+    stopViewerWakeLock();
+    viewerCatchup = [];
     syncSession?.disconnect();
     syncSession = null;
     if (roomRole === 'viewer' && watchBackup) {
@@ -867,8 +915,10 @@
         try { sessionStorage.setItem(HOST_ROOM_KEY, JSON.stringify({ code, hostId: host.hostId, revision })); } catch { /* Keep the room usable without session storage. */ }
       },
       onDelivery: syncFeedback,
-      onSnapshot: (snapshot) => {
+      onSnapshot: (snapshot, missed) => {
+        const previous = state;
         restoreMatch(snapshot);
+        if (missed && viewerReady) viewerCatchup = describeViewerChanges(previous, state);
         viewerReady = true;
         notifyMatchChange();
         render();
@@ -888,6 +938,21 @@
     if (!viewer) saveState(false);
     syncSession.update();
     render();
+  }
+
+  function describeViewerChanges(before, after) {
+    const score = (match) => `${match.p1.vp}–${match.p2.vp}`;
+    const active = (match) => match.activeSide || match.firstPlayer;
+    const attack = after.latestAttack;
+    const undone = after.undoneAttack;
+    return [
+      score(before) !== score(after) && `Score ${score(before)} → ${score(after)}`,
+      active(before) !== active(after) && `${active(after)} is now active`,
+      undone && JSON.stringify(undone) !== JSON.stringify(before.undoneAttack)
+        && `Attack undone · ${undone.weapon} → ${undone.defender}`,
+      attack && JSON.stringify(attack) !== JSON.stringify(before.latestAttack)
+        && `${attack.previous ? 'Corrected attack' : 'Latest attack'} · ${attack.weapon} → ${attack.defender} · ${attack.damage} damage`,
+    ].filter(Boolean);
   }
 
   const PHASE_GUIDANCE = [
@@ -981,12 +1046,13 @@
   }
 
   function largeViewerScore() {
-    const side = (key) => `<div class="sb-large-team">
+    const active = (state.activeSide || state.firstPlayer).toLowerCase();
+    const side = (key) => `<div class="sb-large-team" ${key === active ? 'data-active-side' : ''}>
       <strong>${esc(state[key].name)}</strong>
-      <span id="sbClock${key.toUpperCase()}">${formatClock(state[key].clockSec)}</span>
+      <span id="sbClock${key.toUpperCase()}" data-sb-viewer-clock="${key.toUpperCase()}"
+        ${syncSession.viewerIsCurrent() && state.activeClock === key.toUpperCase() ? 'data-running' : ''}>${formatClock(state[key].clockSec)}</span>
     </div>`;
     const squad = state.activeSquad;
-    const active = (state.activeSide || state.firstPlayer).toLowerCase();
     return `<section class="card sb-large-score" id="sbMatchNow" aria-label="Match at a glance" tabindex="-1">
       <div class="sb-large-score-meta">
         <strong>Round ${esc(state.round)}/${esc(state.maxRounds)} · ${esc((PHASES[state.phaseIdx] || PHASES[0]).slice(3))}</strong>
@@ -1005,6 +1071,53 @@
 
   function viewerIsExpanded() {
     return viewerExpanded || document.fullscreenElement === container;
+  }
+
+  function renderWakeStatus() {
+    const button = container?.querySelector('#btnSbWakeLock');
+    if (button) button.setAttribute('aria-pressed', String(wakeRequested));
+    const status = container?.querySelector('[data-sb-wake-status]');
+    if (status) {
+      status.textContent = wakeStatus;
+      status.hidden = !wakeStatus;
+    }
+  }
+
+  function stopViewerWakeLock() {
+    wakeRequested = false;
+    wakeStatus = '';
+    const lock = wakeLock;
+    wakeLock = null;
+    lock?.release().catch(() => {});
+    renderWakeStatus();
+  }
+
+  async function keepViewerAwake() {
+    if (!wakeRequested || wakeLock || wakePending || document.visibilityState !== 'visible') return;
+    wakePending = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!wakeRequested || roomRole !== 'viewer' || !viewerIsExpanded()) {
+        await lock.release();
+        return;
+      }
+      wakeLock = lock;
+      wakeStatus = 'Screen will stay awake';
+      lock.addEventListener('release', () => {
+        if (wakeLock !== lock) return;
+        wakeLock = null;
+        wakeStatus = wakeRequested ? 'Screen awake paused' : '';
+        renderWakeStatus();
+      }, { once: true });
+    } catch {
+      if (wakeRequested) {
+        wakeRequested = false;
+        wakeStatus = 'Screen awake unavailable';
+      }
+    } finally {
+      wakePending = false;
+      renderWakeStatus();
+    }
   }
 
   function rememberViewerFullscreen(expanded) {
@@ -1037,6 +1150,7 @@
     }
     if (roomRole !== 'viewer') return;
     viewerExpanded = !viewerExpanded;
+    if (!viewerExpanded) stopViewerWakeLock();
     viewerDetails = false;
     container.classList.toggle('sb-viewer-expanded', viewerExpanded);
     rememberViewerFullscreen(viewerExpanded);
@@ -1054,9 +1168,11 @@
             ${expanded ? `<button type="button" class="btn btn-sm" id="btnSbViewerDetails" aria-expanded="${viewerDetails}" aria-controls="sbViewerDetails">${viewerDetails ? 'Hide timeline' : 'Show timeline'}</button>`
               : `<button type="button" class="btn btn-sm ${viewerLarge ? 'btn-primary' : ''}" id="btnSbLargeViewer" aria-pressed="${viewerLarge}">Large text</button>`}
             ${viewerReady || expanded ? `<button type="button" class="btn btn-sm" id="btnSbFullscreen">${expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>` : ''}
+            ${expanded && navigator.wakeLock ? `<button type="button" class="btn btn-sm" id="btnSbWakeLock" aria-pressed="${wakeRequested}">Keep screen awake</button>` : ''}
             ${expanded ? '' : '<button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>'}
           </div>
         </div>
+        <p class="sb-viewer-wake-status sb-sync-note" data-sb-wake-status role="status" ${wakeStatus ? '' : 'hidden'}>${esc(wakeStatus)}</p>
         ${expanded && viewerDetails && viewerReady ? `<p class="sb-viewer-timeline-status sb-sync-note" data-sb-sync-status
           ${syncSession.viewerIsCurrent() ? '' : 'data-sb-stale'} aria-hidden="true">${esc(roomFeedback())}</p>` : ''}
         ${viewerReady ? '' : `<p class="card-body" data-sb-sync-status role="status">${esc(roomFeedback())}</p>`}
@@ -1067,6 +1183,10 @@
           ${large ? largeViewerScore() : matchNow(true)}
           ${viewerAttack()}
         </div>
+        ${viewerCatchup.length ? `<section class="card sb-viewer-catchup" aria-label="While you were away">
+          <div role="status"><strong>While you were away</strong><div>${viewerCatchup.map(esc).join(' · ')}</div></div>
+          <button class="btn btn-sm" id="btnSbDismissCatchup" type="button">Dismiss</button>
+        </section>` : ''}
         <div class="sb-viewer-layout" id="sbViewerDetails" ${expanded && !viewerDetails ? 'hidden' : ''}>
           <div class="sb-viewer-summary">
             <div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
@@ -1603,7 +1723,7 @@
         const row = anchor && Array.from(updatedTimeline.children).find((item) => item.dataset.event === anchor.dataset.event);
         updatedTimeline.scrollTop = row ? row.getBoundingClientRect().top - updatedTimeline.getBoundingClientRect().top - anchorOffset : scrollTop;
       }
-      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'sbViewerTimeline'].includes(focused)) {
+      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'btnSbWakeLock', 'btnSbDismissCatchup', 'sbViewerTimeline'].includes(focused)) {
         container.querySelector(`#${focused}`)?.focus({ preventScroll: true });
       }
       container.querySelector('#btnSbLargeViewer')?.addEventListener('click', () => {
@@ -1613,6 +1733,19 @@
         if (viewerLarge) container.scrollIntoView({ block: 'start', behavior: 'instant' });
       });
       container.querySelector('#btnSbFullscreen')?.addEventListener('click', toggleViewerFullscreen);
+      container.querySelector('#btnSbWakeLock')?.addEventListener('click', () => {
+        if (wakeRequested) stopViewerWakeLock();
+        else {
+          wakeRequested = true;
+          renderWakeStatus();
+          keepViewerAwake();
+        }
+      });
+      container.querySelector('#btnSbDismissCatchup')?.addEventListener('click', () => {
+        viewerCatchup = [];
+        render();
+        container.querySelector('#sbMatchNow')?.focus({ preventScroll: true });
+      });
       container.querySelector('#btnSbViewerDetails')?.addEventListener('click', () => {
         viewerDetails = !viewerDetails;
         render();
@@ -1708,6 +1841,7 @@
       if (state.activeSide === key.toUpperCase()) return;
       pushUndo();
       state.activeSide = key.toUpperCase();
+      state.handoffRollId = null;
       saveState(true);
       render();
       container.querySelector(`[data-sb-active-side="${key}"]`)?.focus({ preventScroll: true });
@@ -1772,6 +1906,7 @@
       pushUndo();
       state.phaseIdx = Number(b.dataset.sbPhase);
       state.activeSide = state.firstPlayer;
+      state.handoffRollId = null;
       speakMatchCue(`Round ${state.round}, ${PHASES[state.phaseIdx]} Phase.`, state.firstPlayer === 'P2' ? state.p2.faction : state.p1.faction);
       saveState(true);
       render();
@@ -1788,6 +1923,7 @@
       state.firstPlayer = tag;
       state.phaseIdx = Math.min(3, state.phaseIdx + 1);
       state.activeSide = tag;
+      state.handoffRollId = null;
       logTimeline(`${tag} passed first → ${PHASES[state.phaseIdx]}`);
       speakMatchCue(`${tag} takes first player. Entering ${PHASES[state.phaseIdx]} Phase.`, tag === 'P2' ? state.p2.faction : state.p1.faction);
       saveState(true);
@@ -1995,6 +2131,7 @@
       if (state.p1.vp < state.p2.vp) state.firstPlayer = 'P1';
       else if (state.p2.vp < state.p1.vp) state.firstPlayer = 'P2';
       state.activeSide = state.firstPlayer;
+      state.handoffRollId = null;
       const isFinal = state.round >= state.maxRounds;
       logTimeline(`Round ${state.round} started (${isFinal ? 'FINAL ROUND · Unlimited Supply!' : `Supply Pool ${getEffectiveSupplyPool(state)}`})`);
       speakMatchCue(isFinal ? `Final Round! Supply Pool is now Unlimited!` : `Round ${state.round}. Movement Phase.`, state.firstPlayer === 'P2' ? state.p2.faction : state.p1.faction);
@@ -2034,6 +2171,7 @@
       state.round = 1;
       state.phaseIdx = 0;
       state.activeSide = state.firstPlayer;
+      state.handoffRollId = null;
       state.p1.vp = 0; state.p2.vp = 0;
       state.p1.resource = 2; state.p2.resource = 2;
       state.p1.supplyOnBoard = 0; state.p2.supplyOnBoard = 0;
@@ -2167,9 +2305,13 @@
 
   function init(el, cbs) {
     container = el;
+    document.addEventListener('visibilitychange', () => {
+      if (roomRole === 'viewer' && viewerIsExpanded()) keepViewerAwake();
+    });
     document.addEventListener('fullscreenchange', () => {
       if (roomRole !== 'viewer') return;
       viewerDetails = false;
+      if (!viewerIsExpanded()) stopViewerWakeLock();
       rememberViewerFullscreen(viewerIsExpanded());
       render();
       container.querySelector('#btnSbFullscreen')?.focus({ preventScroll: true });
@@ -2277,5 +2419,5 @@
     return { ...state, roomCode: syncSession ? syncSession.roomCode : '' };
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, recentAttackTargets, attackActivationPhase, refreshAttackActions };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, recentAttackTargets, attackActivationPhase, attackCanPass, refreshAttackActions };
 }));
