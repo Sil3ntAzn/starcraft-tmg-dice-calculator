@@ -587,6 +587,16 @@ for (const [device, viewport, landscape] of [
       await act(next);
       const squadPicker = picker.getByRole('combobox', { name: 'Next squad' });
       await expect(squadPicker.getByRole('option')).toHaveText([/P1.*Marine/]);
+      if (device === 'phone') {
+        const other = await context.newPage();
+        await other.goto(page.url());
+        await other.locator('[data-sb-phase="1"]').tap();
+        await other.close();
+        await act(picker.getByRole('button', { name: 'Choose target', exact: true }));
+        await expect(picker.locator('#liveAttackNotice')).toContainText('Choose from the updated squads');
+        await expect(squadPicker.getByRole('option')).toHaveText(['Choose a squad', /P1.*Marine/, /P1.*Marauder/]);
+        await squadPicker.selectOption({ label: await squadPicker.getByRole('option', { name: /P1.*Marine/ }).textContent() });
+      }
       await act(picker.getByRole('button', { name: 'Choose target', exact: true }));
       await act(button('Choose weapon'));
       await modal.getByLabel('Measured distance (in.)').fill('10');
@@ -601,11 +611,22 @@ for (const [device, viewport, landscape] of [
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await context.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
+      if (device === 'phone') {
+        const marine = squad('p1', 'Marine');
+        await act(marine.locator('[data-sb-casualty$="|-1"]'));
+        const reviewSetup = page.getByRole('button', { name: /Resume Marine → Marine · Attack setup/ });
+        await expect(reviewSetup).toBeVisible();
+        await act(reviewSetup);
+        await expect(button('Enter physical dice')).toBeVisible();
+        await act(button('Close'));
+        await act(marine.locator('[data-sb-casualty$="|1"]'));
+      }
       await act(resume);
       await expect(modal.getByLabel('Armour saves passed', { exact: true })).toHaveValue('1');
       await act(button('Review result'));
       await act(button('Apply result to Live'));
       await expect(resume).toHaveCount(0);
+      if (device === 'phone') await act(marauder.getByRole('button', { name: 'Toggle activation for Marauder' }));
       await act(next);
       await act(picker.getByRole('button', { name: 'Mark activated and pass', exact: true }));
       await expect(page.getByRole('button', { name: 'Set P2 active' })).toHaveAttribute('aria-pressed', 'true');
@@ -673,10 +694,19 @@ for (const [device, viewport, landscape] of [
         await expect(undo).toBeInViewport({ ratio: 1 });
       }
       await act(page.getByRole('button', { name: 'Add a victory point for P2' }));
+      let clockBeforeReload;
       if (hasTouch) {
         await page.waitForFunction(() => navigator.serviceWorker.controller);
+        if (device === 'phone') {
+          await page.waitForFunction(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec
+            < JSON.parse(localStorage.getItem('sctmg_scoreboard_v1')).p2.clockSec);
+          clockBeforeReload = await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec);
+        }
         await context.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded' });
+        if (clockBeforeReload !== undefined) {
+          expect(await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec)).toBeLessThanOrEqual(clockBeforeReload);
+        }
         await undo.scrollIntoViewIfNeeded();
         await expectTapTarget(undo);
       }
@@ -686,6 +716,9 @@ for (const [device, viewport, landscape] of [
       await expect(page.locator('#sbMatchNow')).toContainText('0–1');
       await expect(page.locator('[data-sb-clock="P1"]')).toContainText('Pause');
       if (!hasTouch) expect(await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec)).toBeLessThan(5400);
+      if (clockBeforeReload !== undefined) {
+        expect(await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec)).toBeLessThanOrEqual(clockBeforeReload);
+      }
       if (!hasTouch) {
         await expect(pin).toBeFocused();
         await expect(pin).toBeInViewport({ ratio: 1 });
@@ -1667,6 +1700,11 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await expect(entries).toHaveText([/Corrected/, /Undone/]);
     await score.click();
     await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints + 2}`);
+    await expect(entries.first()).toBeVisible();
+    await viewerContext.setOffline(true);
+    await viewer.reload({ waitUntil: 'domcontentloaded' });
+    await expect(exitFullscreen).toBeVisible();
+    await expect(entries).toHaveText([/Corrected/, /Undone/]);
     await expect(entries.first()).toBeVisible();
   } finally {
     await viewerContext.close();

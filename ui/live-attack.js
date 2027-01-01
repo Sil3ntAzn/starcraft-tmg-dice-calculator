@@ -73,7 +73,11 @@
       const expectedAttacker = draft.manual?.open ? draft.manual.attackerRef || draft.manual.attackerKey
         : draft.attackerRef || draft.attacker;
       if (!defender || (expectedAttacker && !attacker)) return [];
-      const stage = draft.manual?.open ? 'Manual dice' : stageNames[draft.dice?.trail?.at(-1)] || 'Attack setup';
+      const savedAttack = attacker && draft.dice && prepareAttack(attacker, defender, draft).attacks
+        .find((attack) => attack.ctx.weapon.name === draft.weapon);
+      const stage = draft.manual?.open ? 'Manual dice'
+        : savedAttack && matchesSavedDice(draft, savedAttack, attacker, defender)
+          ? stageNames[draft.dice.trail?.at(-1)] || 'Attack dice' : 'Attack setup';
       return [{ draft, defender, attacker, stage }];
     });
   }
@@ -183,6 +187,21 @@
     });
   }
 
+  function attackPoolKey(attack, attacker, target) {
+    const { templateHits, ...context } = attack.ctx;
+    return JSON.stringify([squadKey(attacker), attacker.instance, squadKey(target), target.instance,
+      context, attack.ctx.isTemplate ? templateHits : null]);
+  }
+
+  function attackSetupKey(attack, attacker, target) {
+    return JSON.stringify([attacker, target, attack.ctx, attack.defenderBefore, attack.distance]);
+  }
+
+  function matchesSavedDice(setup, attack, attacker, target) {
+    return Boolean(attack && setup.dice && (setup.poolKey ? setup.poolKey === attackPoolKey(attack, attacker, target)
+      : setup.key === attackSetupKey(attack, attacker, target)));
+  }
+
   function showSetup(target, saved = {}, resumeImmediately = false) {
     const attackers = score().getTableTargets().filter((row) => row.playerKey !== target.playerKey);
     const setup = { id: log().newId(), attacker: attackers.length === 1 ? squadKey(attackers[0]) : '',
@@ -225,14 +244,7 @@
     let attack;
     let recent;
     const repeat = form.querySelector('[data-repeat-setup]');
-    const attackKey = (attacker) => JSON.stringify([attacker, target, attack.ctx, attack.defenderBefore, attack.distance]);
-    const poolKey = (attacker) => {
-      const { templateHits, ...context } = attack.ctx;
-      return JSON.stringify([squadKey(attacker), attacker.instance, squadKey(target), target.instance,
-        context, attack.ctx.isTemplate ? templateHits : null]);
-    };
-    const canResume = (attacker) => Boolean(attack && setup.dice
-      && (setup.poolKey ? setup.poolKey === poolKey(attacker) : setup.key === attackKey(attacker)));
+    const canResume = (attacker) => matchesSavedDice(setup, attack, attacker, target);
 
     function update(event) {
       if (event?.target === fields.weapon) {
@@ -301,8 +313,8 @@
       if (!attack) return;
       const attacker = attackers.find((row) => squadKey(row) === setup.attacker);
       const draft = canResume(attacker) ? setup.dice : null;
-      setup.key = attackKey(attacker);
-      setup.poolKey = poolKey(attacker);
+      setup.key = attackSetupKey(attack, attacker, target);
+      setup.poolKey = attackPoolKey(attack, attacker, target);
       setup.started = true;
       if (setup.manual?.open) setup.manual = { ...setup.manual, open: false };
       showGuided(attack, target, attacker, setup, draft);
@@ -576,12 +588,13 @@
     return Array.isArray(liveAttackPickers) ? liveAttackPickers : [];
   }
 
-  function openNextSquad() {
+  function openNextSquad(message = '') {
     openShell(() => document.getElementById('btnSbNextSquad'), 'Choose the next squad');
     const squads = score().getNextSquads();
     if (!squads.length) {
       body.innerHTML = '<p>There are no unactivated deployed squads on the active side.</p>';
       focusStart();
+      if (message) status(message);
       return;
     }
     const phase = score().attackActivationPhase(squads[0]);
@@ -612,11 +625,11 @@
       const actor = selected();
       const current = score().getNextSquads().find((row) => score().sameTableSquad(row, actor));
       if (!current || score().attackActivationPhase(current) !== phase) {
-        return status('The active squad or phase changed. Reopen the picker to see the current squads.');
+        return openNextSquad('The active squad or phase changed. Choose from the updated squads.');
       }
       if (!pass) return openFrom(current.playerKey, squadKey(current), 'btnSbNextSquad');
       const result = score().finishSquad(current, phase, clockTo);
-      if (result.error) return status(result.error);
+      if (result.error) return openNextSquad(result.error);
       dialog.close();
     }
     form.addEventListener('input', update);
@@ -627,6 +640,7 @@
     if (!canAttack) passButton.addEventListener('click', () => submit(true));
     update();
     focusDesktopControl(form.elements.squad);
+    if (message) status(message);
   }
 
   function openFrom(side, preferredAttacker, trigger) {

@@ -14,10 +14,12 @@
   'use strict';
 
   const STATE_KEY = 'sctmg_scoreboard_v1';
+  const CLOCK_SAMPLE_KEY = 'sctmg_scoreboard_clock_v1';
   const HISTORY_KEY = 'sctmg_match_history_v1';
   const HOST_ROOM_KEY = 'sctmg_live_host_v1';
   const VIEWER_DISPLAY_KEY = 'sctmg_viewer_large_v1';
   const VIEWER_FULLSCREEN_KEY = 'sctmg_viewer_fullscreen_v1';
+  const VIEWER_RECENT_KEY = 'sctmg_viewer_recent_attacks_v1';
   const VIEWER_CATCHUP_KEY = 'sctmg_viewer_catchup_v1';
   const PHASES = ['1. Movement', '2. Assault', '3. Combat', '4. Scoring & Cleanup'];
   const RES_LABELS = { Terran: 'Command Points (CP)', Zerg: 'Biomass (BM)', Protoss: 'Psionic Energy (PE)' };
@@ -392,6 +394,7 @@
       const match = JSON.parse(saved);
       if (match.tableRoomCode != null && match.tableRoomCode !== (syncSession?.roomCode || '')) return false;
       restoreMatch(match);
+      restoreClockSample();
       lastSavedMatch = saved;
       undoStack = [];
     } catch { /* Keep the current match when the saved copy cannot be read. */ }
@@ -431,7 +434,7 @@
       || !getNextSquads().some((row) => sameTableSquad(row, attacker))) {
       return { error: 'The active squad changed. Reopen the picker to see the current squads.' };
     }
-    if (clockTo !== passClockTarget(attacker)) return { error: 'The match clock changed. Reopen the picker before passing.' };
+    if (clockTo !== passClockTarget(attacker)) return { error: 'The match clock changed. Review the updated clock before passing.' };
     const actor = deployedAttackSquad(attacker);
     pushUndo();
     actor.activatedFor = activationPhase();
@@ -791,6 +794,7 @@
       const raw = readSavedScoreboard();
       if (raw) {
         restoreMatch(JSON.parse(raw));
+        restoreClockSample();
         lastSavedMatch = raw;
       }
     } catch { /* ignore */ }
@@ -800,9 +804,38 @@
     } catch { history = []; }
   }
 
+  function readClockSample() {
+    try { return JSON.parse(localStorage.getItem(CLOCK_SAMPLE_KEY) || 'null'); } catch { return null; }
+  }
+
+  function matchesClockSample(sample) {
+    return Boolean(state.clockRevision && sample?.revision === state.clockRevision && sample.room === (state.tableRoomCode || ''));
+  }
+
+  function restoreClockSample(sample = readClockSample()) {
+    if (!matchesClockSample(sample)) return;
+    for (const side of ['p1', 'p2']) {
+      const remaining = sample[side];
+      if (Number.isFinite(remaining) && remaining >= 0) state[side].clockSec = Math.min(state[side].clockSec, remaining);
+    }
+  }
+
+  function saveClockSample(replace = false) {
+    if (roomRole === 'viewer' || !state.clockRevision) return;
+    const sample = readClockSample();
+    if (!replace && !matchesClockSample(sample)) return;
+    restoreClockSample(sample);
+    try {
+      localStorage.setItem(CLOCK_SAMPLE_KEY, JSON.stringify({
+        revision: state.clockRevision, room: state.tableRoomCode || '', p1: state.p1.clockSec, p2: state.p2.clockSec,
+      }));
+    } catch { /* The running clock still works within this page. */ }
+  }
+
   function saveState(broadcast) {
     if (roomRole === 'viewer') return;
     state.tableRoomCode = syncSession?.roomCode || '';
+    saveClockSample(true);
     try {
       const saved = JSON.stringify(state);
       localStorage.setItem(STATE_KEY, saved);
@@ -864,6 +897,7 @@
       const key = state.activeClock === 'P1' ? 'p1' : 'p2';
       if (state[key].clockSec > 0) {
         state[key].clockSec--;
+        saveClockSample();
         const el = container && container.querySelector(`#sbClock${state.activeClock}`);
         if (el) el.textContent = formatClock(state[key].clockSec);
         if (voiceCues && [600, 300, 60].includes(state[key].clockSec)) {
@@ -953,6 +987,7 @@
 
   function disconnectRoom() {
     if (roomRole === 'viewer') rememberViewerFullscreen(false);
+    if (roomRole === 'viewer') rememberViewerRecent(false);
     stopViewerWakeLock();
     if (roomRole === 'viewer') clearViewerCatchup();
     syncSession?.disconnect();
@@ -985,6 +1020,7 @@
     if (viewer) {
       try { viewerLarge = localStorage.getItem(VIEWER_DISPLAY_KEY) === '1'; } catch { viewerLarge = false; }
       try { viewerExpanded = sessionStorage.getItem(VIEWER_FULLSCREEN_KEY) === code; } catch { viewerExpanded = false; }
+      try { viewerRecentOpen = sessionStorage.getItem(VIEWER_RECENT_KEY) === code; } catch { viewerRecentOpen = false; }
       container?.classList.toggle('sb-viewer-expanded', viewerExpanded);
     }
     const host = hosted || { code, hostId: root.SCTMG_TABLE_ROLL_LOG.newId(), revision: 0 };
@@ -1166,6 +1202,14 @@
         <span>${attack.undone ? 'Undone' : `${esc(attack.damage)} damage · ${esc(attack.kills)} lost${attack.previous ? ' · Corrected' : ''}`}</span>
       </li>`).join('')}</ul>
     </details>`;
+  }
+
+  function rememberViewerRecent(open) {
+    viewerRecentOpen = open;
+    try {
+      if (open && syncSession) sessionStorage.setItem(VIEWER_RECENT_KEY, syncSession.roomCode);
+      else sessionStorage.removeItem(VIEWER_RECENT_KEY);
+    } catch { /* The current view can still open its recent attacks. */ }
   }
 
   function largeViewerScore() {
@@ -1835,7 +1879,7 @@
     if (!container) return;
     if (roomRole === 'viewer') {
       const recent = container.querySelector('#sbViewerRecent');
-      if (recent) viewerRecentOpen = recent.open;
+      if (recent && recent.open !== viewerRecentOpen) rememberViewerRecent(recent.open);
       const expandedScroll = container.scrollTop;
       const timeline = container.querySelector('#sbViewerTimeline');
       const scrollTop = timeline?.scrollTop || 0;
@@ -1844,6 +1888,10 @@
       const anchorOffset = anchor && anchor.getBoundingClientRect().top - top;
       const focused = document.activeElement?.id;
       container.innerHTML = renderViewer();
+      const updatedRecent = container.querySelector('#sbViewerRecent');
+      updatedRecent?.addEventListener('toggle', () => {
+        if (updatedRecent.isConnected && updatedRecent.open !== viewerRecentOpen) rememberViewerRecent(updatedRecent.open);
+      });
       if (viewerIsExpanded()) container.scrollTop = expandedScroll;
       const updatedTimeline = container.querySelector('#sbViewerTimeline');
       if (updatedTimeline && scrollTop) {
