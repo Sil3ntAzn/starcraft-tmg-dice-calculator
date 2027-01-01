@@ -286,7 +286,9 @@
       form.requestSubmit();
       return;
     }
-    focusStart();
+    const nextField = !fields.attacker.value ? fields.attacker
+      : setup.mode === 'shooting' && !fields.distance.value ? fields.distance : fields.weapon;
+    focusDesktopControl(nextField);
   }
 
   function conditionText(row) {
@@ -301,8 +303,8 @@
     else status('The defender is no longer deployed. Close this panel and choose a squad in Live.');
   }
 
-  function finish(entry, correction) {
-    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry);
+  function finish(entry, correction, activateAt) {
+    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry, { activateAt });
     if (result.error) {
       status(result.error);
       return false;
@@ -319,10 +321,13 @@
 
   function showGuided(attack, target, attacker, setup, saved, correction) {
     status('');
+    const activateAt = !correction && score().attackActivationPhase(attacker);
     const focusStage = root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
       idPrefix: 'live-',
       setupLabel: 'Attack setup',
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
+      canActivate: Boolean(activateAt),
+      fastEntry: true,
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
       onExit: correction ? null : () => {
         refreshSetup(target, savedAttacks(target).find((row) => row.id === setup.id) || setup);
@@ -331,7 +336,7 @@
         if (correction) saveCorrection(correction, { dice });
         else saveAttack({ ...setup, dice });
       },
-      onApply: (roll, draft) => {
+      onApply: (roll, draft, activate) => {
         const { outcome, armorSaved, evadeSaved } = roll.result;
         const before = attack.defenderBefore;
         const snapshot = { attack, attacker, draft };
@@ -343,11 +348,11 @@
           nextState: { modelsAlive: outcome.modelsAlive, shielded: outcome.shielded,
             damageMarker: Math.max(0, outcome.damageMarker - (outcome.shielded ? 0 : outcome.remainingShield)) },
         }, correction?.entry.id || setup.id);
-        finish(entry, correction);
+        finish(entry, correction, activate ? activateAt : null);
       },
     }, saved);
     dialog.scrollTop = 0;
-    if (saved?.trail?.length > 1) {
+    if (saved?.trail?.length > 1 || root.matchMedia('(pointer: fine)').matches) {
       focusStage();
     } else {
       body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
@@ -401,11 +406,14 @@
           <p class="muted" data-manual-hint role="status"></p>
           <div class="inline-controls">
             <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
+            ${correction ? '' : '<button type="submit" class="btn" data-live-activate hidden>Apply and mark squad activated</button>'}
             ${correction ? '' : '<button type="button" class="btn" data-back-live-setup>Attack setup</button>'}
           </div>
         </div>
       </form>`;
     const form = body.querySelector('form');
+    const activate = form.querySelector('[data-live-activate]');
+    let activateAt = null;
     const read = (property = 'valueAsNumber') => ({
       weapon: form.elements.weapon.value.trim(),
       attackerKey: form.elements.attackerKey?.value || '',
@@ -425,7 +433,13 @@
       const condition = outcome.modelsAfter ? conditionText({ ...outcome.nextState, shieldMax: target.shieldMax }) : 'Squad destroyed';
       preview.textContent = `${outcome.totalIncomingDmg} damage · ${outcome.kills} lost · ${outcome.modelsAfter} models remain · Supply ${outcome.supplyBefore} → ${outcome.supplyAfter} · ${condition}`;
       body.querySelector('[data-manual-hint]').textContent = message;
-      form.querySelector('[type="submit"]').disabled = Boolean(message) || !form.checkValidity();
+      const apply = form.querySelector('[type="submit"]');
+      apply.disabled = Boolean(message) || !form.checkValidity();
+      if (activate) {
+        activateAt = score().attackActivationPhase(attackers.find((row) => squadKey(row) === counts.attackerKey));
+        activate.hidden = !activateAt;
+        activate.disabled = apply.disabled || !activateAt;
+      }
       const draft = read('value');
       if (correction) saveCorrection(correction, { manual: draft });
       else saveAttack({ ...setup, started: true, manual: {
@@ -459,7 +473,7 @@
         before: log().squadCondition(before), after: log().squadCondition(after, target.shieldMax),
         damage: outcome.totalIncomingDmg, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
         counts: `${counts.hits} hits · ${counts.bypass} bypass · ${counts.armorSaved} Armour · ${counts.evadeSaved} Evade`,
-        nextState: outcome.nextState }, correction?.entry.id || id), correction);
+        nextState: outcome.nextState }, correction?.entry.id || id), correction, event.submitter === activate ? activateAt : null);
     });
     body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
       refreshSetup(target, { ...setup, started: true, manual: { ...read('value'), open: false } });
@@ -534,15 +548,26 @@
         ${options(attackers, initialAttacker && squadKey(initialAttacker))}</select></label>
       <label>Defending squad <select name="defender" required><option value="">Choose a target</option>
         ${options(defenders, initialDefender && squadKey(initialDefender))}</select></label>
+      <fieldset class="live-recent-targets" hidden>
+        <legend>Recent targets</legend>
+        <div class="inline-controls" data-recent-targets></div>
+      </fieldset>
       <p class="muted" data-existing-attack role="status" hidden></p>
       <button type="submit" class="btn btn-primary">Choose weapon</button>
     </form>`;
     const form = body.querySelector('form');
     const hint = form.querySelector('[data-existing-attack]');
+    const recent = form.querySelector('[data-recent-targets]');
     const next = form.querySelector('button[type="submit"]');
     const selectedTarget = () => defenders.find((row) => squadKey(row) === form.elements.defender.value);
     const selectedAttacker = () => attackers.find((row) => squadKey(row) === form.elements.attacker.value);
     const matchingDraft = (drafts, attacker) => attacker && drafts.find((draft) => draftAttacker(draft, [attacker]));
+    function updateRecentTargets() {
+      const targets = score().recentAttackTargets(selectedAttacker(), defenders);
+      recent.parentElement.hidden = !targets.length;
+      recent.innerHTML = targets.map((target) =>
+        `<button type="button" class="btn" data-recent-target="${escape(squadKey(target))}">${escape(target.label)}</button>`).join('');
+    }
     function update() {
       const target = selectedTarget();
       const attacker = selectedAttacker();
@@ -556,10 +581,17 @@
       next.textContent = draft ? 'Resume saved attack' : 'Choose weapon';
       next.disabled = !target || !attacker;
     }
-    form.addEventListener('input', () => {
+    form.addEventListener('input', (event) => {
       const selection = { roomCode, side, attacker: squadRef(selectedAttacker()), defender: squadRef(selectedTarget()) };
       log().save({ liveAttackPickers: [selection, ...attackPickers().filter((row) => !samePicker(row))].slice(0, 8) });
       update();
+      if (event.target === form.elements.attacker) updateRecentTargets();
+    });
+    recent.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-recent-target]');
+      if (!button) return;
+      form.elements.defender.value = button.dataset.recentTarget;
+      form.requestSubmit();
     });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -577,6 +609,7 @@
       if (remaining.length !== pickers.length) log().save({ liveAttackPickers: remaining });
     });
     update();
+    updateRecentTargets();
     const { attacker, defender } = form.elements;
     focusDesktopControl(!attacker.value ? attacker : !defender.value ? defender : next);
   }

@@ -279,6 +279,7 @@
             <div class="guided-actions">
               <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnNextGuided">Next</button>
               <button type="submit" class="btn btn-primary btn-sm guided-primary" id="btnApplyGuided" hidden disabled>${callbacks.applyLabel || 'Apply result'}</button>
+              ${callbacks.canActivate ? '<button type="submit" class="btn btn-sm" id="btnApplyAndActivate" hidden disabled>Apply and mark squad activated</button>' : ''}
               <button type="button" class="btn btn-sm" id="btnBackGuided" hidden>Previous step</button>
               <button type="button" class="btn btn-sm" id="btnEditGuided" hidden>Edit rolls</button>
               <button type="button" class="btn btn-primary btn-sm guided-primary" id="btnCarryGuided" hidden>Continue in Roll Helper</button>
@@ -303,6 +304,7 @@
     const next = get('btnNextGuided');
     const back = get('btnBackGuided');
     const apply = get('btnApplyGuided');
+    const applyAndActivate = get('btnApplyAndActivate');
     const edit = get('btnEditGuided');
     const carry = get('btnCarryGuided');
     const trail = saved?.trail?.length ? [...saved.trail] : ['attack'];
@@ -372,6 +374,10 @@
       back.hidden = trail.length === 1 || Boolean(applied);
       apply.hidden = stage !== 'result' || Boolean(applied);
       apply.disabled = apply.hidden || !ready;
+      if (applyAndActivate) {
+        applyAndActivate.hidden = apply.hidden;
+        applyAndActivate.disabled = apply.disabled;
+      }
       edit.hidden = !applied;
       carry.hidden = !applied;
       if (stage === 'result' && ready) {
@@ -380,21 +386,25 @@
         get('guidedResultHeading').textContent = applied ? 'Applied result' : 'Result preview';
         const casualties = `${outcome.kills} ${outcome.kills === 1 ? 'model lost' : 'models lost'}`;
         const supply = outcome.supplyLost ? ` · ${outcome.supplyLost} Supply lost` : '';
+        const skipped = [!result.armorPool && 'Armour', !result.evadePool && 'Evade'].filter(Boolean);
         resultEl.innerHTML = `${callbacks.originalResult ? `<p class="muted">${esc(callbacks.originalResult)}</p>` : ''}
           <p>${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
           <p>${outcome.damageDealt} damage dealt · ${casualties} · ${outcome.modelsAlive}/${defenderBefore.modelsAlive} remain${supply}.</p>
-          ${condition ? `<p>${esc(condition)}</p>` : ''}`;
+          ${condition ? `<p>${esc(condition)}</p>` : ''}
+          ${callbacks.fastEntry && skipped.length ? `<p class="muted">Skipped ${skipped.join(' and ')} · no dice to roll</p>` : ''}`;
       }
     }
 
     function focusStage() {
-      const heading = form.querySelector(`[data-roll-stage="${trail.at(-1)}"] [tabindex="-1"]`);
-      heading.focus({ preventScroll: true });
-      const rect = heading.getBoundingClientRect();
+      const panel = form.querySelector(`[data-roll-stage="${trail.at(-1)}"]`);
+      const input = callbacks.fastEntry && root.matchMedia('(pointer: fine)').matches && panel.querySelector('input');
+      const focus = input || panel.querySelector('[tabindex="-1"]');
+      focus.focus({ preventScroll: true });
+      const rect = focus.getBoundingClientRect();
       const viewport = root.visualViewport;
       const top = viewport?.offsetTop || 0;
       const height = viewport?.height || root.innerHeight;
-      if (rect.top < top || rect.bottom > top + height * 0.65) heading.scrollIntoView({ block: 'start' });
+      if (rect.top < top || rect.bottom > top + height * 0.65) focus.scrollIntoView({ block: 'start' });
     }
 
     function showStage() {
@@ -407,11 +417,14 @@
       update();
       callbacks.onDraft?.(snapshot());
     });
-    hits.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && getRollState().needsSurge) {
-        event.preventDefault();
-        surge.focus();
-      }
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing || ![hits, surge, armour, evade].includes(event.target)) return;
+      const roll = getRollState();
+      if (event.target === hits && roll.needsSurge && (!callbacks.fastEntry || !roll.surgeReady)) {
+        if (!callbacks.fastEntry || roll.hitsReady) surge.focus();
+      } else if (callbacks.fastEntry && !next.disabled && !next.hidden) form.requestSubmit(next);
+      else if (!callbacks.fastEntry) return;
+      event.preventDefault();
     });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -443,7 +456,7 @@
         if (!roll.ready) { evade.focus(); return; }
         trail.push('result');
       } else if (roll.ready) {
-        appliedId = callbacks.onApply?.(roll, snapshot()) || null;
+        appliedId = callbacks.onApply?.(roll, snapshot(), event.submitter === applyAndActivate && Boolean(applyAndActivate)) || null;
         if (callbacks.onApply && !appliedId) return;
         applied = roll.result.outcome;
       }

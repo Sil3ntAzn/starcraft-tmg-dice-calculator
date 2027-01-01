@@ -28,6 +28,8 @@
   let watchBackup = null;
   let viewerReady = false;
   let viewerLarge = false;
+  let viewerExpanded = false;
+  let viewerDetails = false;
   let clockTimer = null;
   let undoStack = [];
   let history = [];
@@ -75,6 +77,8 @@
     lastTableRollId: null,
     pinnedAttackId: null,
     latestAttack: null,
+    undoneAttack: null,
+    activeSquad: null,
   };
   let gameNightMode = false;
   let voiceCues = false;
@@ -333,6 +337,17 @@
     };
   }
 
+  function recentAttackTargets(attacker, defenders) {
+    const recent = new Set();
+    for (const { entry } of state.tableRollReceipts.slice().reverse()) {
+      if (!sameTableSquad(entry?.liveAttack?.attacker || entry?.liveAttacker, attacker)) continue;
+      const target = defenders.find((row) => sameTableSquad(row, entry.live));
+      if (target) recent.add(target);
+      if (recent.size === 2) break;
+    }
+    return [...recent];
+  }
+
   function readSavedScoreboard() {
     try { return localStorage.getItem(STATE_KEY); } catch { return null; }
   }
@@ -350,7 +365,13 @@
     return true;
   }
 
-  function applyTableRoll(entry) {
+  function attackActivationPhase(attacker) {
+    const phase = activationPhase();
+    const unit = deployedAttackSquad(attacker);
+    return unit && unit.activatedFor !== phase ? phase : null;
+  }
+
+  function applyTableRoll(entry, { activateAt } = {}) {
     const expected = entry.live;
     if (roomRole === 'viewer') return { error: 'This is a read-only view. Ask the scorekeeper to record the roll.' };
     if (!loadLatestTableState()) return { error: 'The Live room changed. Reopen the intended room in Live.' };
@@ -364,17 +385,40 @@
       || (attacker && !sameCombatCondition(findTableTarget(attacker).target, attacker))) {
       return { error: 'A squad’s attack conditions changed. Return to Attack setup and review both squads.' };
     }
+    if (activateAt && (activateAt !== activationPhase() || !attacker || attacker.playerKey === expected.playerKey)) {
+      return { error: 'The activation phase changed. Review the squad or apply the result on its own.' };
+    }
     const previousRollId = state.lastTableRollId;
     pushUndo(entry.id);
+    let activation;
+    if (activateAt && attackActivationPhase(attacker)) {
+      const { unit: actor } = findTableTarget(attacker);
+      activation = { previous: actor.activatedFor || null, phase: activateAt };
+      actor.activatedFor = activateAt;
+      actor.tableActivationRollId = entry.id;
+    }
     setTableCondition(unit, target, entry.nextState, (unit.tableRevision || 0) + 1);
     recalcSupplyFromRoster(expected.playerKey);
     const after = tableTarget(expected.playerKey, unit);
-    state.tableRollReceipts = [...receipts, { id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry }].slice(-100);
+    state.tableRollReceipts = [...receipts, {
+      id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry, activation,
+    }].slice(-100);
     state.pinnedAttackId = entry.id;
+    state.undoneAttack = null;
     logTimeline(tableRollText(entry, target), entry.id);
     saveState(true);
     render();
     return { target: after };
+  }
+
+  function undoAttackActivation(receipt, entry) {
+    if (!receipt.activation) return;
+    const attacker = entry.liveAttack?.attacker || entry.liveAttacker;
+    if (!attacker) return;
+    const { unit, target } = findTableTarget(attacker);
+    if (!sameRosterInstance(target, attacker) || unit.tableActivationRollId !== entry.id) return;
+    if (unit.activatedFor === receipt.activation.phase) unit.activatedFor = receipt.activation.previous;
+    delete unit.tableActivationRollId;
   }
 
   function undoTableRoll(entry) {
@@ -387,6 +431,8 @@
     const stale = { error: 'Live changed after this roll. Review the squad and use Undo in Live to step back.' };
     if (!receipt && recordedTargetStamp(target, expected) === targetStamp(expected)) return {};
     if (state.lastTableRollId !== entry.id || !receipt || recordedTargetStamp(target, expected) !== receipt.after) return stale;
+    undoAttackActivation(receipt, receipt.entry || entry);
+    state.undoneAttack = publicAttack(receipt.entry ? receipt : { entry });
     unit.modelsAlive = expected.modelsAlive;
     unit.status = expected.status;
     unit.tableDamageMarker = expected.damageMarker;
@@ -448,6 +494,7 @@
     const player = state[target.playerKey];
     player.supplyOnBoard = Math.max(0, player.supplyOnBoard + unitCurrentSupply(unit) - supplyBefore);
     if (replacement) {
+      state.undoneAttack = null;
       receipt.previousResult = { damage: entry.damage, kills: entry.kills };
       receipt.entry = { ...replacement, at: entry.at };
       receipt.after = recordedTargetStamp(tableTarget(target.playerKey, unit), entry.live);
@@ -457,6 +504,8 @@
       const event = state.timeline.find((row) => row.rollId === id);
       if (event) event.text = tableRollText(replacement, target) + ' · Corrected';
     } else {
+      undoAttackActivation(receipt, entry);
+      state.undoneAttack = publicAttack({ entry });
       state.tableRollReceipts = state.tableRollReceipts.filter((row) => row.id !== id);
       if (state.pinnedAttackId === id) state.pinnedAttackId = null;
       state.timeline = state.timeline.filter((row) => row.rollId !== id);
@@ -475,8 +524,12 @@
   }
 
   function attackActivationTarget(receipt) {
-    const attacker = receipt?.entry?.liveAttack?.attacker || receipt?.entry?.liveAttacker;
-    if (!attacker || receipt.phase !== activationPhase()) return null;
+    if (receipt?.phase !== activationPhase()) return null;
+    return deployedAttackSquad(receipt.entry?.liveAttack?.attacker || receipt.entry?.liveAttacker);
+  }
+
+  function deployedAttackSquad(attacker) {
+    if (!attacker) return null;
     const { unit, target } = findTableTarget(attacker);
     return unit?.status === 'deployed' && sameRosterInstance(target, attacker) ? unit : null;
   }
@@ -484,6 +537,7 @@
   function setActivation(unit, activated) {
     pushUndo();
     unit.activatedFor = activated ? activationPhase() : null;
+    delete unit.tableActivationRollId;
     saveState(true);
     render();
   }
@@ -599,6 +653,8 @@
       tableRollReceipts: Array.isArray(parsed.tableRollReceipts) ? parsed.tableRollReceipts : [],
       pinnedAttackId: parsed.pinnedAttackId || null,
       latestAttack: parsed.latestAttack || null,
+      undoneAttack: parsed.undoneAttack || null,
+      activeSquad: parsed.activeSquad || null,
     };
   }
 
@@ -737,6 +793,8 @@
       missionName: state.missionName, deploymentName: state.deploymentName, startingSupply: state.startingSupply,
       extraSupplyPerRound: state.extraSupplyPerRound, markers: state.markers, timeline: state.timeline.slice(0, 14),
       latestAttack: publicAttack(attackReceipt()),
+      undoneAttack: state.undoneAttack,
+      activeSquad: publicActiveSquad(),
       p1: publicPlayer(state.p1), p2: publicPlayer(state.p2), p3: publicPlayer(state.p3), p4: publicPlayer(state.p4),
     };
   }
@@ -766,6 +824,8 @@
     }
     roomRole = 'local';
     viewerReady = false;
+    viewerExpanded = viewerDetails = false;
+    container?.classList.remove('sb-viewer-expanded');
     try { sessionStorage.removeItem(HOST_ROOM_KEY); } catch { /* Browser storage may be unavailable. */ }
   }
 
@@ -831,6 +891,17 @@
     return `${state.round}:${state.phaseIdx}`;
   }
 
+  function publicActiveSquad() {
+    const side = (state.activeSide || state.firstPlayer).toLowerCase();
+    const receipt = state.tableRollReceipts.findLast((row) => {
+      const attacker = row.entry?.liveAttack?.attacker || row.entry?.liveAttacker;
+      return attacker?.playerKey === side && attackActivationTarget(row);
+    });
+    const attacker = receipt?.entry.liveAttack?.attacker || receipt?.entry.liveAttacker;
+    const unit = attackActivationTarget(receipt);
+    return unit ? { name: attacker.name, position: attacker.position, activated: unit.activatedFor === activationPhase() } : null;
+  }
+
   function matchNow(readOnly = false) {
     const activeKey = (state.activeSide || state.firstPlayer).toLowerCase();
     const deployed = (state[activeKey].rosterUnits || []).filter((row) => row.status === 'deployed');
@@ -858,7 +929,7 @@
     </section>`;
   }
 
-  function latestAttackCard(attack, receipt) {
+  function latestAttackCard(attack, receipt, notice = '') {
     if (!attack) return '';
     const previous = attack.previous;
     const correction = previous ? [
@@ -873,6 +944,7 @@
         <div>${esc(attack.damage)} damage · ${esc(attack.kills)} ${attack.kills === 1 ? 'model' : 'models'} lost
           ${receipt ? ` · Supply ${esc(receipt.entry.supplyBefore)} → ${esc(receipt.entry.supplyAfter)}` : ''}</div>
         ${previous ? `<div class="sb-attack-correction">Corrected${correction ? ` · ${esc(correction)}` : ''}</div>` : ''}
+        ${notice}
       </div>
       ${receipt ? `<div class="inline-controls sb-latest-attack-actions" aria-label="Latest attack actions">
         <button type="button" class="btn btn-sm" id="btnSbCorrectLatest" data-sb-correct="${esc(receipt.id)}" data-sb-quick-correct>Correct roll</button>
@@ -883,11 +955,28 @@
     </section>`;
   }
 
+  function viewerAttack() {
+    const undone = state.undoneAttack;
+    const detail = undone ? `${esc(undone.weapon)} → ${esc(undone.defender)}` : '';
+    if (state.latestAttack) {
+      return latestAttackCard(state.latestAttack, null, undone
+        ? `<div class="sb-attack-correction">Attack undone · ${detail}</div>` : '');
+    }
+    return undone ? `<section class="card sb-latest-attack" aria-label="Attack undone">
+      <div class="sb-latest-attack-result">
+        <h3>Attack undone</h3>
+        <div>${detail}</div>
+      </div>
+    </section>` : '';
+  }
+
   function largeViewerScore() {
     const side = (key) => `<div class="sb-large-team">
       <strong>${esc(state[key].name)}</strong>
       <span id="sbClock${key.toUpperCase()}">${formatClock(state[key].clockSec)}</span>
     </div>`;
+    const squad = state.activeSquad;
+    const active = (state.activeSide || state.firstPlayer).toLowerCase();
     return `<section class="card sb-large-score" id="sbMatchNow" aria-label="Match at a glance" tabindex="-1">
       <div class="sb-large-score-meta">
         <strong>Round ${esc(state.round)}/${esc(state.maxRounds)} · ${esc((PHASES[state.phaseIdx] || PHASES[0]).slice(3))}</strong>
@@ -898,36 +987,65 @@
         <strong class="sb-large-score-value" aria-label="Victory points ${esc(state.p1.vp)} to ${esc(state.p2.vp)}">${esc(state.p1.vp)}–${esc(state.p2.vp)}</strong>
         ${side('p2')}
       </div>
+      <div class="sb-viewer-active">Active side <strong>${active.toUpperCase()}</strong>
+        ${squad ? ` · ${squad.activated ? 'Last activated' : 'Attacking squad'} <strong>${esc(squad.name)}${squad.position ? ` · squad ${esc(squad.position)}` : ''}</strong>` : ''}
+      </div>
     </section>`;
   }
 
+  function viewerIsExpanded() {
+    return viewerExpanded || document.fullscreenElement === container;
+  }
+
+  async function toggleViewerFullscreen() {
+    if (document.fullscreenElement === container) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (!viewerExpanded && document.fullscreenEnabled && container.requestFullscreen) {
+      try {
+        await container.requestFullscreen();
+        return;
+      } catch { /* Use the expanded view when browser fullscreen is unavailable. */ }
+    }
+    if (roomRole !== 'viewer') return;
+    viewerExpanded = !viewerExpanded;
+    viewerDetails = false;
+    container.classList.toggle('sb-viewer-expanded', viewerExpanded);
+    render();
+  }
+
   function renderViewer() {
+    const expanded = viewerIsExpanded();
+    const large = viewerLarge || expanded;
     return `
-      <div class="card">
+      <div class="card sb-viewer-toolbar">
         <div class="card-head">
           <h2 class="card-title">Read-only Live match · ${esc(syncSession?.roomCode)}</h2>
           <div class="inline-controls">
-            <button type="button" class="btn btn-sm ${viewerLarge ? 'btn-primary' : ''}" id="btnSbLargeViewer" aria-pressed="${viewerLarge}">Large text</button>
-            <button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>
+            ${expanded ? `<button type="button" class="btn btn-sm" id="btnSbViewerDetails" aria-expanded="${viewerDetails}" aria-controls="sbViewerDetails">${viewerDetails ? 'Hide timeline' : 'Show timeline'}</button>`
+              : `<button type="button" class="btn btn-sm ${viewerLarge ? 'btn-primary' : ''}" id="btnSbLargeViewer" aria-pressed="${viewerLarge}">Large text</button>`}
+            ${viewerReady ? `<button type="button" class="btn btn-sm" id="btnSbFullscreen">${expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>` : ''}
+            ${expanded ? '' : '<button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>'}
           </div>
         </div>
         ${viewerReady ? '' : `<p class="card-body" data-sb-sync-status role="status">${esc(roomFeedback())}</p>`}
       </div>
       ${viewerReady ? `
-        <div class="sb-spectator${viewerLarge ? ' sb-spectator-large' : ''}">
+        <div class="sb-spectator${large ? ' sb-spectator-large' : ''}">
         <div class="sb-viewer-overview">
-          ${viewerLarge ? largeViewerScore() : matchNow(true)}
-          ${latestAttackCard(state.latestAttack)}
+          ${large ? largeViewerScore() : matchNow(true)}
+          ${viewerAttack()}
         </div>
-        <div class="sb-viewer-layout">
+        <div class="sb-viewer-layout" id="sbViewerDetails" ${expanded && !viewerDetails ? 'hidden' : ''}>
           <div class="sb-viewer-summary">
             <div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
               const player = state[key];
               return `<section class="card">
                 <div class="card-head"><h3 class="card-title">${key.toUpperCase()} · ${esc(player.name)}</h3></div>
                 <div class="card-body">
-                  <p class="sb-viewer-score">${viewerLarge ? '' : `<strong>${esc(player.vp)} VP</strong>`} <span>Supply ${getTeamSupply(state, key)}</span>
-                    ${viewerLarge ? '' : `<span class="sb-viewer-clock" id="sbClock${key.toUpperCase()}">${formatClock(player.clockSec)}</span>`}</p>
+                  <p class="sb-viewer-score">${large ? '' : `<strong>${esc(player.vp)} VP</strong>`} <span>Supply ${getTeamSupply(state, key)}</span>
+                    ${large ? '' : `<span class="sb-viewer-clock" id="sbClock${key.toUpperCase()}">${formatClock(player.clockSec)}</span>`}</p>
                   <ul class="sb-viewer-squads">${player.rosterUnits.filter((row) => row.status === 'deployed').map((row) =>
                     `<li>${esc(row.name)} · ${row.modelsAlive}/${row.modelsMax}${row.activatedFor === activationPhase() ? ' · Activated' : ''}</li>`).join('')}</ul>
                 </div>
@@ -1453,7 +1571,7 @@
         const row = anchor && Array.from(updatedTimeline.children).find((item) => item.dataset.event === anchor.dataset.event);
         updatedTimeline.scrollTop = row ? row.getBoundingClientRect().top - updatedTimeline.getBoundingClientRect().top - anchorOffset : scrollTop;
       }
-      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbViewerLatest', 'sbViewerTimeline'].includes(focused)) {
+      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'sbViewerTimeline'].includes(focused)) {
         container.querySelector(`#${focused}`)?.focus({ preventScroll: true });
       }
       container.querySelector('#btnSbLargeViewer')?.addEventListener('click', () => {
@@ -1461,6 +1579,11 @@
         try { localStorage.setItem(VIEWER_DISPLAY_KEY, viewerLarge ? '1' : '0'); } catch { /* The current view still works. */ }
         render();
         if (viewerLarge) container.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+      container.querySelector('#btnSbFullscreen')?.addEventListener('click', toggleViewerFullscreen);
+      container.querySelector('#btnSbViewerDetails')?.addEventListener('click', () => {
+        viewerDetails = !viewerDetails;
+        render();
       });
       container.querySelector('#btnSbViewerLatest')?.addEventListener('click', () => {
         updatedTimeline.scrollTop = 0;
@@ -1854,7 +1977,9 @@
         const { state: previous, rollId, restoredRoll } = undoStack.pop();
         const prev = JSON.parse(previous);
         if (prev && typeof prev === 'object') {
+          const undoneAttack = rollId && publicAttack(state.tableRollReceipts.find((row) => row.id === rollId));
           state = prev;
+          if (undoneAttack) state.undoneAttack = undoneAttack;
           saveState(true);
           if (rollId) {
             const log = root.SCTMG_TABLE_ROLL_LOG;
@@ -1869,6 +1994,7 @@
     });
     on('btnSbReset', () => {
       pushUndo();
+      state.undoneAttack = null;
       state.round = 1;
       state.phaseIdx = 0;
       state.activeSide = state.firstPlayer;
@@ -2004,6 +2130,18 @@
 
   function init(el, cbs) {
     container = el;
+    document.addEventListener('fullscreenchange', () => {
+      if (roomRole !== 'viewer') return;
+      viewerDetails = false;
+      render();
+      container.querySelector('#btnSbFullscreen')?.focus({ preventScroll: true });
+    });
+    container.addEventListener('keydown', (event) => {
+      if (viewerExpanded && event.key === 'Escape') {
+        toggleViewerFullscreen();
+        container.querySelector('#btnSbFullscreen')?.focus({ preventScroll: true });
+      }
+    });
     callbacks = cbs || {};
     loadStorage();
     startClockLoop();
@@ -2101,5 +2239,5 @@
     return { ...state, roomCode: syncSession ? syncSession.roomCode : '' };
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, refreshAttackActions };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, recentAttackTargets, attackActivationPhase, refreshAttackActions };
 }));

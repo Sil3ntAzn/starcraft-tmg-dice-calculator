@@ -141,6 +141,8 @@
 .live-attack-setup, .live-manual-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
 .live-attack-setup label:not(.chk-inline), .live-manual label { display: grid; gap: 4px; }
 .live-attack-setup > p { grid-column: 1 / -1; margin: 0; }
+.live-recent-targets { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.live-recent-targets button { max-width: 100%; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .live-repeat-setup { grid-column: 1 / -1; justify-self: start; white-space: normal; text-align: start; }
 .live-attack-dialog [data-resume-attack] { white-space: normal; text-align: start; }
 .live-dice-stepper { display: flex; gap: 5px; }
@@ -196,6 +198,20 @@
 .sb-large-team:last-child { text-align: end; }
 .sb-large-team span { font-size: clamp(17px, 2.4vw, 32px); }
 .sb-large-score-value { font-size: clamp(30px, 5vw, 72px); line-height: 1; color: var(--primary); white-space: nowrap; }
+.sb-viewer-active { margin-block-start: 8px; font-size: clamp(14px, 1.6vw, 22px); overflow-wrap: anywhere; }
+#sbViewerDetails[hidden] { display: none; }
+#scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) {
+  background: var(--bg);
+  color: var(--text);
+  overflow: auto;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+#scoreboardRoot.sb-viewer-expanded { position: fixed; inset: 0; z-index: 1000; }
+body:has(.sb-viewer-expanded) { overflow: hidden; }
+body:has(.sb-viewer-expanded) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
+#scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-large-score-value { font-size: clamp(42px, 8vw, 106px); }
+#scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-viewer-overview { margin-block-start: 8px; }
 .sb-spectator-large .sb-latest-attack { font-size: clamp(16px, 2.4vw, 28px); }
 html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
 @media (min-width: 700px) {
@@ -212,8 +228,11 @@ html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-
 @media (max-width: 680px) {
   .sb-now-status { flex-basis: 100%; }
   .sb-sync-note { flex-basis: 100%; }
-  #btnSbLeaveViewer { min-height: 44px; }
+  :is(#btnSbLeaveViewer, #btnSbFullscreen, #btnSbViewerDetails) { min-height: 44px; }
   .sb-now-links { margin-inline-start: 0; }
+}
+@media (any-pointer: coarse) {
+  :is(#btnSbFullscreen, #btnSbViewerDetails) { min-height: 44px; }
 }
 @media (max-width: 520px) {
   .live-attack-setup, .live-manual-counts { grid-template-columns: minmax(0, 1fr); }
@@ -345,6 +364,9 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   .live-attack-dialog .guided-attack-counts > * { flex: 1 1 210px; }
   .live-attack-dialog .guided-actions .guided-primary { width: auto; }
   .sb-players-grid.sb-viewer-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sb-viewer-toolbar .card-head { padding-block: 5px; }
+  .sb-large-score { padding-block: 7px; }
+  .sb-large-score-line, .sb-viewer-active { margin-block-start: 5px; }
   .manual-roll-result { scroll-margin-block-start: 52px; }
   #rrLiveOutcome .physical-roll-kpis {
     grid-template-columns: none;

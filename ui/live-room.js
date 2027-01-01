@@ -51,9 +51,10 @@
     function statusText() {
       if (viewer) {
         if (!revision) return isOffline() ? 'Offline · waiting for the scorekeeper' : 'Waiting for the scorekeeper';
-        if (isOffline()) return `Offline · showing saved update ${revision}`;
-        if (!viewerIsCurrent()) return `Waiting for the scorekeeper · showing saved update ${revision}`;
-        return `Received update ${revision} at ` + new Date(lastReceived).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const time = lastReceived ? ' at ' + new Date(lastReceived).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+        if (isOffline()) return `Offline · showing saved update ${revision}${time}`;
+        if (!viewerIsCurrent()) return `Waiting for the scorekeeper · showing saved update ${revision}${time}`;
+        return `Received update ${revision}${time}`;
       }
       if (confirmed !== revision || !lastReceived) return `Update ${revision} pending viewer confirmation${confirmed ? ` · Last confirmed: ${confirmed}` : ''}`;
       if (Date.now() - lastReceived > 15000) return `Update ${confirmed} confirmed · waiting for viewer`;
