@@ -88,13 +88,17 @@
         host = msg.host;
         const sampledAt = Number.isFinite(msg.sampledAt) ? msg.sampledAt : 0;
         if (msg.revision < revision || (msg.revision === revision && sampledAt < lastSample)) return;
+        if (msg.revision === revision && sampledAt === lastSample) {
+          transport.publish({ kind: 'sb_received', host, revision });
+          return;
+        }
+        const missed = revision > 0 && (!viewerIsCurrent() || msg.revision > revision + 1);
         lastReceived = Date.now();
         fresh = true;
         if (msg.revision > revision) {
-          const missed = revision > 0 && msg.revision > revision + 1;
           revision = msg.revision;
           lastSample = sampledAt;
-          onSnapshot(msg.state, missed);
+          onSnapshot(msg.state, missed, host);
           cacheSnapshot(code, msg, lastReceived);
         } else if (sampledAt > lastSample) {
           lastSample = sampledAt;

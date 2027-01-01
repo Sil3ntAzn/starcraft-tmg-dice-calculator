@@ -126,7 +126,7 @@
     focusStart(root.matchMedia('(pointer: fine)').matches ? element : undefined);
   }
 
-  function revealGuidedStep() {
+  function revealGuidedStep(requestedControl) {
     if (!dialog.open) return;
     const step = body.querySelector('[data-roll-stage]:not([hidden])');
     if (!step) return;
@@ -138,7 +138,7 @@
     const firstControl = actionOffset > stepOffset ? step.querySelector('.guided-count') : null;
     const firstOffset = firstControl ? firstControl.getBoundingClientRect().top - visibleTop : stepOffset;
     let offset = firstOffset < 0 ? firstOffset : Math.max(0, Math.min(firstOffset, actionOffset));
-    const input = step.querySelector('input:focus');
+    const input = requestedControl || step.querySelector('input:focus');
     if (input) {
       const { top, bottom } = input.getBoundingClientRect();
       offset = Math.max(bottom - visibleBottom, Math.min(offset, top - visibleTop));
@@ -214,7 +214,10 @@
       && (setup.poolKey ? setup.poolKey === poolKey(attacker) : setup.key === attackKey(attacker)));
 
     function update(event) {
-      if (event?.target === fields.weapon) selected = fields.weapon.value;
+      if (event?.target === fields.weapon) {
+        selected = fields.weapon.value;
+        if (selected) setup.repeatWeapon = null;
+      }
       const attacker = attackers.find((row) => squadKey(row) === fields.attacker.value);
       const ranged = fields.mode.value === 'shooting';
       const siege = ranged && ['siege_tank', 'infested_siege_tank'].includes(attacker?.unitId);
@@ -233,9 +236,12 @@
       const validDistance = !ranged || (fields.distance.value !== '' && fields.distance.validity.valid);
       const options = attacker && validDistance ? prepareAttack(attacker, target, setup) : { attacks: [] };
       const attacks = options.attacks;
-      attack = attacks.find((item) => item.ctx.weapon.name === selected) || attacks[0];
+      const requested = attacks.find((item) => item.ctx.weapon.name === selected);
+      const chooseReplacement = Boolean(setup.repeatWeapon && !requested && attacks.length);
+      attack = chooseReplacement ? undefined : requested || attacks[0];
       fields.weapon.innerHTML = attacks.length
-        ? attacks.map(({ ctx }) => `<option>${escape(ctx.weapon.name)}</option>`).join('')
+        ? (chooseReplacement ? '<option value="">Choose another weapon</option>' : '')
+          + attacks.map(({ ctx }) => `<option>${escape(ctx.weapon.name)}</option>`).join('')
         : '<option value="">No weapon available</option>';
       if (attack) fields.weapon.value = selected = attack.ctx.weapon.name;
       setup.weapon = selected;
@@ -247,13 +253,11 @@
       const description = attack
         ? (template && fields.templateHits.value === '' ? 'Enter the number of models under the template to set the pool.'
           : root.SCTMG_ATTACK_WORKFLOW.describePool(attack.ctx).slice(0, 2).join(' · ')) + (ranged ? ' · Check line of sight at the table.' : '')
-        : options.message || (attacker ? 'Enter the measured distance to check available weapons.' : 'Select the attacking squad.');
+        : chooseReplacement ? `${setup.repeatWeapon} is unavailable with this setup. Choose another weapon to continue.`
+          : options.message || (attacker ? 'Enter the measured distance to check available weapons.' : 'Select the attacking squad.');
       const draftHint = attack && setup.dice?.fields?.some((value) => value !== '' && value != null) && !resume
         ? ' The attack setup changed. Check the new pool before entering dice.' : '';
-      const repeatHint = !setup.repeatWeapon ? ''
-        : attack && attack.ctx.weapon.name !== setup.repeatWeapon
-          ? ` ${setup.repeatWeapon} is unavailable with this setup. Check the selected weapon.`
-          : ranged ? ' Confirm the measured distance and cover before entering dice.' : '';
+      const repeatHint = setup.repeatWeapon && ranged && attack ? ' Confirm the measured distance and cover before entering dice.' : '';
       body.querySelector('[data-weapon-preview]').textContent = description + draftHint + repeatHint;
       const begin = form.querySelector('[type="submit"]');
       begin.disabled = !attack;
@@ -264,13 +268,11 @@
       if (!recent) return;
       const weapon = recent.weapon;
       selected = weapon;
+      setup.repeatWeapon = weapon;
       setup.started = true;
       fields.distance.value = recent.distance;
       fields.cover.checked = recent.cover;
       update();
-      if (attack && attack.ctx.weapon.name !== weapon) {
-        body.querySelector('[data-weapon-preview]').append(' The last weapon is unavailable against this target. Check the selected weapon.');
-      }
     });
     form.addEventListener('input', update);
     form.addEventListener('submit', (event) => {
@@ -585,6 +587,7 @@
     const selectedTarget = () => defenders.find((row) => squadKey(row) === form.elements.defender.value);
     const selectedAttacker = () => attackers.find((row) => squadKey(row) === form.elements.attacker.value);
     const matchingDraft = (drafts, attacker) => attacker && drafts.find((draft) => draftAttacker(draft, [attacker]));
+    let repeatId;
     function updateRecentTargets() {
       const attacker = selectedAttacker();
       const targets = score().recentAttackTargets(attacker, defenders);
@@ -593,17 +596,18 @@
         `<button type="button" class="btn" data-recent-target="${escape(squadKey(target))}">${escape(target.label)}</button>`).join('');
       const last = attacker && score().recentAttackSetup(attacker);
       const target = last && defenders.find((row) => score().sameTableSquad(row, last.target));
+      repeatId = last?.id;
       repeat.hidden = !target || Boolean(matchingDraft(savedAttacks(target), attacker));
       repeat.textContent = target ? `Repeat last matchup · ${target.label} · ${last.weapon}` : '';
     }
-    function refreshSquadChoices(current, attacker, target) {
+    function refreshSquadChoices(current, attacker, target, message = 'A squad is no longer deployed. Choose from the updated squads.') {
       attackers = current.filter((row) => row.playerKey === side);
       defenders = current.filter((row) => row.playerKey !== side);
       form.elements.attacker.innerHTML = '<option value="">Choose a squad</option>' + options(attackers, attacker && squadKey(attacker));
       form.elements.defender.innerHTML = '<option value="">Choose a target</option>' + options(defenders, target && squadKey(target));
       update();
       updateRecentTargets();
-      status('A squad is no longer deployed. Choose from the updated squads.');
+      status(message);
     }
     function update() {
       const target = selectedTarget();
@@ -638,6 +642,10 @@
       const target = last && current.find((row) => score().sameTableSquad(row, last.target));
       if (!target) {
         refreshSquadChoices(current, attacker, null);
+        return;
+      }
+      if (last.id !== repeatId) {
+        refreshSquadChoices(current, attacker, null, 'The last matchup changed in another tab. Review the updated shortcut.');
         return;
       }
       const draft = matchingDraft(savedAttacks(target), attacker);

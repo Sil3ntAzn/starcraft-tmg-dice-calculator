@@ -18,6 +18,7 @@
   const HOST_ROOM_KEY = 'sctmg_live_host_v1';
   const VIEWER_DISPLAY_KEY = 'sctmg_viewer_large_v1';
   const VIEWER_FULLSCREEN_KEY = 'sctmg_viewer_fullscreen_v1';
+  const VIEWER_CATCHUP_KEY = 'sctmg_viewer_catchup_v1';
   const PHASES = ['1. Movement', '2. Assault', '3. Combat', '4. Scoring & Cleanup'];
   const RES_LABELS = { Terran: 'Command Points (CP)', Zerg: 'Biomass (BM)', Protoss: 'Psionic Energy (PE)' };
 
@@ -32,6 +33,7 @@
   let viewerExpanded = false;
   let viewerDetails = false;
   let viewerCatchup = [];
+  let viewerCatchupFrom = null;
   let wakeRequested = false;
   let wakePending = false;
   let wakeLock = null;
@@ -328,7 +330,8 @@
   function publicAttack(receipt) {
     if (!receipt?.entry) return null;
     const { attacker, defender, weapon, damage, kills } = receipt.entry;
-    return { id: receipt.entry.id || receipt.id || null, attacker, defender, weapon, damage, kills, previous: receipt.previousResult || null };
+    return { id: receipt.entry.id || receipt.id || null, attacker, defender, weapon, damage, kills,
+      previous: receipt.previousResult || null, passedTo: receipt.handoff?.to || null };
   }
 
   function recentAttackSetup(attacker) {
@@ -337,6 +340,7 @@
     const attack = receipt?.entry.liveAttack.attack;
     if (!attack) return null;
     return {
+      id: receipt.id,
       mode: attack.ctx.phase === 'combat' ? 'fighting' : 'shooting',
       weapon: attack.ctx.weapon.name,
       distance: attack.distance,
@@ -870,7 +874,7 @@
   function disconnectRoom() {
     if (roomRole === 'viewer') rememberViewerFullscreen(false);
     stopViewerWakeLock();
-    viewerCatchup = [];
+    if (roomRole === 'viewer') clearViewerCatchup();
     syncSession?.disconnect();
     syncSession = null;
     if (roomRole === 'viewer' && watchBackup) {
@@ -907,6 +911,11 @@
     if (cached) {
       restoreMatch(cached.state);
       viewerReady = true;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(VIEWER_CATCHUP_KEY) || 'null');
+        if (saved?.code === code && saved.host === cached.host) viewerCatchupFrom = saved.from;
+      } catch { /* The viewer can still catch up within the current page. */ }
+      if (viewerCatchupFrom) viewerCatchup = describeViewerChanges(viewerCatchupFrom, viewerSummary(state));
     }
     syncSession = root.SCTMG_LIVE_ROOM.connect(code, {
       viewer, hostId: host.hostId, revision: host.revision, cached,
@@ -915,10 +924,18 @@
         try { sessionStorage.setItem(HOST_ROOM_KEY, JSON.stringify({ code, hostId: host.hostId, revision })); } catch { /* Keep the room usable without session storage. */ }
       },
       onDelivery: syncFeedback,
-      onSnapshot: (snapshot, missed) => {
-        const previous = state;
+      onSnapshot: (snapshot, missed, hostId) => {
+        if (missed && viewerReady && !viewerCatchupFrom) {
+          viewerCatchupFrom = viewerSummary(state);
+          try {
+            sessionStorage.setItem(VIEWER_CATCHUP_KEY, JSON.stringify({ code, host: hostId, from: viewerCatchupFrom }));
+          } catch { /* The viewer can still catch up within the current page. */ }
+        }
         restoreMatch(snapshot);
-        if (missed && viewerReady) viewerCatchup = describeViewerChanges(previous, state);
+        if (viewerCatchupFrom) {
+          viewerCatchup = describeViewerChanges(viewerCatchupFrom, viewerSummary(state));
+          if (!viewerCatchup.length) clearViewerCatchup();
+        }
         viewerReady = true;
         notifyMatchChange();
         render();
@@ -940,14 +957,23 @@
     render();
   }
 
+  function clearViewerCatchup() {
+    viewerCatchup = [];
+    viewerCatchupFrom = null;
+    try { sessionStorage.removeItem(VIEWER_CATCHUP_KEY); } catch { /* The current page can still dismiss the summary. */ }
+  }
+
+  function viewerSummary(match) {
+    return { score: `${match.p1.vp}–${match.p2.vp}`, active: match.activeSide || match.firstPlayer,
+      latestAttack: match.latestAttack, undoneAttack: match.undoneAttack };
+  }
+
   function describeViewerChanges(before, after) {
-    const score = (match) => `${match.p1.vp}–${match.p2.vp}`;
-    const active = (match) => match.activeSide || match.firstPlayer;
     const attack = after.latestAttack;
     const undone = after.undoneAttack;
     return [
-      score(before) !== score(after) && `Score ${score(before)} → ${score(after)}`,
-      active(before) !== active(after) && `${active(after)} is now active`,
+      before.score !== after.score && `Score ${before.score} → ${after.score}`,
+      before.active !== after.active && `${after.active} is now active`,
       undone && JSON.stringify(undone) !== JSON.stringify(before.undoneAttack)
         && `Attack undone · ${undone.weapon} → ${undone.defender}`,
       attack && JSON.stringify(attack) !== JSON.stringify(before.latestAttack)
@@ -1019,6 +1045,7 @@
         <div>${esc(attack.damage)} damage · ${esc(attack.kills)} ${attack.kills === 1 ? 'model' : 'models'} lost
           ${receipt ? ` · Supply ${esc(receipt.entry.supplyBefore)} → ${esc(receipt.entry.supplyAfter)}` : ''}</div>
         ${previous ? `<div class="sb-attack-correction">Corrected${correction ? ` · ${esc(correction)}` : ''}</div>` : ''}
+        ${attack.passedTo ? `<div>Passed to ${esc(attack.passedTo)}</div>` : ''}
         ${notice}
       </div>
       ${receipt ? `<div class="inline-controls sb-latest-attack-actions" aria-label="Latest attack actions">
@@ -1742,7 +1769,7 @@
         }
       });
       container.querySelector('#btnSbDismissCatchup')?.addEventListener('click', () => {
-        viewerCatchup = [];
+        clearViewerCatchup();
         render();
         container.querySelector('#sbMatchNow')?.focus({ preventScroll: true });
       });

@@ -449,7 +449,7 @@
       callbacks.onDraft?.(snapshot());
       if (root.matchMedia('(pointer: fine)').matches) correctionFields[count].focus({ preventScroll: true });
       else form.querySelector(`[data-roll-stage="${trail.at(-1)}"] legend`).focus({ preventScroll: true });
-      callbacks.onStep?.();
+      callbacks.onStep?.(correctionFields[count].closest('.guided-count'));
     }));
     form.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.isComposing || ![hits, surge, armour, evade].includes(event.target)) return;
