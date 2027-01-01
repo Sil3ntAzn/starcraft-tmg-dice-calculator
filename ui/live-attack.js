@@ -625,7 +625,8 @@
     update();
     updateRecentTargets();
     const { attacker, defender } = form.elements;
-    focusDesktopControl(!attacker.value ? attacker : !defender.value ? defender : next);
+    const recentTarget = recent.querySelector('[data-recent-target]');
+    focusDesktopControl(!attacker.value ? attacker : defender.value ? next : recentTarget || defender);
   }
 
   function openCorrection(id, options = {}) {

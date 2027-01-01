@@ -422,7 +422,11 @@
       if (event.key !== 'Enter' || event.isComposing || ![hits, surge, armour, evade].includes(event.target)) return;
       const roll = getRollState();
       if (event.target === hits && roll.needsSurge && (!callbacks.fastEntry || !roll.surgeReady)) {
-        if (!callbacks.fastEntry || roll.hitsReady) surge.focus();
+        if (!callbacks.fastEntry) surge.focus();
+        else if (roll.hitsReady) {
+          surge.focus({ preventScroll: true });
+          callbacks.onStep?.();
+        }
       } else if (callbacks.fastEntry && !next.disabled && !next.hidden) form.requestSubmit(next);
       else if (!callbacks.fastEntry) return;
       event.preventDefault();
