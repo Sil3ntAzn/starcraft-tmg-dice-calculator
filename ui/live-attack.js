@@ -325,7 +325,7 @@
     return true;
   }
 
-  function showGuided(attack, target, attacker, setup, saved, correction) {
+  function showGuided(attack, target, attacker, setup, saved, correction, chooseCorrectionCount = false) {
     status('');
     const activateAt = !correction && score().attackActivationPhase(attacker);
     const focusStage = root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
@@ -359,6 +359,12 @@
         finish(entry, correction, action === 'apply' ? null : activateAt, action === 'pass');
       },
     }, saved);
+    if (chooseCorrectionCount && root.matchMedia('(pointer: fine)').matches) {
+      const shortcut = body.querySelector('[data-correct-count="hits"]');
+      focusStart(shortcut);
+      shortcut.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     dialog.scrollTop = 0;
     if (saved?.trail?.length > 1 || root.matchMedia('(pointer: fine)').matches) {
       focusStage();
@@ -679,7 +685,9 @@
     updateRecentTargets();
     const { attacker, defender } = form.elements;
     const recentTarget = recent.querySelector('[data-recent-target]');
-    focusDesktopControl(!attacker.value ? attacker : defender.value ? next : recentTarget || defender);
+    const automaticRepeat = !matchTarget && !repeat.hidden;
+    const targetControl = defender.value ? (automaticRepeat ? repeat : next) : recentTarget || defender;
+    focusDesktopControl(attacker.value ? targetControl : attacker);
   }
 
   function openCorrection(id, options = {}) {
@@ -699,7 +707,8 @@
     function editDice() {
       if (entry.liveAttack) {
         const { attack, attacker, draft } = entry.liveAttack;
-        showGuided(attack, entry.live, attacker, {}, resumable?.dice || { ...draft, appliedId: null, trail: ['attack'] }, correction);
+        showGuided(attack, entry.live, attacker, {}, resumable?.dice || { ...draft, appliedId: null, trail: ['attack'] },
+          correction, !resumable?.dice);
       } else {
         const m = entry.manualBefore;
         const fallback = m && { hits: m.rrHits, bypass: m.rrBypass, armorSaved: m.rrArmourSaved,

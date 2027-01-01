@@ -1770,11 +1770,12 @@
         }
       });
       container.querySelector('#btnSbDismissCatchup')?.addEventListener('click', () => {
+        const expanded = viewerIsExpanded();
         clearViewerCatchup();
-        if (viewerIsExpanded()) viewerDetails = false;
+        if (expanded) viewerDetails = false;
         render();
-        if (viewerIsExpanded()) container.scrollTop = 0;
-        container.querySelector('#sbMatchNow')?.focus({ preventScroll: true });
+        if (expanded) container.scrollTop = 0;
+        container.querySelector(expanded ? '#btnSbViewerDetails' : '#sbMatchNow')?.focus({ preventScroll: true });
       });
       container.querySelector('#btnSbJumpCatchup')?.addEventListener('click', () => {
         const catchup = container.querySelector('#sbViewerCatchup');

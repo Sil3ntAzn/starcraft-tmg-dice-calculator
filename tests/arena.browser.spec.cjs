@@ -568,6 +568,7 @@ for (const [device, viewport, landscape] of [
 
     test('finishes the activation and passes as one undoable action', async ({ page, context }) => {
       const act = (el) => hasTouch ? el.tap() : el.press('Enter');
+      if (!hasTouch) await page.setViewportSize({ width: 780, height: 410 });
       await page.goto('?v=scoreboard');
       const squad = (side) => page.locator(`[data-sb-roster="${side}"] .sb-unit-row`).filter({
         has: page.getByText('Marine', { exact: true }),
@@ -590,11 +591,31 @@ for (const [device, viewport, landscape] of [
       if (landscape) {
         await page.setViewportSize(device === 'tablet' ? { width: 768, height: 420 } : landscape);
         await expectTapTarget(button('Finish activation and pass'));
+      } else {
+        await act(button('Apply result to Live'));
+        await act(squad('p1').getByRole('button', { name: 'Attack from squad' }));
+        const repeat = dialog.getByRole('button', { name: /Repeat last matchup.*Marine.*C-14/ });
+        await expect(repeat).toBeFocused();
+        await expect(repeat).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Enter');
+        await expect(dialog.getByLabel('Measured distance (in.)')).toHaveValue('10');
+        await act(button('Enter physical dice'));
+        await expect(dialog.getByLabel('Natural hits', { exact: true })).toHaveValue('');
+        await act(button('Enter zero for natural hits'));
+        await act(button('Review result'));
       }
       await act(button('Finish activation and pass'));
       await expect(side('P2')).toHaveAttribute('aria-pressed', 'true');
       await expect(activation).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByRole('region', { name: 'Latest attack' })).toContainText('Passed to P2');
+      const pin = page.getByRole('region', { name: 'Latest attack' });
+      await expect(pin).toContainText('Passed to P2');
+      if (!hasTouch) {
+        await expect(pin).toBeFocused();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        await expect(undo).toBeFocused();
+        await expect(undo).toBeInViewport({ ratio: 1 });
+      }
       await act(page.getByRole('button', { name: 'Add a victory point for P2' }));
       if (hasTouch) {
         await page.waitForFunction(() => navigator.serviceWorker.controller);
@@ -607,6 +628,10 @@ for (const [device, viewport, landscape] of [
       await expect(side('P1')).toHaveAttribute('aria-pressed', 'true');
       await expect(activation).toHaveAttribute('aria-pressed', 'false');
       await expect(page.locator('#sbMatchNow')).toContainText('0–1');
+      if (!hasTouch) {
+        await expect(pin).toBeFocused();
+        await expect(pin).toBeInViewport({ ratio: 1 });
+      }
       await act(squad('p2').getByRole('button', { name: 'Resolve attack', exact: true }));
       await act(button('Enter hits and saves manually'));
       await dialog.getByLabel('Hits rolled', { exact: true }).fill('4');
@@ -715,6 +740,7 @@ for (const [device, viewport, landscape] of [
 
     test('starts with the active squad, repeats setup, and corrects or undoes from the result', async ({ page, context }) => {
       const act = (locator) => hasTouch ? locator.tap() : locator.click();
+      if (!hasTouch) await page.setViewportSize({ width: 820, height: 480 });
       const squad = (player, name) => page.locator(`[data-sb-roster="${player}"] .sb-unit-row`).filter({
         has: page.getByText(name, { exact: true }),
       }).first();
@@ -798,6 +824,12 @@ for (const [device, viewport, landscape] of [
       await act(result.getByRole('button', { name: 'Correct roll' }));
       await expect(hits).toHaveValue('4');
       if (device === 'tablet') await page.setViewportSize({ width: 768, height: 420 });
+      if (!hasTouch) {
+        await expect(button('Edit Hits')).toBeFocused();
+        await expect(button('Edit Hits')).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Tab');
+        await expect(button('Edit Surge')).toBeFocused();
+      }
       await act(button('Edit Surge'));
       await expect(dialog.getByLabel('Surge roll (D3)', { exact: true })).toBeInViewport({ ratio: 1 });
       if (hasTouch) await expectTapTarget(button('Increase surge roll (d3)'));
@@ -1521,20 +1553,25 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await viewer.reload({ waitUntil: 'domcontentloaded' });
     await expect(exitFullscreen).toBeVisible();
     await expect(catchup).toContainText('Attack undone');
-    if (hasTouch) {
-      if (resumedSize.width >= 1000) await viewer.setViewportSize({ width: 768, height: 420 });
-      await showTimeline.tap();
-      await viewer.locator('#scoreboardRoot').evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      const jumpCatchup = viewer.getByRole('button', { name: 'Catch-up', exact: true });
-      await expectTapTarget(jumpCatchup);
-      await jumpCatchup.tap();
-      await expect(catchup).toBeInViewport({ ratio: 1 });
-      await expectTapTarget(catchup.getByRole('button', { name: 'Dismiss' }));
+    if (hasTouch && resumedSize.width >= 1000) await viewer.setViewportSize({ width: 768, height: 420 });
+    await useViewerControl(showTimeline);
+    await viewer.locator('#scoreboardRoot').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const jumpCatchup = viewer.getByRole('button', { name: 'Catch-up', exact: true });
+    const dismissCatchup = catchup.getByRole('button', { name: 'Dismiss' });
+    if (hasTouch) await expectTapTarget(jumpCatchup);
+    await useViewerControl(jumpCatchup);
+    await expect(catchup).toBeInViewport({ ratio: 1 });
+    if (hasTouch) await expectTapTarget(dismissCatchup);
+    else {
+      await expect(catchup).toBeFocused();
+      await viewer.keyboard.press('Tab');
+      await expect(dismissCatchup).toBeFocused();
     }
-    await useViewerControl(catchup.getByRole('button', { name: 'Dismiss' }));
+    await useViewerControl(dismissCatchup);
     await expect(catchup).toHaveCount(0);
     await expect(timeline).toBeHidden();
     await expect(viewer.locator('#sbMatchNow')).toBeInViewport({ ratio: 1 });
+    if (!hasTouch) await expect(showTimeline).toBeFocused();
     await viewerContext.setOffline(false);
     await useViewerControl(exitFullscreen);
     await expect(leave).toBeVisible();
