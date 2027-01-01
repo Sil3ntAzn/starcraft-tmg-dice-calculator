@@ -1139,12 +1139,12 @@
       ${readOnly ? '' : `<div class="inline-controls sb-now-links">
         <button type="button" class="btn btn-xs btn-primary" id="btnSbStartAttack" ${deployed.length ? '' : 'disabled'}>Start attack</button>
         <button type="button" class="btn btn-xs" id="btnSbNextSquad" ${state.phaseIdx < 3 && activated < deployed.length ? '' : 'disabled'}>Next squad</button>
+        <button type="button" class="btn btn-xs sb-resume-attack" id="btnSbResumeAttack" hidden></button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbRoster-${activeKey}">Squads</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbObjectives">Objectives</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbSupply-${activeKey}">Supply</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbTimelineHeading">Timeline</button>
         ${gameNightMode ? '<button type="button" class="btn btn-xs" id="btnSbExitGameNight">Exit Game Night</button>' : ''}
-        <button type="button" class="btn btn-xs sb-resume-attack" id="btnSbResumeAttack" hidden></button>
       </div>`}
     </section>`;
   }
@@ -1349,12 +1349,12 @@
         <div class="sb-viewer-overview">
           ${large ? largeViewerScore() : matchNow(true)}
           ${viewerAttack()}
+          ${expanded ? viewerRecentAttacks() : ''}
         </div>
         ${viewerCatchup.length ? `<section class="card sb-viewer-catchup" id="sbViewerCatchup" aria-label="While you were away" tabindex="-1">
           <div role="status"><strong>While you were away</strong><div>${viewerCatchup.map(esc).join(' · ')}</div></div>
           <button class="btn btn-sm" id="btnSbDismissCatchup" type="button">Dismiss</button>
         </section>` : ''}
-        ${expanded ? viewerRecentAttacks() : ''}
         <div class="sb-viewer-layout" id="sbViewerDetails" ${expanded && !viewerDetails ? 'hidden' : ''}>
           <div class="sb-viewer-summary">
             <div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {

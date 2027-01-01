@@ -140,6 +140,8 @@
 .live-attack-target { margin: 0 0 12px; }
 .live-attack-setup, .live-manual-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
 .live-attack-setup label:not(.chk-inline), .live-manual label { display: grid; gap: 4px; }
+.live-next-squad > label { grid-column: 1 / -1; min-width: 0; }
+.live-next-squad .btn { min-width: 0; white-space: normal; }
 .live-attack-setup > p { grid-column: 1 / -1; margin: 0; }
 .live-recent-targets { grid-column: 1 / -1; min-width: 0; margin: 0; }
 .live-recent-targets .inline-controls {
@@ -171,7 +173,7 @@
 .sb-now-status, .sb-now-activation { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .sb-now-status > span, .sb-now-activation > span { font-size: 13px; }
 .sb-now-links { margin-inline-start: auto; }
-.sb-now-links .sb-resume-attack { font-weight: 700; white-space: normal; text-align: start; }
+.sb-now-links .sb-resume-attack { min-width: 0; font-weight: 700; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .sb-now-links .sb-resume-attack[hidden] { display: none; }
 .sb-clock-handoff { align-self: center; min-height: 32px; }
 .sb-sync-note { color: var(--muted); font-size: 13px; }
@@ -218,7 +220,7 @@
 .sb-large-team [data-running]::before { content: "▶ "; }
 .sb-viewer-catchup { display: flex; align-items: center; gap: 8px 12px; padding: 8px 12px; }
 .sb-viewer-catchup > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.sb-viewer-recent summary { padding: 8px 12px; cursor: pointer; font-weight: 700; }
+.sb-viewer-recent summary { padding: 8px 12px; cursor: pointer; font-weight: 700; scroll-margin-block-start: 72px; }
 .sb-viewer-recent ul { margin: 0; padding: 0 12px 8px; display: grid; gap: 8px; list-style: none; }
 .sb-viewer-recent li { display: flex; flex-wrap: wrap; gap: 3px 10px; overflow-wrap: anywhere; }
 .sb-large-score-value { font-size: clamp(30px, 5vw, 72px); line-height: 1; color: var(--primary); white-space: nowrap; }
@@ -251,6 +253,11 @@ body:has(.sb-viewer-expanded) :is(.app-shell > .top-bar, .mobile-bottom-nav) { d
 html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
 @media (min-width: 700px) {
   .sb-spectator-large .sb-viewer-overview:has(.sb-latest-attack) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
+.sb-viewer-overview > .sb-viewer-recent { grid-column: 1 / -1; min-width: 0; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .sb-viewer-overview:has(.sb-latest-attack + .sb-viewer-recent) > .sb-large-score { grid-row: span 2; }
+  .sb-viewer-overview > .sb-latest-attack + .sb-viewer-recent { grid-column: 2; }
 }
 .sb-viewer-squads, .sb-viewer-markers { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .sb-viewer-squads { padding-inline-start: 0; list-style: none; }

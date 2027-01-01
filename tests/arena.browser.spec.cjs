@@ -6,8 +6,8 @@ async function openArena(page, params) {
   await expect(page.locator('.hud-a .hud-unit-name')).toBeVisible();
 }
 
-async function expectTapTarget(control) {
-  await expect(control).toBeInViewport({ ratio: 1 });
+async function expectTapTarget(control, ratio = 1) {
+  await expect(control).toBeInViewport({ ratio });
   await expect.poll(() => control.evaluate((el) => {
     const { left, top, width, height } = el.getBoundingClientRect();
     return width >= 44 && height >= 44 && el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
@@ -583,10 +583,25 @@ for (const [device, viewport, landscape] of [
       const picker = page.getByRole('dialog', { name: 'Choose the next squad' });
       const modal = page.getByRole('dialog', { name: 'Resolve attack in Live' });
       const button = (name) => modal.getByRole('button', { name, exact: true });
-      if (landscape) await page.setViewportSize(landscape);
+      if (device === 'phone') await page.setViewportSize(landscape);
+      if (device === 'tablet') {
+        await next.scrollIntoViewIfNeeded();
+        await expectTapTarget(next);
+      }
       await act(next);
       const squadPicker = picker.getByRole('combobox', { name: 'Next squad' });
+      const chooseTarget = picker.getByRole('button', { name: 'Choose target', exact: true });
       await expect(squadPicker.getByRole('option')).toHaveText([/P1.*Marine/]);
+      if (device === 'tablet') {
+        await expectTapTarget(squadPicker);
+        for (const size of [landscape, { width: 768, height: 420 }]) {
+          await page.setViewportSize(size);
+          await expectTapTarget(squadPicker);
+          await expectTapTarget(chooseTarget);
+          await expectTapTarget(picker.getByRole('button', { name: 'Mark activated and pass' }));
+          expect((await squadPicker.boundingBox()).width).toBeGreaterThan((await chooseTarget.boundingBox()).width);
+        }
+      }
       if (device === 'phone') {
         const other = await context.newPage();
         await other.goto(page.url());
@@ -608,6 +623,9 @@ for (const [device, viewport, landscape] of [
       await act(button('Close'));
       const resume = page.getByRole('button', { name: /Resume Marine → Marine · Armour saves/ });
       await expect(resume).toBeVisible();
+      if (device === 'tablet') {
+        await expect(page.locator('#btnSbNextSquad + #btnSbResumeAttack')).toBeVisible();
+      }
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await context.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
@@ -621,21 +639,37 @@ for (const [device, viewport, landscape] of [
         await act(button('Close'));
         await act(marine.locator('[data-sb-casualty$="|1"]'));
       }
+      if (device === 'tablet') {
+        await resume.scrollIntoViewIfNeeded();
+        await expectTapTarget(resume);
+      }
       await act(resume);
       await expect(modal.getByLabel('Armour saves passed', { exact: true })).toHaveValue('1');
       await act(button('Review result'));
       await act(button('Apply result to Live'));
       await expect(resume).toHaveCount(0);
       if (device === 'phone') await act(marauder.getByRole('button', { name: 'Toggle activation for Marauder' }));
+      if (device === 'tablet') {
+        await page.locator('#sbClockHandoff').check();
+        await act(page.locator('[data-sb-clock="P1"]'));
+      }
       await act(next);
+      if (device === 'tablet') await expect(picker).toContainText('Pass starts the P2 clock.');
       await act(picker.getByRole('button', { name: 'Mark activated and pass', exact: true }));
+      if (device === 'tablet') await expect(page.locator('[data-sb-clock="P2"]')).toContainText('Pause');
       await expect(page.getByRole('button', { name: 'Set P2 active' })).toHaveAttribute('aria-pressed', 'true');
       await act(next);
       await expect(squadPicker.getByRole('option')).toHaveText([/P2.*Marine/]);
       await act(picker.getByRole('button', { name: 'Close', exact: true }));
-      await act(page.locator('#btnSbUndo'));
+      const undoPass = page.locator('#btnSbUndo');
+      if (device === 'tablet') {
+        await undoPass.scrollIntoViewIfNeeded();
+        await expectTapTarget(undoPass);
+      }
+      await act(undoPass);
       await expect(page.getByRole('button', { name: 'Set P1 active' })).toHaveAttribute('aria-pressed', 'true');
       await expect(squad('p1', 'Marine').getByRole('button', { name: 'Toggle activation for Marine' })).toHaveAttribute('aria-pressed', 'false');
+      if (device === 'tablet') await expect(page.locator('[data-sb-clock="P1"]')).toContainText('Pause');
     });
 
     test('finishes the activation and passes as one undoable action', async ({ page, context }) => {
@@ -697,11 +731,9 @@ for (const [device, viewport, landscape] of [
       let clockBeforeReload;
       if (hasTouch) {
         await page.waitForFunction(() => navigator.serviceWorker.controller);
-        if (device === 'phone') {
-          await page.waitForFunction(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec
-            < JSON.parse(localStorage.getItem('sctmg_scoreboard_v1')).p2.clockSec);
-          clockBeforeReload = await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec);
-        }
+        await page.waitForFunction(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec
+          < JSON.parse(localStorage.getItem('sctmg_scoreboard_v1')).p2.clockSec);
+        clockBeforeReload = await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec);
         await context.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded' });
         if (clockBeforeReload !== undefined) {
@@ -1695,6 +1727,12 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await expect(pin).toContainText('2 damage');
     await useViewerControl(viewer.getByRole('button', { name: 'Fullscreen', exact: true }));
     const recentToggle = viewer.getByText('Recent attacks', { exact: true });
+    if (hasTouch && resumedSize.width >= 1000) {
+      await viewer.setViewportSize({ width: 768, height: 420 });
+      await viewer.locator('#scoreboardRoot').evaluate((el) => { el.scrollTop = 0; });
+      await expectTapTarget(recentToggle, 0.99);
+      expect((await recentToggle.boundingBox()).x).toBeGreaterThan((await viewer.locator('#sbMatchNow').boundingBox()).x);
+    }
     await useViewerControl(recentToggle);
     const entries = viewer.locator('#sbViewerRecent li');
     await expect(entries).toHaveText([/Corrected/, /Undone/]);
@@ -1706,6 +1744,14 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await expect(exitFullscreen).toBeVisible();
     await expect(entries).toHaveText([/Corrected/, /Undone/]);
     await expect(entries.first()).toBeVisible();
+    if (hasTouch && resumedSize.width >= 1000) {
+      await viewer.setViewportSize(initialSize);
+      await expectTapTarget(recentToggle);
+      await expect(entries.first()).toBeInViewport({ ratio: 1 });
+      await viewer.setViewportSize(resumedSize);
+      await expectTapTarget(recentToggle);
+      await expect(entries.first()).toBeInViewport({ ratio: 1 });
+    }
   } finally {
     await viewerContext.close();
   }

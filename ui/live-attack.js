@@ -600,7 +600,7 @@
     const phase = score().attackActivationPhase(squads[0]);
     const targets = score().getTableTargets();
     const canAttack = targets.some((row) => row.playerKey !== squads[0].playerKey);
-    body.innerHTML = `<form class="live-attack-setup">
+    body.innerHTML = `<form class="live-attack-setup live-next-squad">
       <label>Next squad <select name="squad" required>
         ${squads.length === 1 ? '' : '<option value="">Choose a squad</option>'}
         ${squads.map((row) => `<option value="${escape(squadKey(row))}">${escape(row.label)}</option>`).join('')}
