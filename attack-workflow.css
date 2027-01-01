@@ -409,6 +409,9 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   .sb-viewer-toolbar .card-head { padding-block: 5px; }
   .sb-large-score { padding-block: 7px; }
   .sb-large-score-line, .sb-viewer-active { margin-block-start: 5px; }
+  #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-large-team { gap: 3px; line-height: 1.2; }
+  #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-large-team > strong { font-size: 14px; }
+  #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-large-score-meta .sb-sync-note { font-size: 12px; line-height: 1.2; }
   .manual-roll-result { scroll-margin-block-start: 52px; }
   #rrLiveOutcome .physical-roll-kpis {
     grid-template-columns: none;
