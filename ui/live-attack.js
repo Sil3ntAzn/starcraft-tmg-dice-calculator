@@ -388,12 +388,12 @@
     };
     body.innerHTML = `
       <p class="live-attack-target"><strong>Defender</strong> ${escape(target.label)} · ${escape(conditionText(target))}</p>
-      ${correction ? `<div class="inline-controls guided-correction-counts" role="group" aria-label="Correct a dice count">
-        ${[['hits', 'Hits'], ['bypass', 'Bypass'], ['armorSaved', 'Armour'], ['evadeSaved', 'Evade'], ['dmgPerHit', 'Damage per hit']]
-          .map(([key, label]) => `<button type="button" class="btn btn-sm" data-edit-count="${key}">Edit ${label}</button>`).join('')}
-      </div>` : ''}
       <form class="live-manual">
         <div class="live-manual-fields">
+          ${correction ? `<div class="inline-controls guided-correction-counts" role="group" aria-label="Correct a dice count">
+            ${[['hits', 'Hits'], ['bypass', 'Bypass'], ['armorSaved', 'Armour'], ['evadeSaved', 'Evade'], ['dmgPerHit', 'Damage per hit']]
+              .map(([key, label]) => `<button type="button" class="btn btn-sm" data-edit-count="${key}">Edit ${label}</button>`).join('')}
+          </div>` : ''}
           <div class="live-manual-counts">
             <label>Weapon name <input name="weapon" maxlength="80" enterkeyhint="next" value="${escape(saved.weapon || '')}"></label>
             ${attackers.length ? `<label>Attacking squad (optional) <select name="attackerKey"><option value="">No squad selected</option>
