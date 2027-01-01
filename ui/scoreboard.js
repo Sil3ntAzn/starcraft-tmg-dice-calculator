@@ -1154,11 +1154,10 @@
     } catch { /* The current view still works. */ }
   }
 
-  function revealViewerTimeline() {
-    const header = container.querySelector('#sbViewerTimelineCard .card-head');
-    if (!header) return;
+  function revealViewerSection(section) {
+    if (!section) return;
     const edge = container.querySelector('.sb-viewer-toolbar').getBoundingClientRect().bottom + 8;
-    const box = header.getBoundingClientRect();
+    const box = section.getBoundingClientRect();
     if (box.top < edge || box.bottom > container.getBoundingClientRect().bottom - 8) {
       container.scrollTop += box.top - edge;
     }
@@ -1195,6 +1194,7 @@
             ${expanded ? `<button type="button" class="btn btn-sm" id="btnSbViewerDetails" aria-expanded="${viewerDetails}" aria-controls="sbViewerDetails">${viewerDetails ? 'Hide timeline' : 'Show timeline'}</button>`
               : `<button type="button" class="btn btn-sm ${viewerLarge ? 'btn-primary' : ''}" id="btnSbLargeViewer" aria-pressed="${viewerLarge}">Large text</button>`}
             ${viewerReady || expanded ? `<button type="button" class="btn btn-sm" id="btnSbFullscreen">${expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>` : ''}
+            ${expanded && viewerCatchup.length ? '<button type="button" class="btn btn-sm btn-primary" id="btnSbJumpCatchup" aria-controls="sbViewerCatchup">Catch-up</button>' : ''}
             ${expanded && navigator.wakeLock ? `<button type="button" class="btn btn-sm" id="btnSbWakeLock" aria-pressed="${wakeRequested}">Keep screen awake</button>` : ''}
             ${expanded ? '' : '<button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>'}
           </div>
@@ -1210,7 +1210,7 @@
           ${large ? largeViewerScore() : matchNow(true)}
           ${viewerAttack()}
         </div>
-        ${viewerCatchup.length ? `<section class="card sb-viewer-catchup" aria-label="While you were away">
+        ${viewerCatchup.length ? `<section class="card sb-viewer-catchup" id="sbViewerCatchup" aria-label="While you were away" tabindex="-1">
           <div role="status"><strong>While you were away</strong><div>${viewerCatchup.map(esc).join(' · ')}</div></div>
           <button class="btn btn-sm" id="btnSbDismissCatchup" type="button">Dismiss</button>
         </section>` : ''}
@@ -1750,7 +1750,8 @@
         const row = anchor && Array.from(updatedTimeline.children).find((item) => item.dataset.event === anchor.dataset.event);
         updatedTimeline.scrollTop = row ? row.getBoundingClientRect().top - updatedTimeline.getBoundingClientRect().top - anchorOffset : scrollTop;
       }
-      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'btnSbWakeLock', 'btnSbDismissCatchup', 'sbViewerTimeline'].includes(focused)) {
+      if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'btnSbWakeLock',
+        'btnSbJumpCatchup', 'btnSbDismissCatchup', 'sbViewerCatchup', 'sbViewerTimeline'].includes(focused)) {
         container.querySelector(`#${focused}`)?.focus({ preventScroll: true });
       }
       container.querySelector('#btnSbLargeViewer')?.addEventListener('click', () => {
@@ -1770,19 +1771,26 @@
       });
       container.querySelector('#btnSbDismissCatchup')?.addEventListener('click', () => {
         clearViewerCatchup();
+        if (viewerIsExpanded()) viewerDetails = false;
         render();
+        if (viewerIsExpanded()) container.scrollTop = 0;
         container.querySelector('#sbMatchNow')?.focus({ preventScroll: true });
+      });
+      container.querySelector('#btnSbJumpCatchup')?.addEventListener('click', () => {
+        const catchup = container.querySelector('#sbViewerCatchup');
+        revealViewerSection(catchup);
+        catchup?.focus({ preventScroll: true });
       });
       container.querySelector('#btnSbViewerDetails')?.addEventListener('click', () => {
         viewerDetails = !viewerDetails;
         render();
-        if (viewerDetails) revealViewerTimeline();
+        if (viewerDetails) revealViewerSection(container.querySelector('#sbViewerTimelineCard .card-head'));
         else container.scrollTop = 0;
       });
       container.querySelector('#btnSbViewerLatest')?.addEventListener('click', () => {
         updatedTimeline.scrollTop = 0;
         updatedTimeline.focus({ preventScroll: true });
-        if (viewerIsExpanded()) revealViewerTimeline();
+        if (viewerIsExpanded()) revealViewerSection(container.querySelector('#sbViewerTimelineCard .card-head'));
         else updatedTimeline.scrollIntoView({ block: 'nearest' });
       });
       container.querySelector('#btnSbLeaveViewer')?.addEventListener('click', () => {

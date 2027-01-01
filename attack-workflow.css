@@ -261,7 +261,7 @@ html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-
   .sb-now-links { margin-inline-start: 0; }
 }
 @media (any-pointer: coarse) {
-  :is(#btnSbFullscreen, #btnSbViewerDetails, #btnSbViewerLatest, #btnSbWakeLock,
+  :is(#btnSbFullscreen, #btnSbViewerDetails, #btnSbViewerLatest, #btnSbWakeLock, #btnSbJumpCatchup,
     #btnSbDismissCatchup, .sb-latest-attack-actions .btn) { min-height: 44px; }
 }
 @media (max-width: 520px) {
@@ -394,6 +394,17 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   .live-attack-dialog[open] { --live-attack-height: calc(100dvh - 14px); }
   .live-attack-dialog .guided-attack-counts > * { flex: 1 1 210px; }
   .live-attack-dialog .guided-actions .guided-primary { width: auto; }
+  .live-attack-dialog form:has(#live-btnApplyAndPass:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(175px, 38%);
+    align-items: start;
+    column-gap: 10px;
+  }
+  .live-attack-dialog form:has(#live-btnApplyAndPass:not([hidden])) .guided-progress { grid-column: 1 / -1; }
+  .live-attack-dialog form:has(#live-btnApplyAndPass:not([hidden])) .guided-actions {
+    display: grid;
+    margin-block-start: 0;
+  }
   .sb-players-grid.sb-viewer-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sb-viewer-toolbar .card-head { padding-block: 5px; }
   .sb-large-score { padding-block: 7px; }

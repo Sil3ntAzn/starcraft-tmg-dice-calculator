@@ -587,15 +587,21 @@ for (const [device, viewport, landscape] of [
       await act(button('Enter physical dice'));
       await act(button('Enter zero for natural hits'));
       await act(button('Review result'));
+      if (landscape) {
+        await page.setViewportSize(device === 'tablet' ? { width: 768, height: 420 } : landscape);
+        await expectTapTarget(button('Finish activation and pass'));
+      }
       await act(button('Finish activation and pass'));
       await expect(side('P2')).toHaveAttribute('aria-pressed', 'true');
       await expect(activation).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('region', { name: 'Latest attack' })).toContainText('Passed to P2');
       await act(page.getByRole('button', { name: 'Add a victory point for P2' }));
-      if (device === 'phone') {
+      if (hasTouch) {
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded' });
+        await undo.scrollIntoViewIfNeeded();
+        await expectTapTarget(undo);
       }
       await act(undo);
       await expect(side('P1')).toHaveAttribute('aria-pressed', 'true');
@@ -791,8 +797,10 @@ for (const [device, viewport, landscape] of [
       await expect(activation).toHaveAttribute('aria-pressed', 'true');
       await act(result.getByRole('button', { name: 'Correct roll' }));
       await expect(hits).toHaveValue('4');
+      if (device === 'tablet') await page.setViewportSize({ width: 768, height: 420 });
       await act(button('Edit Surge'));
-      await expect(dialog.getByLabel('Surge roll (D3)', { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel('Surge roll (D3)', { exact: true })).toBeInViewport({ ratio: 1 });
+      if (hasTouch) await expectTapTarget(button('Increase surge roll (d3)'));
       await act(button('Edit Armour'));
       await expect(dialog.getByLabel('Armour saves passed', { exact: true })).toBeVisible();
       await act(button('Edit Evade'));
@@ -831,8 +839,11 @@ for (const [device, viewport, landscape] of [
       await expect(result).toContainText('Models lost 2 → 1');
       await expect(defender).toContainText('5/6');
 
+      if (device === 'tablet') await page.setViewportSize({ width: 768, height: 420 });
       await act(attacker.getByRole('button', { name: 'Attack from squad' }));
-      await act(dialog.getByRole('button', { name: /Repeat last matchup.*Marine.*C-14/ }));
+      const repeat = dialog.getByRole('button', { name: /Repeat last matchup.*Marine.*C-14/ });
+      if (hasTouch) await expectTapTarget(repeat);
+      await act(repeat);
       await expect(distance).toHaveValue('10');
       await expect(dialog.getByLabel('Defender in cover')).toBeChecked();
       const attackType = dialog.getByLabel('Attack type');
@@ -1510,8 +1521,20 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await viewer.reload({ waitUntil: 'domcontentloaded' });
     await expect(exitFullscreen).toBeVisible();
     await expect(catchup).toContainText('Attack undone');
+    if (hasTouch) {
+      if (resumedSize.width >= 1000) await viewer.setViewportSize({ width: 768, height: 420 });
+      await showTimeline.tap();
+      await viewer.locator('#scoreboardRoot').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      const jumpCatchup = viewer.getByRole('button', { name: 'Catch-up', exact: true });
+      await expectTapTarget(jumpCatchup);
+      await jumpCatchup.tap();
+      await expect(catchup).toBeInViewport({ ratio: 1 });
+      await expectTapTarget(catchup.getByRole('button', { name: 'Dismiss' }));
+    }
     await useViewerControl(catchup.getByRole('button', { name: 'Dismiss' }));
     await expect(catchup).toHaveCount(0);
+    await expect(timeline).toBeHidden();
+    await expect(viewer.locator('#sbMatchNow')).toBeInViewport({ ratio: 1 });
     await viewerContext.setOffline(false);
     await useViewerControl(exitFullscreen);
     await expect(leave).toBeVisible();
