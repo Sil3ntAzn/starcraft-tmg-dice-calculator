@@ -566,6 +566,57 @@ for (const [device, viewport, landscape] of [
   test.describe(`attack shortcuts on a ${device}`, () => {
     test.use({ viewport, isMobile: hasTouch, hasTouch });
 
+    test('picks the next squad and resumes saved dice from the match bar', async ({ page, context }) => {
+      const act = (el) => hasTouch ? el.tap() : el.press('Enter');
+      await page.goto('?v=scoreboard');
+      const squad = (side, name) => page.locator(`[data-sb-roster="${side}"] .sb-unit-row`).filter({
+        has: page.getByText(name, { exact: true }),
+      }).first();
+      for (const side of ['p1', 'p2']) {
+        await act(page.locator(`[data-sb-load-army="${side}"]`));
+        await act(squad(side, 'Marine').locator('[data-sb-deploy]'));
+      }
+      const marauder = squad('p1', 'Marauder');
+      await act(marauder.locator('[data-sb-deploy]'));
+      await act(marauder.getByRole('button', { name: 'Toggle activation for Marauder' }));
+      const next = page.getByRole('button', { name: 'Next squad', exact: true });
+      const picker = page.getByRole('dialog', { name: 'Choose the next squad' });
+      const modal = page.getByRole('dialog', { name: 'Resolve attack in Live' });
+      const button = (name) => modal.getByRole('button', { name, exact: true });
+      if (landscape) await page.setViewportSize(landscape);
+      await act(next);
+      const squadPicker = picker.getByRole('combobox', { name: 'Next squad' });
+      await expect(squadPicker.getByRole('option')).toHaveText([/P1.*Marine/]);
+      await act(picker.getByRole('button', { name: 'Choose target', exact: true }));
+      await act(button('Choose weapon'));
+      await modal.getByLabel('Measured distance (in.)').fill('10');
+      await act(button('Enter physical dice'));
+      await modal.getByLabel('Natural hits', { exact: true }).fill('4');
+      await act(button('Increase surge roll (d3)'));
+      await act(button('Next: Armour'));
+      await modal.getByLabel('Armour saves passed', { exact: true }).fill('1');
+      await act(button('Close'));
+      const resume = page.getByRole('button', { name: /Resume Marine → Marine · Armour saves/ });
+      await expect(resume).toBeVisible();
+      await page.waitForFunction(() => navigator.serviceWorker.controller);
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await act(resume);
+      await expect(modal.getByLabel('Armour saves passed', { exact: true })).toHaveValue('1');
+      await act(button('Review result'));
+      await act(button('Apply result to Live'));
+      await expect(resume).toHaveCount(0);
+      await act(next);
+      await act(picker.getByRole('button', { name: 'Mark activated and pass', exact: true }));
+      await expect(page.getByRole('button', { name: 'Set P2 active' })).toHaveAttribute('aria-pressed', 'true');
+      await act(next);
+      await expect(squadPicker.getByRole('option')).toHaveText([/P2.*Marine/]);
+      await act(picker.getByRole('button', { name: 'Close', exact: true }));
+      await act(page.locator('#btnSbUndo'));
+      await expect(page.getByRole('button', { name: 'Set P1 active' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(squad('p1', 'Marine').getByRole('button', { name: 'Toggle activation for Marine' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
     test('finishes the activation and passes as one undoable action', async ({ page, context }) => {
       const act = (el) => hasTouch ? el.tap() : el.press('Enter');
       if (!hasTouch) await page.setViewportSize({ width: 780, height: 410 });
@@ -582,6 +633,8 @@ for (const [device, viewport, landscape] of [
       const activation = squad('p1').getByRole('button', { name: 'Toggle activation for Marine' });
       const undo = page.getByRole('region', { name: 'Latest attack' }).getByRole('button', { name: 'Undo attack' });
       const side = (key) => page.getByRole('button', { name: `Set ${key} active` });
+      await page.locator('#sbClockHandoff').check();
+      await act(page.locator('[data-sb-clock="P1"]'));
       await act(squad('p1').getByRole('button', { name: 'Attack from squad' }));
       await act(button('Choose weapon'));
       await dialog.getByLabel('Measured distance (in.)').fill('10');
@@ -604,7 +657,10 @@ for (const [device, viewport, landscape] of [
         await act(button('Enter zero for natural hits'));
         await act(button('Review result'));
       }
+      await expect(dialog).toContainText('Pass starts the P2 clock');
       await act(button('Finish activation and pass'));
+      await expect(page.locator('[data-sb-clock="P2"]')).toContainText('Pause');
+      if (!hasTouch) await page.waitForFunction(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec < 5400);
       await expect(side('P2')).toHaveAttribute('aria-pressed', 'true');
       await expect(activation).toHaveAttribute('aria-pressed', 'true');
       const pin = page.getByRole('region', { name: 'Latest attack' });
@@ -628,6 +684,8 @@ for (const [device, viewport, landscape] of [
       await expect(side('P1')).toHaveAttribute('aria-pressed', 'true');
       await expect(activation).toHaveAttribute('aria-pressed', 'false');
       await expect(page.locator('#sbMatchNow')).toContainText('0–1');
+      await expect(page.locator('[data-sb-clock="P1"]')).toContainText('Pause');
+      if (!hasTouch) expect(await page.evaluate(() => SCTMG_SCOREBOARD.getStateSnapshot().p2.clockSec)).toBeLessThan(5400);
       if (!hasTouch) {
         await expect(pin).toBeFocused();
         await expect(pin).toBeInViewport({ ratio: 1 });
@@ -638,12 +696,15 @@ for (const [device, viewport, landscape] of [
       await act(button('Finish activation and pass'));
       await expect(squad('p2')).toContainText('4/6');
       await expect(side('P2')).toHaveAttribute('aria-pressed', 'true');
+      await act(page.locator('[data-sb-clock="P2"]'));
       await act(side('P1'));
       await act(side('P2'));
       await act(undo);
       await expect(squad('p2')).toContainText('6/6');
       await expect(activation).toHaveAttribute('aria-pressed', 'false');
       await expect(side('P2')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('[data-sb-clock="P1"]')).toContainText('Start Clock');
+      await expect(page.locator('[data-sb-clock="P2"]')).toContainText('Start Clock');
     });
 
     test('reopens recent targets and undoes a combined attack and activation', async ({ page, context }) => {
@@ -1586,6 +1647,27 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await expect(pin).toHaveCount(0);
     await expect(viewer.getByRole('region', { name: 'Attack undone' })).toBeVisible();
     expect(await viewer.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
+    await viewerContext.setOffline(false);
+    async function recordManual(hits) {
+      await marine.getByRole('button', { name: 'Resolve attack', exact: true }).click();
+      await button('Enter hits and saves manually').click();
+      await dialog.getByLabel('Hits rolled', { exact: true }).fill(String(hits));
+      await button('Apply result to Live').click();
+    }
+    await recordManual(1);
+    await page.getByRole('button', { name: 'Correct roll', exact: true }).click();
+    await dialog.getByLabel('Hits rolled', { exact: true }).fill('0');
+    await button('Save correction').click();
+    await recordManual(2);
+    await expect(pin).toContainText('2 damage');
+    await useViewerControl(viewer.getByRole('button', { name: 'Fullscreen', exact: true }));
+    const recentToggle = viewer.getByText('Recent attacks', { exact: true });
+    await useViewerControl(recentToggle);
+    const entries = viewer.locator('#sbViewerRecent li');
+    await expect(entries).toHaveText([/Corrected/, /Undone/]);
+    await score.click();
+    await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints + 2}`);
+    await expect(entries.first()).toBeVisible();
   } finally {
     await viewerContext.close();
   }

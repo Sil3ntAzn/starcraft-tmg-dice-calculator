@@ -171,6 +171,9 @@
 .sb-now-status, .sb-now-activation { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .sb-now-status > span, .sb-now-activation > span { font-size: 13px; }
 .sb-now-links { margin-inline-start: auto; }
+.sb-now-links .sb-resume-attack { font-weight: 700; white-space: normal; text-align: start; }
+.sb-now-links .sb-resume-attack[hidden] { display: none; }
+.sb-clock-handoff { align-self: center; min-height: 32px; }
 .sb-sync-note { color: var(--muted); font-size: 13px; }
 .sb-sync-note[data-sb-stale] { color: var(--text); font-weight: 700; }
 .sb-latest-attack {
@@ -215,6 +218,9 @@
 .sb-large-team [data-running]::before { content: "▶ "; }
 .sb-viewer-catchup { display: flex; align-items: center; gap: 8px 12px; padding: 8px 12px; }
 .sb-viewer-catchup > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sb-viewer-recent summary { padding: 8px 12px; cursor: pointer; font-weight: 700; }
+.sb-viewer-recent ul { margin: 0; padding: 0 12px 8px; display: grid; gap: 8px; list-style: none; }
+.sb-viewer-recent li { display: flex; flex-wrap: wrap; gap: 3px 10px; overflow-wrap: anywhere; }
 .sb-large-score-value { font-size: clamp(30px, 5vw, 72px); line-height: 1; color: var(--primary); white-space: nowrap; }
 .sb-viewer-active { margin-block-start: 8px; font-size: clamp(14px, 1.6vw, 22px); overflow-wrap: anywhere; }
 #sbViewerDetails[hidden] { display: none; }
@@ -263,6 +269,8 @@ html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-
 @media (any-pointer: coarse) {
   :is(#btnSbFullscreen, #btnSbViewerDetails, #btnSbViewerLatest, #btnSbWakeLock, #btnSbJumpCatchup,
     #btnSbDismissCatchup, .sb-latest-attack-actions .btn) { min-height: 44px; }
+  .sb-viewer-recent summary { min-height: 44px; align-content: center; }
+  .sb-clock-handoff { min-height: 44px; }
 }
 @media (max-width: 520px) {
   .live-attack-setup, .live-manual-counts { grid-template-columns: minmax(0, 1fr); }
@@ -392,6 +400,7 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
 
 @media screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) {
   .live-attack-dialog[open] { --live-attack-height: calc(100dvh - 14px); }
+  .live-manual-review:has([data-live-pass]:not([hidden])) { position: static; }
   .live-attack-dialog .guided-attack-counts > * { flex: 1 1 210px; }
   .live-attack-dialog .guided-actions .guided-primary { width: auto; }
   .live-attack-dialog form:has(#live-btnApplyAndPass:not([hidden])) {

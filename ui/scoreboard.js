@@ -32,6 +32,7 @@
   let viewerLarge = false;
   let viewerExpanded = false;
   let viewerDetails = false;
+  let viewerRecentOpen = false;
   let viewerCatchup = [];
   let viewerCatchupFrom = null;
   let wakeRequested = false;
@@ -80,12 +81,16 @@
     p3: { name: 'Player 3 (Ally)', faction: 'Protoss', resource: 2, supplyOnBoard: 0 },
     p4: { name: 'Player 4 (Ally)', faction: 'Terran', resource: 2, supplyOnBoard: 0 },
     activeClock: null, // 'P1' | 'P2' | null
+    clockHandoff: false,
+    clockHandoffRollId: null,
+    clockRevision: null,
     priorityResult: null,
     timeline: [], // [{ round, phase, text, score }]
     tableRollReceipts: [],
     lastTableRollId: null,
     pinnedAttackId: null,
     latestAttack: null,
+    recentAttacks: [],
     undoneAttack: null,
     activeSquad: null,
   };
@@ -334,6 +339,21 @@
       previous: receipt.previousResult || null, passedTo: receipt.handoff?.to || null };
   }
 
+  function rememberAttack(receipt, undone = false) {
+    const attack = publicAttack(receipt);
+    if (!attack?.id) return;
+    state.recentAttacks = [{ ...attack, undone }, ...state.recentAttacks.filter((row) => row.id !== attack.id)].slice(0, 4);
+  }
+
+  function publicRecentAttacks() {
+    const seen = new Set();
+    return [...state.recentAttacks, ...state.tableRollReceipts.slice(-4).reverse().map(publicAttack)].filter((attack) => {
+      if (!attack?.id || seen.has(attack.id)) return false;
+      seen.add(attack.id);
+      return true;
+    }).slice(0, 4);
+  }
+
   function recentAttackSetup(attacker) {
     const receipt = state.tableRollReceipts.findLast(({ entry }) =>
       entry?.liveAttack?.attack?.ctx?.weapon && sameTableSquad(entry.liveAttack.attacker, attacker));
@@ -389,7 +409,43 @@
       && Boolean(attackActivationPhase(attacker));
   }
 
-  function applyTableRoll(entry, { activateAt, pass = false } = {}) {
+  function getNextSquads() {
+    return getTableTargets().filter(attackCanPass);
+  }
+
+  function passClockTarget(attacker) {
+    const to = attacker.playerKey === 'p1' ? 'P2' : 'P1';
+    return state.clockHandoff && state.activeClock && state.activeClock !== to
+      && state[to.toLowerCase()].clockSec > 0 ? to : null;
+  }
+
+  function setRunningClock(clock, owner = null, joinUndo = false) {
+    state.activeClock = clock;
+    state.clockHandoffRollId = owner;
+    state.clockRevision = root.SCTMG_TABLE_ROLL_LOG.newId();
+    if (joinUndo && undoStack.length) undoStack.at(-1).clockRevisionAfter = state.clockRevision;
+  }
+
+  function finishSquad(attacker, phase, clockTo) {
+    if (roomRole === 'viewer' || !loadLatestTableState() || phase !== activationPhase()
+      || !getNextSquads().some((row) => sameTableSquad(row, attacker))) {
+      return { error: 'The active squad changed. Reopen the picker to see the current squads.' };
+    }
+    if (clockTo !== passClockTarget(attacker)) return { error: 'The match clock changed. Reopen the picker before passing.' };
+    const actor = deployedAttackSquad(attacker);
+    pushUndo();
+    actor.activatedFor = activationPhase();
+    delete actor.tableActivationRollId;
+    state.activeSide = attacker.playerKey === 'p1' ? 'P2' : 'P1';
+    state.handoffRollId = null;
+    if (clockTo) setRunningClock(clockTo, null, true);
+    logTimeline(`${actor.name} marked activated · Passed to ${state.activeSide}`);
+    saveState(true);
+    render();
+    return {};
+  }
+
+  function applyTableRoll(entry, { activateAt, pass = false, clockTo = null } = {}) {
     const expected = entry.live;
     if (roomRole === 'viewer') return { error: 'This is a read-only view. Ask the scorekeeper to record the roll.' };
     if (!loadLatestTableState()) return { error: 'The Live room changed. Reopen the intended room in Live.' };
@@ -409,6 +465,9 @@
     if (pass && (!activateAt || !attackCanPass(attacker))) {
       return { error: 'The active side or squad changed. Review the match or apply the result on its own.' };
     }
+    if (pass && clockTo !== passClockTarget(attacker)) {
+      return { error: 'The match clock changed. Review Attack setup or apply the result on its own.' };
+    }
     const previousRollId = state.lastTableRollId;
     pushUndo(entry.id);
     let activation;
@@ -424,14 +483,17 @@
       state.activeSide = handoff.to;
       state.handoffRollId = entry.id;
     }
+    const clockPass = pass && clockTo ? { previous: state.activeClock, previousRollId: state.clockHandoffRollId } : null;
+    if (clockPass) setRunningClock(clockTo, entry.id, true);
     setTableCondition(unit, target, entry.nextState, (unit.tableRevision || 0) + 1);
     recalcSupplyFromRoster(expected.playerKey);
     const after = tableTarget(expected.playerKey, unit);
     state.tableRollReceipts = [...receipts, {
-      id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry, activation, handoff,
+      id: entry.id, after: targetStamp(after), previousRollId, phase: activationPhase(), entry, activation, handoff, clockPass,
     }].slice(-100);
     state.pinnedAttackId = entry.id;
     state.undoneAttack = null;
+    rememberAttack(state.tableRollReceipts.at(-1));
     logTimeline(recordedAttackText(entry, target, handoff), entry.id);
     saveState(true);
     render();
@@ -449,6 +511,14 @@
     if (state.handoffRollId !== receipt.id) return;
     state.activeSide = receipt.handoff.side;
     state.handoffRollId = receipt.handoff.previousRollId;
+  }
+
+  function undoClockPass(receipt, joinUndo = false) {
+    if (!receipt.clockPass) return;
+    const later = state.tableRollReceipts.find((row) => row.clockPass?.previousRollId === receipt.id);
+    if (later) later.clockPass = receipt.clockPass;
+    if (state.clockHandoffRollId !== receipt.id) return;
+    setRunningClock(receipt.clockPass.previous, receipt.clockPass.previousRollId, joinUndo);
   }
 
   function undoAttackActivation(receipt, entry) {
@@ -479,7 +549,9 @@
     if (state.lastTableRollId !== entry.id || !receipt || recordedTargetStamp(target, expected) !== receipt.after) return stale;
     undoAttackActivation(receipt, receipt.entry || entry);
     undoAttackHandoff(receipt);
+    undoClockPass(receipt);
     state.undoneAttack = publicAttack(receipt.entry ? receipt : { entry });
+    rememberAttack(receipt.entry ? receipt : { entry }, true);
     unit.modelsAlive = expected.modelsAlive;
     unit.status = expected.status;
     unit.tableDamageMarker = expected.damageMarker;
@@ -548,12 +620,15 @@
       // An undo followed by a different edit can produce the same squad condition.
       receipt.editVersion = root.SCTMG_TABLE_ROLL_LOG.newId();
       state.pinnedAttackId = id;
+      rememberAttack(receipt);
       const event = state.timeline.find((row) => row.rollId === id);
       if (event) event.text = recordedAttackText(replacement, target, receipt.handoff) + ' · Corrected';
     } else {
       undoAttackActivation(receipt, entry);
       undoAttackHandoff(receipt);
+      undoClockPass(receipt, true);
       state.undoneAttack = publicAttack({ entry });
+      rememberAttack({ ...receipt, entry }, true);
       state.tableRollReceipts = state.tableRollReceipts.filter((row) => row.id !== id);
       if (state.pinnedAttackId === id) state.pinnedAttackId = null;
       state.timeline = state.timeline.filter((row) => row.rollId !== id);
@@ -698,10 +773,14 @@
       mode: parsed.mode === '2v2' ? '2v2' : '1v1',
       activeSide: (parsed.activeSide || parsed.firstPlayer) === 'P2' ? 'P2' : 'P1',
       handoffRollId: parsed.handoffRollId || null,
+      clockHandoff: Boolean(parsed.clockHandoff),
+      clockHandoffRollId: parsed.clockHandoffRollId || null,
+      clockRevision: parsed.clockRevision || null,
       timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
       tableRollReceipts: Array.isArray(parsed.tableRollReceipts) ? parsed.tableRollReceipts : [],
       pinnedAttackId: parsed.pinnedAttackId || null,
       latestAttack: parsed.latestAttack || null,
+      recentAttacks: Array.isArray(parsed.recentAttacks) ? parsed.recentAttacks.slice(0, 4) : [],
       undoneAttack: parsed.undoneAttack || null,
       activeSquad: parsed.activeSquad || null,
     };
@@ -842,6 +921,7 @@
       missionName: state.missionName, deploymentName: state.deploymentName, startingSupply: state.startingSupply,
       extraSupplyPerRound: state.extraSupplyPerRound, markers: state.markers, timeline: state.timeline.slice(0, 14),
       latestAttack: publicAttack(attackReceipt()),
+      recentAttacks: publicRecentAttacks(),
       undoneAttack: state.undoneAttack,
       activeSquad: publicActiveSquad(),
       p1: publicPlayer(state.p1), p2: publicPlayer(state.p2), p3: publicPlayer(state.p3), p4: publicPlayer(state.p4),
@@ -885,6 +965,7 @@
     roomRole = 'local';
     viewerReady = false;
     viewerExpanded = viewerDetails = false;
+    viewerRecentOpen = false;
     container?.classList.remove('sb-viewer-expanded');
     try { sessionStorage.removeItem(HOST_ROOM_KEY); } catch { /* Browser storage may be unavailable. */ }
   }
@@ -1021,11 +1102,13 @@
       ${syncSession ? `<span class="sb-sync-note" data-sb-sync-status ${readOnly && !syncSession.viewerIsCurrent() ? 'data-sb-stale' : ''} role="status">${esc(roomFeedback())}</span>` : ''}
       ${readOnly ? '' : `<div class="inline-controls sb-now-links">
         <button type="button" class="btn btn-xs btn-primary" id="btnSbStartAttack" ${deployed.length ? '' : 'disabled'}>Start attack</button>
+        <button type="button" class="btn btn-xs" id="btnSbNextSquad" ${state.phaseIdx < 3 && activated < deployed.length ? '' : 'disabled'}>Next squad</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbRoster-${activeKey}">Squads</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbObjectives">Objectives</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbSupply-${activeKey}">Supply</button>
         <button type="button" class="btn btn-xs" data-sb-jump="sbTimelineHeading">Timeline</button>
         ${gameNightMode ? '<button type="button" class="btn btn-xs" id="btnSbExitGameNight">Exit Game Night</button>' : ''}
+        <button type="button" class="btn btn-xs sb-resume-attack" id="btnSbResumeAttack" hidden></button>
       </div>`}
     </section>`;
   }
@@ -1070,6 +1153,19 @@
         <div>${detail}</div>
       </div>
     </section>` : '';
+  }
+
+  function viewerRecentAttacks() {
+    const featured = state.latestAttack?.id || state.undoneAttack?.id;
+    const attacks = state.recentAttacks.filter((row) => row?.id && row.id !== featured).slice(0, 2);
+    if (!attacks.length) return '';
+    return `<details class="card sb-viewer-recent" id="sbViewerRecent" ${viewerRecentOpen ? 'open' : ''}>
+      <summary id="sbViewerRecentToggle">Recent attacks</summary>
+      <ul>${attacks.map((attack) => `<li>
+        <strong>${esc(attack.weapon)} → ${esc(attack.defender)}</strong>
+        <span>${attack.undone ? 'Undone' : `${esc(attack.damage)} damage · ${esc(attack.kills)} lost${attack.previous ? ' · Corrected' : ''}`}</span>
+      </li>`).join('')}</ul>
+    </details>`;
   }
 
   function largeViewerScore() {
@@ -1214,6 +1310,7 @@
           <div role="status"><strong>While you were away</strong><div>${viewerCatchup.map(esc).join(' · ')}</div></div>
           <button class="btn btn-sm" id="btnSbDismissCatchup" type="button">Dismiss</button>
         </section>` : ''}
+        ${expanded ? viewerRecentAttacks() : ''}
         <div class="sb-viewer-layout" id="sbViewerDetails" ${expanded && !viewerDetails ? 'hidden' : ''}>
           <div class="sb-viewer-summary">
             <div class="sb-players-grid sb-viewer-players">${['p1', 'p2'].map((key) => {
@@ -1456,6 +1553,7 @@
           <div class="inline-controls">
             <button type="button" id="btnSbFullscreen" class="btn btn-sm ${gameNightMode ? 'btn-primary' : ''}" title="Toggle oversized Game-Night Fullscreen touch layout for tablets &amp; phones beside the tabletop!">${gameNightMode ? '✕ Exit Game Night' : '🖥️ Game-Night Mode'}</button>
             <button type="button" id="btnSbVoiceCues" class="btn btn-sm ${voiceCues ? 'btn-primary' : ''}" title="Speak StarCraft phase changes, Supply Limit warnings, Final Round Unlimited Supply &amp; 10m/5m/1m clock callouts!">🎙️ Cues: ${voiceCues ? 'ON' : 'OFF'}</button>
+            <label class="chk-inline sb-clock-handoff"><input type="checkbox" id="sbClockHandoff" ${state.clockHandoff ? 'checked' : ''}> Switch running clock on pass</label>
             <button type="button" id="btnSbNextRound" class="btn btn-sm btn-primary">Next Round →</button>
             <button type="button" id="btnSbRollMatch" class="btn btn-sm">🎲 Roll Match</button>
             <button type="button" id="btnSbUndo" class="btn btn-sm" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button>
@@ -1736,6 +1834,8 @@
   function render() {
     if (!container) return;
     if (roomRole === 'viewer') {
+      const recent = container.querySelector('#sbViewerRecent');
+      if (recent) viewerRecentOpen = recent.open;
       const expandedScroll = container.scrollTop;
       const timeline = container.querySelector('#sbViewerTimeline');
       const scrollTop = timeline?.scrollTop || 0;
@@ -1751,7 +1851,7 @@
         updatedTimeline.scrollTop = row ? row.getBoundingClientRect().top - updatedTimeline.getBoundingClientRect().top - anchorOffset : scrollTop;
       }
       if (['btnSbLeaveViewer', 'btnSbLargeViewer', 'btnSbFullscreen', 'btnSbViewerDetails', 'btnSbViewerLatest', 'btnSbWakeLock',
-        'btnSbJumpCatchup', 'btnSbDismissCatchup', 'sbViewerCatchup', 'sbViewerTimeline'].includes(focused)) {
+        'btnSbJumpCatchup', 'btnSbDismissCatchup', 'sbViewerCatchup', 'sbViewerTimeline', 'sbViewerRecentToggle'].includes(focused)) {
         container.querySelector(`#${focused}`)?.focus({ preventScroll: true });
       }
       container.querySelector('#btnSbLargeViewer')?.addEventListener('click', () => {
@@ -1844,6 +1944,18 @@
   function refreshAttackActions() {
     if (!container || roomRole === 'viewer' || !root.SCTMG_LIVE_ATTACK) return;
     const { attacks, corrections } = root.SCTMG_LIVE_ATTACK.getDrafts();
+    const resumeAttack = container.querySelector('#btnSbResumeAttack');
+    if (resumeAttack) {
+      const choices = attacks.length ? root.SCTMG_LIVE_ATTACK.resumeChoices(getTableTargets(), attacks) : [];
+      const active = (state.activeSide || state.firstPlayer).toLowerCase();
+      const choice = choices.find(({ attacker }) => attacker?.playerKey === active) || choices[0];
+      resumeAttack.hidden = !choice;
+      if (choice) {
+        resumeAttack.dataset.draftId = choice.draft.id;
+        resumeAttack.textContent = `Resume ${choice.attacker?.name || 'manual attack'} → ${choice.defender.name} · ${choice.stage}`;
+        resumeAttack.title = `${choice.attacker?.label || 'Manual attack'} → ${choice.defender.label}`;
+      } else delete resumeAttack.dataset.draftId;
+    }
     const roomCode = syncSession?.roomCode || '';
     container.querySelectorAll('[data-sb-attack]').forEach((button) => {
       const [playerKey, uid] = button.dataset.sbAttack.split('|');
@@ -1893,6 +2005,9 @@
     container.querySelector('#btnSbStartAttack')?.addEventListener('click', () => {
       if (loadLatestTableState()) root.SCTMG_LIVE_ATTACK.openFrom(state.activeSide.toLowerCase());
     });
+    container.querySelector('#btnSbNextSquad')?.addEventListener('click', () => root.SCTMG_LIVE_ATTACK.openNextSquad());
+    container.querySelector('#btnSbResumeAttack')?.addEventListener('click', (event) =>
+      root.SCTMG_LIVE_ATTACK.resumeFromMatch(event.currentTarget.dataset.draftId));
     container.querySelectorAll('[data-sb-start-from]').forEach((button) => button.addEventListener('click', () => {
       const key = button.dataset.sbStartFrom;
       root.SCTMG_LIVE_ATTACK.openFrom(key.split('|')[0], key);
@@ -1994,10 +2109,18 @@
     }));
     container.querySelectorAll('[data-sb-clock]').forEach((b) => b.addEventListener('click', () => {
       const tag = b.dataset.sbClock;
-      state.activeClock = state.activeClock === tag ? null : tag;
+      if (!loadLatestTableState()) return;
+      setRunningClock(state.activeClock === tag ? null : tag);
       saveState(true);
       render();
     }));
+    container.querySelector('#sbClockHandoff')?.addEventListener('change', (event) => {
+      if (!loadLatestTableState()) return;
+      state.clockHandoff = event.target.checked;
+      saveState(true);
+      render();
+      container.querySelector('#sbClockHandoff')?.focus({ preventScroll: true });
+    });
     container.querySelectorAll('[data-sb-marker]').forEach((b) => b.addEventListener('click', () => {
       const id = Number(b.dataset.sbMarker);
       const mk = state.markers.find((m) => m.id === id);
@@ -2183,12 +2306,21 @@
         return;
       }
       try {
-        const { state: previous, rollId, restoredRoll } = undoStack.pop();
+        const { state: previous, rollId, restoredRoll, clockRevisionAfter } = undoStack.pop();
         const prev = JSON.parse(previous);
         if (prev && typeof prev === 'object') {
-          const undoneAttack = rollId && publicAttack(state.tableRollReceipts.find((row) => row.id === rollId));
+          const undoneReceipt = rollId && state.tableRollReceipts.find((row) => row.id === rollId);
+          const undoneAttack = publicAttack(undoneReceipt);
+          for (const side of ['p1', 'p2']) prev[side].clockSec = state[side].clockSec;
+          if (!clockRevisionAfter || clockRevisionAfter !== state.clockRevision) {
+            for (const key of ['activeClock', 'clockHandoffRollId', 'clockRevision']) prev[key] = state[key];
+          }
+          prev.clockHandoff = state.clockHandoff;
           state = prev;
-          if (undoneAttack) state.undoneAttack = undoneAttack;
+          if (undoneAttack) {
+            state.undoneAttack = undoneAttack;
+            rememberAttack(undoneReceipt, true);
+          }
           saveState(true);
           if (rollId) {
             const log = root.SCTMG_TABLE_ROLL_LOG;
@@ -2204,6 +2336,7 @@
     on('btnSbReset', () => {
       pushUndo();
       state.undoneAttack = null;
+      state.recentAttacks = [];
       state.round = 1;
       state.phaseIdx = 0;
       state.activeSide = state.firstPlayer;
@@ -2232,7 +2365,7 @@
       }
       for (const c of (state.p1.cards || [])) c.exhausted = false;
       for (const c of (state.p2.cards || [])) c.exhausted = false;
-      state.activeClock = null;
+      setRunningClock(null, null, true);
       state.markers.forEach((m) => { m.owner = m.id === 5 ? 'Neutral' : (m.id % 2 === 1 ? 'P1' : 'P2'); });
       saveState(true);
       render();
@@ -2341,6 +2474,9 @@
 
   function init(el, cbs) {
     container = el;
+    root.addEventListener('storage', (event) => {
+      if (event.key === root.SCTMG_TABLE_ROLL_LOG?.storageKey) refreshAttackActions();
+    });
     document.addEventListener('visibilitychange', () => {
       if (roomRole === 'viewer' && viewerIsExpanded()) keepViewerAwake();
     });
@@ -2455,5 +2591,5 @@
     return { ...state, roomCode: syncSession ? syncSession.roomCode : '' };
   }
 
-  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, recentAttackTargets, attackActivationPhase, attackCanPass, refreshAttackActions };
+  return { init, render, loadMission, connectRoom, computeCareerAnalytics, refreshRoundCardsAndStatuses, getEffectiveSupplyPool, getTeamSupply, openSubTab, renderStreamOverlay, getStateSnapshot, buildBattleReportMarkdown, exportBattleReportPng, getTableTargets, sameTableSquad, applyTableRoll, undoTableRoll, getTableRollCorrection, correctTableRoll, retractTableRoll, recentAttackSetup, recentAttackTargets, attackActivationPhase, attackCanPass, getNextSquads, finishSquad, passClockTarget, refreshAttackActions };
 }));

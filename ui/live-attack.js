@@ -65,6 +65,26 @@
     };
   }
 
+  function resumeChoices(targets, drafts = getDrafts().attacks) {
+    const stageNames = { attack: 'Attack dice', armour: 'Armour saves', evade: 'Evade saves', result: 'Result preview' };
+    return drafts.flatMap((draft) => {
+      const defender = targets.find((row) => score().sameTableSquad(row, draft.target));
+      const attacker = draftAttacker(draft, targets);
+      const expectedAttacker = draft.manual?.open ? draft.manual.attackerRef || draft.manual.attackerKey
+        : draft.attackerRef || draft.attacker;
+      if (!defender || (expectedAttacker && !attacker)) return [];
+      const stage = draft.manual?.open ? 'Manual dice' : stageNames[draft.dice?.trail?.at(-1)] || 'Attack setup';
+      return [{ draft, defender, attacker, stage }];
+    });
+  }
+
+  function resumeFromMatch(id) {
+    openShell(() => document.getElementById('btnSbResumeAttack'));
+    const choice = resumeChoices(score().getTableTargets()).find(({ draft }) => draft.id === id);
+    if (choice) showAttack(choice.defender, choice.draft, true);
+    else status('This attack draft is no longer available in the current match.');
+  }
+
   function saveCorrection(correction, patch) {
     const { entry, version } = correction;
     const drafts = correctionDrafts();
@@ -79,7 +99,7 @@
       row.id !== correction.entry.id || row.version !== correction.version) };
   }
 
-  function openShell(triggerLookup) {
+  function openShell(triggerLookup, title = 'Resolve attack in Live') {
     if (!dialog) {
       dialog = document.getElementById('liveAttackDialog');
       body = dialog.querySelector('#liveAttackBody');
@@ -104,6 +124,7 @@
       });
     }
     returnTo = triggerLookup;
+    document.getElementById('liveAttackTitle').textContent = title;
     status('');
     if (!dialog.open) dialog.showModal();
   }
@@ -309,8 +330,9 @@
     else status('The defender is no longer deployed. Close this panel and choose a squad in Live.');
   }
 
-  function finish(entry, correction, activateAt, pass = false) {
-    const result = correction ? score().correctTableRoll(entry, correction.version) : score().applyTableRoll(entry, { activateAt, pass });
+  function finish(entry, correction, activateAt, pass = false, clockTo = null) {
+    const result = correction ? score().correctTableRoll(entry, correction.version)
+      : score().applyTableRoll(entry, { activateAt, pass, clockTo });
     if (result.error) {
       status(result.error);
       return false;
@@ -328,12 +350,15 @@
   function showGuided(attack, target, attacker, setup, saved, correction, chooseCorrectionCount = false) {
     status('');
     const activateAt = !correction && score().attackActivationPhase(attacker);
+    const canPass = Boolean(activateAt && score().attackCanPass(attacker));
+    const clockTo = canPass ? score().passClockTarget(attacker) : null;
     const focusStage = root.SCTMG_ATTACK_WORKFLOW.renderPhysicalAttack(body, attack, {
       idPrefix: 'live-',
       setupLabel: 'Attack setup',
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       canActivate: Boolean(activateAt),
-      canPass: Boolean(activateAt && score().attackCanPass(attacker)),
+      canPass,
+      passClockTo: clockTo,
       fastEntry: true,
       onStep: revealGuidedStep,
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
@@ -356,7 +381,7 @@
           nextState: { modelsAlive: outcome.modelsAlive, shielded: outcome.shielded,
             damageMarker: Math.max(0, outcome.damageMarker - (outcome.shielded ? 0 : outcome.remainingShield)) },
         }, correction?.entry.id || setup.id);
-        finish(entry, correction, action === 'apply' ? null : activateAt, action === 'pass');
+        finish(entry, correction, action === 'apply' ? null : activateAt, action === 'pass', action === 'pass' ? clockTo : null);
       },
     }, saved);
     if (chooseCorrectionCount && root.matchMedia('(pointer: fine)').matches) {
@@ -422,6 +447,7 @@
           ${correction ? `<p class="muted">Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}</p>` : ''}
           <p class="live-match-preview" aria-live="polite"></p>
           <p class="muted" data-manual-hint role="status"></p>
+          ${correction ? '' : '<p class="muted" data-live-pass-clock hidden></p>'}
           <div class="inline-controls">
             <button type="submit" class="btn btn-primary">${correction ? 'Save correction' : 'Apply result to Live'}</button>
             ${correction ? '' : '<button type="submit" class="btn" data-live-activate hidden>Apply and mark squad activated</button>'}
@@ -439,6 +465,7 @@
     const activate = form.querySelector('[data-live-activate]');
     const pass = form.querySelector('[data-live-pass]');
     let activateAt = null;
+    let clockTo = null;
     const read = (property = 'valueAsNumber') => ({
       weapon: form.elements.weapon.value.trim(),
       attackerKey: form.elements.attackerKey?.value || '',
@@ -467,6 +494,10 @@
         activate.disabled = apply.disabled || !activateAt;
         pass.hidden = !score().attackCanPass(actor);
         pass.disabled = apply.disabled || pass.hidden;
+        clockTo = pass.hidden ? null : score().passClockTarget(actor);
+        const clockHint = form.querySelector('[data-live-pass-clock]');
+        clockHint.hidden = !clockTo;
+        clockHint.textContent = clockTo ? `Pass starts the ${clockTo} clock.` : '';
       }
       const draft = read('value');
       if (correction) saveCorrection(correction, { manual: draft });
@@ -502,7 +533,8 @@
         damage: outcome.totalIncomingDmg, kills: outcome.kills, supplyBefore: outcome.supplyBefore, supplyAfter: outcome.supplyAfter,
         counts: `${counts.hits} hits · ${counts.bypass} bypass · ${counts.armorSaved} Armour · ${counts.evadeSaved} Evade`,
         nextState: outcome.nextState }, correction?.entry.id || id), correction,
-      event.submitter === activate || event.submitter === pass ? activateAt : null, Boolean(pass && event.submitter === pass));
+      event.submitter === activate || event.submitter === pass ? activateAt : null,
+      Boolean(pass && event.submitter === pass), event.submitter === pass ? clockTo : null);
     });
     body.querySelector('[data-back-live-setup]')?.addEventListener('click', () => {
       refreshSetup(target, { ...setup, started: true, manual: { ...read('value'), open: false } });
@@ -544,8 +576,61 @@
     return Array.isArray(liveAttackPickers) ? liveAttackPickers : [];
   }
 
-  function openFrom(side, preferredAttacker) {
-    openShell(() => (preferredAttacker && Array.from(document.querySelectorAll('[data-sb-start-from]'))
+  function openNextSquad() {
+    openShell(() => document.getElementById('btnSbNextSquad'), 'Choose the next squad');
+    const squads = score().getNextSquads();
+    if (!squads.length) {
+      body.innerHTML = '<p>There are no unactivated deployed squads on the active side.</p>';
+      focusStart();
+      return;
+    }
+    const phase = score().attackActivationPhase(squads[0]);
+    const targets = score().getTableTargets();
+    const canAttack = targets.some((row) => row.playerKey !== squads[0].playerKey);
+    body.innerHTML = `<form class="live-attack-setup">
+      <label>Next squad <select name="squad" required>
+        ${squads.length === 1 ? '' : '<option value="">Choose a squad</option>'}
+        ${squads.map((row) => `<option value="${escape(squadKey(row))}">${escape(row.label)}</option>`).join('')}
+      </select></label>
+      <p class="muted" data-next-clock hidden></p>
+      ${canAttack ? '<button class="btn btn-primary" type="submit" value="attack">Choose target</button>' : ''}
+      <button class="btn" type="${canAttack ? 'submit' : 'button'}" value="pass">Mark activated and pass</button>
+    </form>`;
+    const form = body.querySelector('form');
+    const passButton = form.querySelector('[value="pass"]');
+    let clockTo;
+    const selected = () => squads.find((row) => squadKey(row) === form.elements.squad.value);
+    function update() {
+      const actor = selected();
+      clockTo = actor ? score().passClockTarget(actor) : null;
+      const clockHint = form.querySelector('[data-next-clock]');
+      clockHint.hidden = !clockTo;
+      clockHint.textContent = clockTo ? `Pass starts the ${clockTo} clock.` : '';
+      form.querySelectorAll('button').forEach((button) => { button.disabled = !actor; });
+    }
+    function submit(pass) {
+      const actor = selected();
+      const current = score().getNextSquads().find((row) => score().sameTableSquad(row, actor));
+      if (!current || score().attackActivationPhase(current) !== phase) {
+        return status('The active squad or phase changed. Reopen the picker to see the current squads.');
+      }
+      if (!pass) return openFrom(current.playerKey, squadKey(current), 'btnSbNextSquad');
+      const result = score().finishSquad(current, phase, clockTo);
+      if (result.error) return status(result.error);
+      dialog.close();
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submit(event.submitter === passButton);
+    });
+    if (!canAttack) passButton.addEventListener('click', () => submit(true));
+    update();
+    focusDesktopControl(form.elements.squad);
+  }
+
+  function openFrom(side, preferredAttacker, trigger) {
+    openShell(() => document.getElementById(trigger) || (preferredAttacker && Array.from(document.querySelectorAll('[data-sb-start-from]'))
       .find((el) => el.dataset.sbStartFrom === preferredAttacker)) || document.getElementById('btnSbStartAttack'));
     const targets = score().getTableTargets();
     let attackers = targets.filter((row) => row.playerKey === side);
@@ -753,5 +838,5 @@
     return false;
   }
 
-  root.SCTMG_LIVE_ATTACK = { open, openFrom, openCorrection, undo, getDrafts };
+  root.SCTMG_LIVE_ATTACK = { open, openFrom, openNextSquad, openCorrection, resumeFromMatch, resumeChoices, undo, getDrafts };
 }(globalThis));

@@ -412,7 +412,8 @@
           <p>${result.finalDamageDice} unsaved × ${ctx.effDmg} = ${result.rawDamage} damage before allocation.</p>
           <p>${outcome.damageDealt} damage dealt · ${casualties} · ${outcome.modelsAlive}/${defenderBefore.modelsAlive} remain${supply}.</p>
           ${condition ? `<p>${esc(condition)}</p>` : ''}
-          ${callbacks.fastEntry && skipped.length ? `<p class="muted">Skipped ${skipped.join(' and ')} · no dice to roll</p>` : ''}`;
+          ${callbacks.fastEntry && skipped.length ? `<p class="muted">Skipped ${skipped.join(' and ')} · no dice to roll</p>` : ''}
+          ${callbacks.passClockTo ? `<p class="muted">Pass starts the ${esc(callbacks.passClockTo)} clock.</p>` : ''}`;
       }
     }
 
