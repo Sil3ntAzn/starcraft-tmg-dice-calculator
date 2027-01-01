@@ -84,9 +84,14 @@
       dialog = document.getElementById('liveAttackDialog');
       body = dialog.querySelector('#liveAttackBody');
       notice = dialog.querySelector('#liveAttackNotice');
-      root.addEventListener('resize', () => {
-        if (dialog.open) root.requestAnimationFrame(revealGuidedStep);
-      });
+      let viewportWidth = root.innerWidth;
+      let viewportHeight = root.innerHeight;
+      new ResizeObserver(() => {
+        if (viewportWidth === root.innerWidth && viewportHeight === root.innerHeight) return;
+        viewportWidth = root.innerWidth;
+        viewportHeight = root.innerHeight;
+        revealGuidedStep();
+      }).observe(dialog);
       dialog.querySelector('[data-close-live-attack]').addEventListener('click', () => dialog.close());
       dialog.addEventListener('close', () => {
         if (dialog.open) return;
@@ -115,6 +120,10 @@
   function focusStart(element = document.getElementById('liveAttackTitle')) {
     dialog.scrollTop = 0;
     element.focus({ preventScroll: true });
+  }
+
+  function focusDesktopControl(element) {
+    focusStart(root.matchMedia('(pointer: fine)').matches ? element : undefined);
   }
 
   function revealGuidedStep() {
@@ -343,7 +352,9 @@
     } else {
       body.querySelector('#live-guidedAttackHeading')?.focus({ preventScroll: true });
     }
-    if (saved?.trail?.length > 1 || root.matchMedia('(orientation: landscape) and (max-height: 540px)').matches) {
+    if (saved?.trail?.length > 1 || root.matchMedia(
+      '(orientation: landscape) and (max-height: 540px), (pointer: fine) and (max-height: 720px)'
+    ).matches) {
       revealGuidedStep();
     }
   }
@@ -454,7 +465,7 @@
       refreshSetup(target, { ...setup, started: true, manual: { ...read('value'), open: false } });
     });
     update();
-    focusStart(correction && root.matchMedia('(pointer: fine)').matches ? form.elements.hits : undefined);
+    focusDesktopControl(correction || saved.open ? form.elements.hits : undefined);
   }
 
   function showAttack(target, draft, resume) {
@@ -482,7 +493,7 @@
       if (draft) showAttack(current, draft, true);
       else status('This draft is no longer available. Reopen the squad to see the current attacks.');
     }));
-    focusStart();
+    focusDesktopControl(body.querySelector('[data-resume-attack]'));
   }
 
   function attackPickers() {
@@ -566,7 +577,8 @@
       if (remaining.length !== pickers.length) log().save({ liveAttackPickers: remaining });
     });
     update();
-    focusStart();
+    const { attacker, defender } = form.elements;
+    focusDesktopControl(!attacker.value ? attacker : !defender.value ? defender : next);
   }
 
   function openCorrection(id, options = {}) {
@@ -612,7 +624,7 @@
       if (error) return status(error);
       dialog.close();
     });
-    focusStart();
+    focusDesktopControl(body.querySelector('[data-edit-dice]'));
   }
 
   function retract(correction) {
