@@ -17,6 +17,7 @@
   const HISTORY_KEY = 'sctmg_match_history_v1';
   const HOST_ROOM_KEY = 'sctmg_live_host_v1';
   const VIEWER_DISPLAY_KEY = 'sctmg_viewer_large_v1';
+  const VIEWER_FULLSCREEN_KEY = 'sctmg_viewer_fullscreen_v1';
   const PHASES = ['1. Movement', '2. Assault', '3. Combat', '4. Scoring & Cleanup'];
   const RES_LABELS = { Terran: 'Command Points (CP)', Zerg: 'Biomass (BM)', Protoss: 'Psionic Energy (PE)' };
 
@@ -393,7 +394,7 @@
     let activation;
     if (activateAt && attackActivationPhase(attacker)) {
       const { unit: actor } = findTableTarget(attacker);
-      activation = { previous: actor.activatedFor || null, phase: activateAt };
+      activation = { previous: actor.activatedFor || null, previousRollId: actor.tableActivationRollId || null, phase: activateAt };
       actor.activatedFor = activateAt;
       actor.tableActivationRollId = entry.id;
     }
@@ -416,9 +417,15 @@
     const attacker = entry.liveAttack?.attacker || entry.liveAttacker;
     if (!attacker) return;
     const { unit, target } = findTableTarget(attacker);
-    if (!sameRosterInstance(target, attacker) || unit.tableActivationRollId !== entry.id) return;
-    if (unit.activatedFor === receipt.activation.phase) unit.activatedFor = receipt.activation.previous;
+    if (!sameRosterInstance(target, attacker)) return;
+    const { previous, previousRollId, phase } = receipt.activation;
+    const later = state.tableRollReceipts.find((row) => row.activation?.previousRollId === entry.id);
+    if (later) Object.assign(later.activation, { previous, previousRollId });
+    if (unit.tableActivationRollId !== entry.id) return;
     delete unit.tableActivationRollId;
+    if (unit.activatedFor !== phase) return;
+    unit.activatedFor = previous;
+    if (previousRollId) unit.tableActivationRollId = previousRollId;
   }
 
   function undoTableRoll(entry) {
@@ -815,6 +822,7 @@
   }
 
   function disconnectRoom() {
+    if (roomRole === 'viewer') rememberViewerFullscreen(false);
     syncSession?.disconnect();
     syncSession = null;
     if (roomRole === 'viewer' && watchBackup) {
@@ -843,6 +851,8 @@
     if (viewer) watchBackup = state;
     if (viewer) {
       try { viewerLarge = localStorage.getItem(VIEWER_DISPLAY_KEY) === '1'; } catch { viewerLarge = false; }
+      try { viewerExpanded = sessionStorage.getItem(VIEWER_FULLSCREEN_KEY) === code; } catch { viewerExpanded = false; }
+      container?.classList.toggle('sb-viewer-expanded', viewerExpanded);
     }
     const host = hosted || { code, hostId: root.SCTMG_TABLE_ROLL_LOG.newId(), revision: 0 };
     const cached = viewer ? root.SCTMG_LIVE_ROOM.getCachedSnapshot(code) : null;
@@ -997,6 +1007,13 @@
     return viewerExpanded || document.fullscreenElement === container;
   }
 
+  function rememberViewerFullscreen(expanded) {
+    try {
+      if (expanded && syncSession) sessionStorage.setItem(VIEWER_FULLSCREEN_KEY, syncSession.roomCode);
+      else sessionStorage.removeItem(VIEWER_FULLSCREEN_KEY);
+    } catch { /* The current view still works. */ }
+  }
+
   async function toggleViewerFullscreen() {
     if (document.fullscreenElement === container) {
       await document.exitFullscreen();
@@ -1012,6 +1029,7 @@
     viewerExpanded = !viewerExpanded;
     viewerDetails = false;
     container.classList.toggle('sb-viewer-expanded', viewerExpanded);
+    rememberViewerFullscreen(viewerExpanded);
     render();
   }
 
@@ -1025,7 +1043,7 @@
           <div class="inline-controls">
             ${expanded ? `<button type="button" class="btn btn-sm" id="btnSbViewerDetails" aria-expanded="${viewerDetails}" aria-controls="sbViewerDetails">${viewerDetails ? 'Hide timeline' : 'Show timeline'}</button>`
               : `<button type="button" class="btn btn-sm ${viewerLarge ? 'btn-primary' : ''}" id="btnSbLargeViewer" aria-pressed="${viewerLarge}">Large text</button>`}
-            ${viewerReady ? `<button type="button" class="btn btn-sm" id="btnSbFullscreen">${expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>` : ''}
+            ${viewerReady || expanded ? `<button type="button" class="btn btn-sm" id="btnSbFullscreen">${expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>` : ''}
             ${expanded ? '' : '<button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>'}
           </div>
         </div>
@@ -1900,6 +1918,7 @@
       u.status = 'deployed';
       u.statuses = { ...defaultUnitStatuses(), stationary: false };
       u.activatedFor = null;
+      delete u.tableActivationRollId;
       u.tableDamageMarker = 0;
       u.tableRevision = (u.tableRevision || 0) + 1;
       if (u.modelsAlive <= 0) u.modelsAlive = u.modelsMax;
@@ -2014,6 +2033,7 @@
           ru.modelsAlive = ru.modelsMax;
           ru.statuses = defaultUnitStatuses();
           ru.activatedFor = null;
+          delete ru.tableActivationRollId;
           ru.tableDamageMarker = 0;
           ru.tableRevision = (ru.tableRevision || 0) + 1;
           ru.tableInstance = root.SCTMG_TABLE_ROLL_LOG.newId();
@@ -2133,6 +2153,7 @@
     document.addEventListener('fullscreenchange', () => {
       if (roomRole !== 'viewer') return;
       viewerDetails = false;
+      rememberViewerFullscreen(viewerIsExpanded());
       render();
       container.querySelector('#btnSbFullscreen')?.focus({ preventScroll: true });
     });

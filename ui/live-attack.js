@@ -328,6 +328,7 @@
       applyLabel: correction ? 'Save correction' : 'Apply result to Live',
       canActivate: Boolean(activateAt),
       fastEntry: true,
+      onStep: revealGuidedStep,
       originalResult: correction ? `Recorded: ${correction.entry.damage} damage · ${correction.entry.kills} lost · Supply ${correction.entry.supplyBefore} → ${correction.entry.supplyAfter}` : '',
       onExit: correction ? null : () => {
         refreshSetup(target, savedAttacks(target).find((row) => row.id === setup.id) || setup);
@@ -519,8 +520,8 @@
     openShell(() => (preferredAttacker && Array.from(document.querySelectorAll('[data-sb-start-from]'))
       .find((el) => el.dataset.sbStartFrom === preferredAttacker)) || document.getElementById('btnSbStartAttack'));
     const targets = score().getTableTargets();
-    const attackers = targets.filter((row) => row.playerKey === side);
-    const defenders = targets.filter((row) => row.playerKey !== side);
+    let attackers = targets.filter((row) => row.playerKey === side);
+    let defenders = targets.filter((row) => row.playerKey !== side);
     if (!attackers.length || !defenders.length) {
       body.innerHTML = '<p>Deploy a squad on each side to start an attack.</p>';
       focusStart();
@@ -568,6 +569,15 @@
       recent.innerHTML = targets.map((target) =>
         `<button type="button" class="btn" data-recent-target="${escape(squadKey(target))}">${escape(target.label)}</button>`).join('');
     }
+    function refreshSquadChoices(current, attacker, target) {
+      attackers = current.filter((row) => row.playerKey === side);
+      defenders = current.filter((row) => row.playerKey !== side);
+      form.elements.attacker.innerHTML = '<option value="">Choose a squad</option>' + options(attackers, attacker && squadKey(attacker));
+      form.elements.defender.innerHTML = '<option value="">Choose a target</option>' + options(defenders, target && squadKey(target));
+      update();
+      updateRecentTargets();
+      status('A squad is no longer deployed. Choose from the updated squads.');
+    }
     function update() {
       const target = selectedTarget();
       const attacker = selectedAttacker();
@@ -582,6 +592,7 @@
       next.disabled = !target || !attacker;
     }
     form.addEventListener('input', (event) => {
+      status('');
       const selection = { roomCode, side, attacker: squadRef(selectedAttacker()), defender: squadRef(selectedTarget()) };
       log().save({ liveAttackPickers: [selection, ...attackPickers().filter((row) => !samePicker(row))].slice(0, 8) });
       update();
@@ -598,7 +609,10 @@
       const current = score().getTableTargets();
       const target = current.find((row) => score().sameTableSquad(row, selectedTarget()));
       const attacker = current.find((row) => score().sameTableSquad(row, selectedAttacker()));
-      if (!target || !attacker) return status('A squad is no longer deployed. Reopen the attack to choose from the current squads.');
+      if (!target || !attacker) {
+        refreshSquadChoices(current, attacker, target);
+        return;
+      }
       const draft = matchingDraft(savedAttacks(target), attacker);
       if (draft) showAttack(target, draft, true);
       else showSetup(target, { attacker: squadKey(attacker), attackerRef: squadRef(attacker), started: true });

@@ -411,6 +411,7 @@
       update();
       callbacks.onDraft?.(snapshot());
       focusStage();
+      callbacks.onStep?.();
     }
 
     form.addEventListener('input', () => {
@@ -468,8 +469,10 @@
       const min = Number(field.min);
       const max = Number(field.max);
       const current = read(field) ?? 0;
+      const hadSurge = field === hits && getRollState().needsSurge;
       field.value = Number.isNaN(step) ? '0' : String(Math.max(min, Math.min(max, current + step)));
       field.dispatchEvent(new Event('input', { bubbles: true }));
+      if (field === hits && hadSurge !== getRollState().needsSurge) callbacks.onStep?.();
     }));
     back.addEventListener('click', () => {
       trail.pop();
