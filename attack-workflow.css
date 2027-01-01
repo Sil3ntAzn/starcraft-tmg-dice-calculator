@@ -142,7 +142,11 @@
 .live-attack-setup label:not(.chk-inline), .live-manual label { display: grid; gap: 4px; }
 .live-attack-setup > p { grid-column: 1 / -1; margin: 0; }
 .live-recent-targets { grid-column: 1 / -1; min-width: 0; margin: 0; }
-.live-recent-targets button { max-width: 100%; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.live-recent-targets .inline-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.live-recent-targets button { min-width: 0; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .live-repeat-setup { grid-column: 1 / -1; justify-self: start; white-space: normal; text-align: start; }
 .live-attack-dialog [data-resume-attack] { white-space: normal; text-align: start; }
 .live-dice-stepper { display: flex; gap: 5px; }
@@ -212,6 +216,17 @@ body:has(.sb-viewer-expanded) { overflow: hidden; }
 body:has(.sb-viewer-expanded) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
 #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-large-score-value { font-size: clamp(42px, 8vw, 106px); }
 #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-viewer-overview { margin-block-start: 8px; }
+#scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-viewer-toolbar {
+  position: sticky;
+  inset-block-start: env(safe-area-inset-top, 0px);
+  z-index: 13;
+  background: var(--bg-panel);
+}
+.sb-viewer-timeline-status { margin: 0; padding: 0 12px 5px; }
+@media (max-width: 759px) {
+  #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-viewer-layout:not([hidden]) { display: grid; }
+  #scoreboardRoot:is(:fullscreen, .sb-viewer-expanded) .sb-viewer-layout > :last-child { order: -1; }
+}
 .sb-spectator-large .sb-latest-attack { font-size: clamp(16px, 2.4vw, 28px); }
 html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-bar, .mobile-bottom-nav) { display: none; }
 @media (min-width: 700px) {
@@ -232,7 +247,7 @@ html[data-app-view="scoreboard"]:has(.sb-spectator-large) :is(.app-shell > .top-
   .sb-now-links { margin-inline-start: 0; }
 }
 @media (any-pointer: coarse) {
-  :is(#btnSbFullscreen, #btnSbViewerDetails) { min-height: 44px; }
+  :is(#btnSbFullscreen, #btnSbViewerDetails, #btnSbViewerLatest, .sb-latest-attack-actions .btn) { min-height: 44px; }
 }
 @media (max-width: 520px) {
   .live-attack-setup, .live-manual-counts { grid-template-columns: minmax(0, 1fr); }
@@ -307,7 +322,8 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
   #tableRollHost .physical-roll-kpis .kpi-tile { padding: 7px 8px; }
 }
 
-@media screen and (min-width: 760px) and (pointer: fine) {
+@media screen and (min-width: 760px) and (pointer: fine),
+       screen and (min-width: 760px) and (orientation: landscape) and (any-pointer: coarse) {
   .sb-viewer-layout {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(300px, 1fr);
@@ -382,4 +398,8 @@ html:is([data-app-view="table"], [data-app-view="scoreboard"]) .toast.show { tra
 @media screen and (min-width: 520px) and (max-width: 720px) and (orientation: landscape) and (max-height: 540px),
        screen and (min-width: 520px) and (orientation: landscape) and (max-height: 540px) and (any-pointer: coarse) {
   html[data-app-view="scoreboard"]:has(.sb-spectator) .app-shell > .top-bar { display: none; }
+}
+
+@media screen and (orientation: landscape) and (max-height: 420px) and (any-pointer: coarse) {
+  .sb-match-now:has(.sb-now-links) { position: static; }
 }

@@ -1014,6 +1014,16 @@
     } catch { /* The current view still works. */ }
   }
 
+  function revealViewerTimeline() {
+    const header = container.querySelector('#sbViewerTimelineCard .card-head');
+    if (!header) return;
+    const edge = container.querySelector('.sb-viewer-toolbar').getBoundingClientRect().bottom + 8;
+    const box = header.getBoundingClientRect();
+    if (box.top < edge || box.bottom > container.getBoundingClientRect().bottom - 8) {
+      container.scrollTop += box.top - edge;
+    }
+  }
+
   async function toggleViewerFullscreen() {
     if (document.fullscreenElement === container) {
       await document.exitFullscreen();
@@ -1047,6 +1057,8 @@
             ${expanded ? '' : '<button type="button" class="btn btn-sm" id="btnSbLeaveViewer">Leave viewer</button>'}
           </div>
         </div>
+        ${expanded && viewerDetails && viewerReady ? `<p class="sb-viewer-timeline-status sb-sync-note" data-sb-sync-status
+          ${syncSession.viewerIsCurrent() ? '' : 'data-sb-stale'} aria-hidden="true">${esc(roomFeedback())}</p>` : ''}
         ${viewerReady ? '' : `<p class="card-body" data-sb-sync-status role="status">${esc(roomFeedback())}</p>`}
       </div>
       ${viewerReady ? `
@@ -1074,7 +1086,7 @@
               <div class="card-body sb-viewer-markers">${state.markers.map((marker) => `<span>${esc(marker.label)} · ${esc(marker.owner)}</span>`).join('')}</div>
             </section>
           </div>
-          <section class="card">
+          <section class="card" id="sbViewerTimelineCard">
             <div class="card-head">
               <h3 class="card-title" id="sbViewerTimelineHeading">Match timeline</h3>
               ${state.timeline.length ? '<button type="button" class="btn btn-sm" id="btnSbViewerLatest">Jump to latest</button>' : ''}
@@ -1577,6 +1589,7 @@
   function render() {
     if (!container) return;
     if (roomRole === 'viewer') {
+      const expandedScroll = container.scrollTop;
       const timeline = container.querySelector('#sbViewerTimeline');
       const scrollTop = timeline?.scrollTop || 0;
       const top = timeline?.getBoundingClientRect().top;
@@ -1584,6 +1597,7 @@
       const anchorOffset = anchor && anchor.getBoundingClientRect().top - top;
       const focused = document.activeElement?.id;
       container.innerHTML = renderViewer();
+      if (viewerIsExpanded()) container.scrollTop = expandedScroll;
       const updatedTimeline = container.querySelector('#sbViewerTimeline');
       if (updatedTimeline && scrollTop) {
         const row = anchor && Array.from(updatedTimeline.children).find((item) => item.dataset.event === anchor.dataset.event);
@@ -1602,11 +1616,14 @@
       container.querySelector('#btnSbViewerDetails')?.addEventListener('click', () => {
         viewerDetails = !viewerDetails;
         render();
+        if (viewerDetails) revealViewerTimeline();
+        else container.scrollTop = 0;
       });
       container.querySelector('#btnSbViewerLatest')?.addEventListener('click', () => {
         updatedTimeline.scrollTop = 0;
         updatedTimeline.focus({ preventScroll: true });
-        updatedTimeline.scrollIntoView({ block: 'nearest' });
+        if (viewerIsExpanded()) revealViewerTimeline();
+        else updatedTimeline.scrollIntoView({ block: 'nearest' });
       });
       container.querySelector('#btnSbLeaveViewer')?.addEventListener('click', () => {
         disconnectRoom();

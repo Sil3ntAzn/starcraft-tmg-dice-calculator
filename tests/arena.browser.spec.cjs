@@ -610,6 +610,7 @@ for (const [device, viewport, landscape] of [
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await context.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
+      if (hasTouch) await page.setViewportSize(device === 'tablet' ? { width: 768, height: 540 } : landscape);
       await act(start);
       const recent = dialog.getByRole('group', { name: 'Recent targets' }).getByRole('button', { name: /\. Marine \(/ });
       if (hasTouch) await expectTapTarget(recent);
@@ -620,7 +621,12 @@ for (const [device, viewport, landscape] of [
       await dialog.getByLabel('Hits rolled', { exact: true }).fill('1');
       await expect(button('Apply and mark squad activated')).toBeHidden();
       await act(button('Close'));
-      await act(pin.getByRole('button', { name: 'Undo attack' }));
+      const undo = pin.getByRole('button', { name: 'Undo attack' });
+      if (hasTouch) {
+        await undo.scrollIntoViewIfNeeded();
+        await expectTapTarget(undo);
+      }
+      await act(undo);
       await expect(activation).toHaveAttribute('aria-pressed', 'false');
       await expect(defender).toContainText('6/6');
       await act(defender.getByRole('button', { name: 'Resume attack' }));
@@ -1260,11 +1266,32 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     await expect(viewer.locator('#sbMatchNow')).toContainText('Attacking squad Marauder');
     await expect(pin).toBeInViewport({ ratio: 1 });
     await expect(timeline).toBeHidden();
-    await viewer.getByRole('button', { name: 'Show timeline' }).click();
+    if (hasTouch && resumedSize.width >= 1000) await viewer.setViewportSize({ width: 768, height: 540 });
+    const showTimeline = viewer.getByRole('button', { name: 'Show timeline' });
+    if (hasTouch) await expectTapTarget(showTimeline);
+    await showTimeline.click();
     await expect(timeline).toBeVisible();
+    if (hasTouch) {
+      const jumpLatest = viewer.getByRole('button', { name: 'Jump to latest' });
+      await expectTapTarget(jumpLatest);
+      await jumpLatest.tap();
+      await expectTapTarget(exitFullscreen);
+      const hide = viewer.getByRole('button', { name: 'Hide timeline' });
+      await expectTapTarget(hide);
+      await score.click();
+      await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints + 2}`);
+      await expectTapTarget(jumpLatest);
+      await expectTapTarget(hide);
+      await page.getByRole('button', { name: 'Subtract a victory point for P2' }).click();
+      await expect(viewer.locator('#sbMatchNow')).toContainText(`2–${extraPoints + 1}`);
+      await hide.tap();
+      await expect(pin).toBeInViewport({ ratio: 1 });
+      await showTimeline.tap();
+    }
     await viewerContext.setOffline(true);
     await page.getByRole('region', { name: 'Latest attack' }).getByRole('button', { name: 'Undo attack' }).click();
     await expect(syncStatus).toContainText(/Offline · showing saved update .* at /);
+    if (hasTouch) await expect(viewer.locator('.sb-viewer-timeline-status')).toBeInViewport({ ratio: 1 });
     await expect(pin).toContainText('Models lost 2 → 1');
     await viewer.reload({ waitUntil: 'domcontentloaded' });
     await expect(exitFullscreen).toBeVisible();
