@@ -1295,6 +1295,7 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
     if (hasTouch) await viewer.evaluate(() => {
       HTMLElement.prototype.requestFullscreen = () => Promise.reject(new Error('Fullscreen unavailable'));
     });
+    else await viewer.setViewportSize({ width: 780, height: 410 });
     const useViewerControl = (control) => hasTouch ? control.click() : control.press('Enter');
     await useViewerControl(viewer.getByRole('button', { name: 'Fullscreen', exact: true }));
     const exitFullscreen = viewer.getByRole('button', { name: 'Exit fullscreen', exact: true });
@@ -1324,7 +1325,6 @@ async function checkReadOnlyReconnection({ page, browser }, initialSize, resumed
       await expect(pin).toBeInViewport({ ratio: 1 });
       await showTimeline.tap();
     } else {
-      await viewer.setViewportSize({ width: 780, height: 410 });
       const jumpLatest = viewer.getByRole('button', { name: 'Jump to latest' });
       await useViewerControl(jumpLatest);
       await expect(timeline).toBeFocused();
